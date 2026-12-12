@@ -15,13 +15,16 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFileOpenEvent>
+#include <QHelpEvent>
 #include <QIcon>
 #include <QLibraryInfo>
+#include <QMenu>
 #include <QPainter>
 #include <QScopeGuard>
 #include <QScreen>
 #include <QSplashScreen>
 #include <QTimer>
+#include <QToolTip>
 #include <QtPlugin>
 
 #include <cstring>
@@ -87,6 +90,37 @@ private:
     ViewerWindow *m_window;
     QString m_waiting;
     bool m_shown = false;
+};
+
+// Qt's tooltips, in the menus (Open Recent's paths) and the dialogs, hide after kTooltipTimeoutMs,
+// as ours over the image do (the owner, D-154); Qt's own time grows with a long text's length. The
+// macOS menu bar's are the system's own, out of reach.
+class TooltipTimeout : public QObject {
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (event->type() != QEvent::ToolTip || !watched->isWidgetType())
+            return QObject::eventFilter(watched, event);
+        auto *widget = static_cast<QWidget *>(watched);
+        auto *menu = qobject_cast<QMenu *>(widget);
+        if (!menu || !menu->toolTipsVisible()) {
+            if (widget->toolTipDuration() <= 0)
+                widget->setToolTipDuration(kTooltipTimeoutMs); // QWidget shows its own with it
+            return QObject::eventFilter(watched, event);
+        }
+        // What QMenu itself does, with the time: a tooltip set on the row's action, never the one
+        // Qt derives from its text.
+        const auto *help = static_cast<QHelpEvent *>(event);
+        QAction *action = menu->actionAt(help->pos());
+        if (!action)
+            return QObject::eventFilter(watched, event);
+        const QString tip = action->toolTip();
+        if (tip == QAction(action->text()).toolTip())
+            QToolTip::hideText();
+        else
+            QToolTip::showText(help->globalPos(), tip, menu, menu->actionGeometry(action), kTooltipTimeoutMs);
+        return true;
+    }
 };
 
 // `imageviewer --info <file>`: decode headlessly and report what the colour
@@ -398,6 +432,8 @@ int main(int argc, char *argv[])
     ViewerWindow window(vulkan);
     FileOpenFilter fileOpenFilter(&window);
     app->installEventFilter(&fileOpenFilter);
+    TooltipTimeout tooltipTimeout;
+    app->installEventFilter(&tooltipTimeout);
     const SessionState session = SessionState::load();
     const auto start = [&window, &fileOpenFilter, &session, &files, &settings] {
         window.showRestored(session);

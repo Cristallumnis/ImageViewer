@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <tuple>
 
 namespace {
 
@@ -630,6 +631,190 @@ void drawGlyph(QPainter &p, Glyph glyph, const QColor &colour)
         for (const double x : {6.0, 12.0, 18.0})
             p.drawEllipse(QPointF(x, 12), 1.5, 1.5);
         break;
+    case Glyph::View: { // an eye
+        QPainterPath eye;
+        eye.moveTo(2.5, 12);
+        eye.cubicTo(5.2, 7.3, 8.4, 5.5, 12, 5.5);
+        eye.cubicTo(15.6, 5.5, 18.8, 7.3, 21.5, 12);
+        eye.cubicTo(18.8, 16.7, 15.6, 18.5, 12, 18.5);
+        eye.cubicTo(8.4, 18.5, 5.2, 16.7, 2.5, 12);
+        p.drawPath(eye);
+        p.drawEllipse(QPointF(12, 12), 3.2, 3.2);
+        break;
+    }
+    case Glyph::Image: { // a picture: hills under a sun
+        const QRectF frame(3, 4.5, 18, 15);
+        p.drawRoundedRect(frame, 1.8, 1.8);
+        hills(p, frame);
+        p.drawEllipse(QPointF(15.8, 8.9), 1.5, 1.5);
+        break;
+    }
+    case Glyph::ColorAndHdr: // three circles, a colour's three primaries
+        for (const QPointF &centre : {QPointF(12, 8.6), QPointF(8.4, 14.8), QPointF(15.6, 14.8)})
+            p.drawEllipse(centre, 5.2, 5.2);
+        break;
+    case Glyph::JumpTo: { // a leap onto a place
+        QPainterPath leap;
+        leap.moveTo(3.5, 17);
+        leap.cubicTo(4.5, 8.5, 15, 6.5, 18.6, 14.2);
+        p.drawPath(leap);
+        arrowHead(p, QPointF(18.6, 14.2), -65);
+        p.drawLine(QPointF(15, 19.5), QPointF(21.5, 19.5));
+        break;
+    }
+    case Glyph::Help: { // a question mark in a circle
+        p.drawEllipse(QPointF(12, 12), 8.5, 8.5);
+        QPainterPath question;
+        question.moveTo(9.4, 9.6);
+        question.cubicTo(9.4, 8, 10.6, 7, 12.1, 7);
+        question.cubicTo(13.7, 7, 14.8, 8.1, 14.8, 9.5);
+        question.cubicTo(14.8, 11.5, 12.1, 11.9, 12.1, 14.1);
+        p.drawPath(question);
+        p.setPen(Qt::NoPen);
+        p.setBrush(colour);
+        p.drawEllipse(QPointF(12.1, 16.9), 1.15, 1.15);
+        break;
+    }
+    case Glyph::Toolbar: // a window, a bar near its top
+        p.drawRoundedRect(QRectF(3, 4, 18, 16), 1.8, 1.8);
+        p.drawRoundedRect(QRectF(6.5, 7, 11, 3.6), 1.8, 1.8);
+        break;
+    case Glyph::FillScreen: // the screen, the window spread to its four edges
+        p.drawRoundedRect(QRectF(3, 4, 18, 16), 1.8, 1.8);
+        for (const auto &[from, to, degrees] : {std::tuple(QPointF(15, 12), QPointF(18, 12), 0.0),
+                                                std::tuple(QPointF(9, 12), QPointF(6, 12), 180.0),
+                                                std::tuple(QPointF(12, 9.8), QPointF(12, 7), 90.0),
+                                                std::tuple(QPointF(12, 14.2), QPointF(12, 17), -90.0)}) {
+            p.drawLine(from, to);
+            arrowHead(p, to, degrees, 2.2, 45);
+        }
+        break;
+    case Glyph::CenterWindow: // the screen, a window in its middle, room free on every side
+        p.drawRoundedRect(QRectF(3, 4, 18, 16), 1.8, 1.8);
+        p.drawRoundedRect(QRectF(6.6, 7.2, 10.8, 9.6), 1.4, 1.4);
+        p.drawLine(QPointF(6.6, 10), QPointF(17.4, 10));
+        break;
+    case Glyph::ClearRecent: // a list, crossed out
+        p.drawLine(QPointF(3.5, 6.5), QPointF(16, 6.5));
+        p.drawLine(QPointF(3.5, 12), QPointF(11, 12));
+        p.drawLine(QPointF(3.5, 17.5), QPointF(11, 17.5));
+        p.drawLine(QPointF(14.5, 13.5), QPointF(20.5, 19.5));
+        p.drawLine(QPointF(20.5, 13.5), QPointF(14.5, 19.5));
+        break;
+    case Glyph::OpenWithOther: // the applications: four tiles
+        for (const double x : {4.0, 13.5})
+            for (const double y : {4.0, 13.5})
+                p.drawRoundedRect(QRectF(x, y, 6.5, 6.5), 1.6, 1.6);
+        break;
+    case Glyph::MoreGridLines:
+    case Glyph::FewerGridLines: { // the grid lines' picture, smaller, with a plus or a minus
+        const QRectF box(3, 3, 13.5, 13.5);
+        p.drawRoundedRect(box, 2, 2);
+        p.setPen(linePen(colour, 1.25)); // as the grid lines' glyph
+        p.drawLine(QPointF(box.center().x(), box.top() + 1.2), QPointF(box.center().x(), box.bottom() - 1.2));
+        p.drawLine(QPointF(box.left() + 1.2, box.center().y()), QPointF(box.right() - 1.2, box.center().y()));
+        p.setPen(linePen(colour));
+        p.drawLine(QPointF(16.5, 19.5), QPointF(21.5, 19.5));
+        if (glyph == Glyph::MoreGridLines)
+            p.drawLine(QPointF(19, 17), QPointF(19, 22));
+        break;
+    }
+    case Glyph::About: // an application's tile with an i: about this one (Info's i is in a circle)
+        p.drawRoundedRect(QRectF(3.5, 3.5, 17, 17), 4.5, 4.5);
+        p.drawLine(QPointF(12, 11), QPointF(12, 16.5));
+        p.setPen(Qt::NoPen);
+        p.setBrush(colour);
+        p.drawEllipse(QPointF(12, 7.8), 1.15, 1.15);
+        break;
+    case Glyph::AboutQt: { // a box, a component: the library the application is built on
+        QPainterPath box;
+        box.moveTo(12, 3);
+        box.lineTo(20, 7.5);
+        box.lineTo(20, 16.5);
+        box.lineTo(12, 21);
+        box.lineTo(4, 16.5);
+        box.lineTo(4, 7.5);
+        box.closeSubpath();
+        p.drawPath(box);
+        QPainterPath edges;
+        edges.moveTo(4, 7.5);
+        edges.lineTo(12, 12);
+        edges.lineTo(20, 7.5);
+        edges.moveTo(12, 12);
+        edges.lineTo(12, 21);
+        p.drawPath(edges);
+        break;
+    }
+#ifdef IMAGEVIEWER_COMPARISON
+    case Glyph::LoadComparisonA: { // A/B comparison (D-140): the image A, a letter on a tile
+        p.drawRoundedRect(QRectF(3.5, 3.5, 17, 17), 2.5, 2.5);
+        QPainterPath a;
+        a.moveTo(8.2, 16.5);
+        a.lineTo(12, 7.5);
+        a.lineTo(15.8, 16.5);
+        a.moveTo(9.6, 13.2);
+        a.lineTo(14.4, 13.2);
+        p.drawPath(a);
+        break;
+    }
+    case Glyph::LoadComparisonB: { // ...and B
+        p.drawRoundedRect(QRectF(3.5, 3.5, 17, 17), 2.5, 2.5);
+        QPainterPath b;
+        b.moveTo(9, 12);
+        b.lineTo(12.6, 12);
+        b.cubicTo(14.4, 12, 15.2, 10.9, 15.2, 9.75);
+        b.cubicTo(15.2, 8.6, 14.4, 7.5, 12.6, 7.5);
+        b.lineTo(9, 7.5);
+        b.lineTo(9, 16.5);
+        b.lineTo(13, 16.5);
+        b.cubicTo(14.9, 16.5, 15.8, 15.4, 15.8, 14.25);
+        b.cubicTo(15.8, 13.1, 14.9, 12, 13, 12);
+        b.lineTo(12.6, 12);
+        p.drawPath(b);
+        break;
+    }
+    case Glyph::SwapComparison: // ...and the two swapped: arrows each way
+        p.drawLine(QPointF(4, 8.5), QPointF(19.6, 8.5));
+        arrowHead(p, QPointF(20, 8.5), 0);
+        p.drawLine(QPointF(20, 15.5), QPointF(4.4, 15.5));
+        arrowHead(p, QPointF(4, 15.5), 180);
+        break;
+    // Its modes (D-148), in Compare's language: A solid, B dashed.
+    case Glyph::CompareWipe: // the picture cut by the divider, which moves either way
+        p.drawRoundedRect(QRectF(3, 4, 18, 16), 2.2, 2.2);
+        p.drawLine(QPointF(12, 2), QPointF(12, 22));
+        doubleArrow(p, QPointF(6.6, 12), QPointF(17.4, 12), 2.6);
+        break;
+    case Glyph::CompareToggle: { // the picture in one place, A and B in turn: arrows round each other
+        p.drawRoundedRect(QRectF(3, 4, 18, 16), 2.2, 2.2);
+        const QPointF centre(12, 12);
+        const double r = 4.4;
+        const QRectF circle(centre.x() - r, centre.y() - r, 2 * r, 2 * r);
+        for (const double start : {20.0, 200.0}) {
+            QPainterPath arc;
+            arc.arcMoveTo(circle, start);
+            arc.arcTo(circle, start, 130);
+            p.drawPath(arc);
+            arrowHead(p, polar(centre, r, start + 130), start + 130 + 90 - 8, 2.8);
+        }
+        break;
+    }
+    case Glyph::CompareSideBySide: // A beside B
+        p.drawRoundedRect(QRectF(2.5, 6, 8.5, 12), 1.6, 1.6);
+        dashedPolygon(p, {QPointF(13, 6), QPointF(21.5, 6), QPointF(21.5, 18), QPointF(13, 18)});
+        break;
+    case Glyph::CompareDifference: { // what one has and the other has not: the two shaded but where they meet
+        QPainterPath a, b;
+        a.addEllipse(QPointF(9, 12), 6, 6);
+        b.addEllipse(QPointF(15, 12), 6, 6);
+        QColor shade = colour;
+        shade.setAlphaF(shade.alphaF() * 0.4f);
+        p.fillPath(a.united(b).subtracted(a.intersected(b)), shade);
+        p.drawPath(a);
+        p.drawPath(b);
+        break;
+    }
+#endif
     }
     p.restore();
 }

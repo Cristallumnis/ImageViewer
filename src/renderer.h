@@ -61,16 +61,15 @@ public:
     // drawn from the image under the layers that follow it.
     // The A/B comparison's labels and its difference's legend (D-140) over the gallery; the previous and
     // the next image's buttons in one layer, as they never show together (D-140).
-    // The information panel's menu of what its histogram shows (D-117) with the toolbar's "…" panel;
-    // the tooltip (D-116) over everything else.
+    // The tooltip (D-116) over everything else. The menus are windows of their own (D-148).
     enum OverlayLayer {
         InfoLayer, PickerLayer, InfoBarLayer, GalleryLayer, ComparisonLayer, NavigationButtonLayer, SlideshowLayer,
-        ToolbarLayer, ToolbarMenuLayer, HistogramMenuLayer, MessageLayer, TooltipLayer,
-        OverlayLayerCount // twelve: the shaders' layers[] and overlay samplers follow
+        ToolbarLayer, MessageLayer, TooltipLayer,
+        OverlayLayerCount // ten: the shaders' layers[] and overlay samplers follow
     };
     // image.frag samples the image, each overlay layer, the zoom's detail and a second image (bindings 1 to
     // 3 + OverlayLayerCount): Direct3D 11 and Metal give a shader stage 16 samplers, as many as
-    // Vulkan promises at least. Fifteen now: a layer beyond one more needs another way to draw.
+    // Vulkan promises at least. Thirteen now: three more layers at most, or another way to draw.
     static constexpr int kSamplersPerStage = 16;
     static_assert(1 + OverlayLayerCount + 1 + 1 <= kSamplersPerStage, "image.frag's samplers must fit one shader stage");
 
@@ -228,7 +227,7 @@ public:
 private:
     static constexpr int kVertexStride = 4 * sizeof(float); // x, y, u, v
     static constexpr int kQuadBytes = 4 * kVertexStride;
-    static constexpr int kUniformBytes = 768; // the shaders' uniform block (offscreen.cpp's Uniforms)
+    static constexpr int kUniformBytes = 736; // the shaders' uniform block (offscreen.cpp's Uniforms)
     // The image's, one per layer, the magnifier's (D-125), the window's while two images are compared (D-140).
     static constexpr int kQuads = 3 + OverlayLayerCount;
 

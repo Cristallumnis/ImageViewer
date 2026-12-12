@@ -14,13 +14,17 @@
 #include "gallery.h"
 #include "histogram.h"
 #include "magnifier.h"
+#include "menustyle.h"
 #include "slideshow.h"
 #include "toolbar.h"
 
 #include <QFile>
 #include <QFileInfo>
 #include <QFontMetricsF>
+#include <QActionGroup>
+#include <QApplication>
 #include <QGuiApplication>
+#include <QMenu>
 #include <QMutex>
 #include <QSemaphore>
 #include <QSignalSpy>
@@ -30,6 +34,7 @@
 #include <QWaitCondition>
 
 #include <atomic>
+#include <cmath>
 #include <limits>
 #include <memory>
 
@@ -324,6 +329,159 @@ private Q_SLOTS:
         m_gallery->update(first);
         QCOMPARE(m_gallery->fileAt(4), 0);
         QCOMPARE(m_gallery->fileAt(3), int(m_files.size()) - 1); // before the first, the last
+    }
+
+    // The zoom on (the owner, D-154): the bar as wide with a thumbnail enlarged as without one, the
+    // zoom's room shared out among the gaps while none is; and, growing about the bar's middle line
+    // (Center, D-159), at one height from the window's bottom, the enlarged tile's reach, whether one is
+    // enlarged or not.
+    void theZoomSharesItsRoomAmongTheGaps()
+    {
+        m_settings.galleryZoom = true;
+        m_settings.galleryEnlargement = 50;
+        m_settings.galleryThumbnailSize = 96;
+        m_settings.galleryZoomPosition = GalleryZoomPosition::Center;
+        QSignalSpy texture(m_gallery.get(), &Gallery::textureChanged);
+        m_gallery->update(scene());
+        QTRY_VERIFY(m_gallery->idle());
+        m_gallery->update(scene());
+        // Five of 96 px: 5 · 104 + 8 + 50 = 578 px wide; 96 + 16 high, the reach of 50 / 2 + 3 - 8 = 20
+        // above and below it, and the bar that reach above the window's bottom.
+        const QImage plain = texture.last().first().value<QImage>();
+        QCOMPARE(plain.size(), QSize(578, 152));
+        const QRectF rect = m_gallery->rect();
+        QCOMPARE(rect, QRectF(311, 800 - 20 - 112 - 20, 578, 152));
+        QVERIFY(plain.pixelColor(1, 76).alpha() > 0); // the bar to the texture's ends
+        // The zoom's room among the four gaps between them only (D-155): 8 + 50 / 4 = 20.5 px each, the
+        // bar's ends 8 px, each place on a whole pixel: the first thumbnail at 8, the fourth at 358 to
+        // 454, the fifth at 474 to 570, the bar's end 8 px past it.
+        const auto red = [](const QImage &image, int x) { return image.pixelColor(x, 76).red() > 200; };
+        QVERIFY(!red(plain, 6) && red(plain, 9));
+        QVERIFY(red(plain, 359) && red(plain, 453) && !red(plain, 456) && !red(plain, 472) && red(plain, 475)
+                && red(plain, 569) && !red(plain, 572));
+        // The slots fill the bar, half a gap either side of each thumbnail and half an end at either
+        // end, as they lie without the zoom.
+        const double y = rect.center().y();
+        QCOMPARE(m_gallery->slotAt(QPointF(311 + 3, y)), -1);
+        QCOMPARE(m_gallery->slotAt(QPointF(311 + 5, y)), 0);
+        QCOMPARE(m_gallery->slotAt(QPointF(311 + 463, y)), 3);
+        QCOMPARE(m_gallery->slotAt(QPointF(311 + 464.5, y)), 4);
+        QCOMPARE(m_gallery->slotAt(QPointF(311 + 573, y)), 4);
+        QCOMPARE(m_gallery->slotAt(QPointF(311 + 575, y)), -1);
+        QCOMPARE(m_gallery->slotRect(4).center().x(), 311 + 474 + 48.0);
+        // The fifth under the pointer: the same texture's size and place, the gaps 8 px again, the
+        // fifth 146 px from 424, its tooltip's column with it.
+        m_gallery->setHover(4);
+        const QImage hovered = texture.last().first().value<QImage>();
+        QCOMPARE(hovered.size(), plain.size());
+        QCOMPARE(m_gallery->rect(), rect);
+        QCOMPARE(m_gallery->slotRect(4).center().x(), 311 + 424 + 73.0);
+        QCOMPARE(m_gallery->slotAt(QPointF(311 + 464.5, y)), 4); // the slots stay
+        // The zoom off: 8 px gaps, the bar 8 px above the bottom.
+        m_gallery->setHover(-1);
+        m_settings.galleryZoom = false;
+        m_gallery->update(scene());
+        QCOMPARE(m_gallery->rect(), QRectF(336, 800 - 8 - 112, 528, 112));
+        QCOMPARE(m_gallery->slotRect(4).center().x(), 336 + 8 + 4 * 104 + 48.0);
+    }
+
+    void theOuterEndsNeverMove()
+    {
+        // The owner, D-157: at every scale, a thumbnail enlarged or not, the bar's two ends are the same
+        // pixels (at 125 % the last thumbnail moved by half a pixel, and the union of the bar and the
+        // enlarged tile redrew its rounded corners); what the rounding leaves goes beside the enlarged one.
+        // Growing about the bar's middle line (Center) and upward (Above, D-159) alike.
+        m_settings.galleryZoom = true;
+        m_settings.galleryEnlargement = 50;
+        m_settings.galleryThumbnailSize = 96;
+        QSignalSpy texture(m_gallery.get(), &Gallery::textureChanged);
+        for (const GalleryZoomPosition position : {GalleryZoomPosition::Center, GalleryZoomPosition::Above})
+        for (const double dpr : {1.0, 1.25, 1.5, 1.75, 2.0}) {
+            m_settings.galleryZoomPosition = position;
+            const Gallery::Scene at{QSizeF(1200, 800), dpr, 0, 0};
+            disconnect(m_gallery.get(), &Gallery::changed, this, nullptr);
+            connect(m_gallery.get(), &Gallery::changed, this, [this, at] { m_gallery->update(at); });
+            m_gallery->setHover(-1);
+            m_gallery->update(at);
+            QTRY_VERIFY(m_gallery->idle());
+            m_gallery->invalidate();
+            m_gallery->update(at);
+            const QImage plain = texture.last().first().value<QImage>();
+            const int width = plain.width(), band = int(16 * dpr), row = plain.height() / 2;
+            const auto same = [&](const QImage &image, bool left, bool right) {
+                for (int y = 0; y < plain.height(); ++y)
+                    for (int x = 0; x < band; ++x)
+                        if ((left && image.pixel(x, y) != plain.pixel(x, y))
+                            || (right && image.pixel(width - 1 - x, y) != plain.pixel(width - 1 - x, y)))
+                            return false;
+                return true;
+            };
+            const auto red = [&](const QImage &image, int x) { return image.pixelColor(x, row).red() > 200; };
+            const auto firstRed = [&](const QImage &image) { int x = 0; while (x < width && !red(image, x)) ++x; return x; };
+            const auto lastRed = [&](const QImage &image) { int x = width - 1; while (x >= 0 && !red(image, x)) --x; return x; };
+            const QString scale = QString::number(dpr) + (position == GalleryZoomPosition::Above ? " above" : " center");
+            m_gallery->setHover(2);
+            QVERIFY2(same(texture.last().first().value<QImage>(), true, true), qPrintable(scale));
+            m_gallery->setHover(0); // the first enlarged: its left edge stays, and the far end
+            const QImage first = texture.last().first().value<QImage>();
+            QVERIFY2(same(first, false, true) && firstRed(first) == firstRed(plain), qPrintable(scale));
+            m_gallery->setHover(4); // the last enlarged: its right edge stays, and the far end
+            const QImage last = texture.last().first().value<QImage>();
+            QVERIFY2(same(last, true, false) && lastRed(last) == lastRed(plain), qPrintable(scale));
+        }
+        // The panels stay the components' spacing above the bar, the zoom on or off (the owner, D-157):
+        // the bar 20 px above the window's bottom, 112 px high, growing about its middle line; 8 px
+        // growing upward (D-159).
+        m_gallery->setHover(-1);
+        m_settings.galleryZoomPosition = GalleryZoomPosition::Center;
+        m_gallery->update(scene());
+        QCOMPARE(m_gallery->reserve(), 20.0 + 112);
+        m_settings.galleryZoomPosition = GalleryZoomPosition::Above;
+        m_gallery->update(scene());
+        QCOMPARE(m_gallery->reserve(), 8.0 + 112);
+        m_settings.galleryZoom = false;
+        m_gallery->update(scene());
+        QCOMPARE(m_gallery->reserve(), 8.0 + 112);
+    }
+
+    // Growing upward (Above, the default, the owner, D-159): the bar the components' spacing above the
+    // window's bottom, a thumbnail enlarged or not; the enlarged square's bottom where it was, on the
+    // others' line, its tile reaching zoom + 3 - 8 px above the bar and never below it.
+    void theZoomGrowsUpwardFromTheBottom()
+    {
+        QCOMPARE(Settings().galleryZoomPosition, GalleryZoomPosition::Above);
+        m_settings.galleryZoom = true;
+        m_settings.galleryEnlargement = 50;
+        m_settings.galleryThumbnailSize = 96;
+        QSignalSpy texture(m_gallery.get(), &Gallery::textureChanged);
+        m_gallery->update(scene());
+        QTRY_VERIFY(m_gallery->idle());
+        m_gallery->update(scene());
+        // Five of 96 px, 578 px wide as at Center; 45 px above the bar, 112 px of bar, nothing below it.
+        const QImage plain = texture.last().first().value<QImage>();
+        QCOMPARE(plain.size(), QSize(578, 45 + 112));
+        const QRectF rect = m_gallery->rect();
+        QCOMPARE(rect, QRectF(311, 800 - 8 - 112 - 45, 578, 157));
+        QCOMPARE(m_gallery->reserve(), 8.0 + 112);
+        // Without one enlarged, nothing drawn above the bar: the room is the image's; the thumbnails
+        // 8 px inside the bar, from 53 to 149 (red: the test images fill their squares).
+        const auto red = [](const QImage &image, int x, int y) { return image.pixelColor(x, y).red() > 200; };
+        QCOMPARE(plain.pixelColor(240, 20).alpha(), 0);
+        QVERIFY(!red(plain, 9, 51) && red(plain, 9, 54) && red(plain, 9, 148) && !red(plain, 9, 151));
+        QVERIFY(!m_gallery->contains(QPointF(311 + 240, rect.top() + 20)));
+        // The third under the pointer: 146 px, its bottom at 149 still, its top at 3, its tile from 0;
+        // the texture and the bar where they were.
+        m_gallery->setHover(2);
+        const QImage hovered = texture.last().first().value<QImage>();
+        QCOMPARE(hovered.size(), plain.size());
+        QCOMPARE(m_gallery->rect(), rect);
+        const int middle = int(m_gallery->slotRect(2).center().x() - 311);
+        QVERIFY(!red(hovered, middle, 1) && red(hovered, middle, 4) && red(hovered, middle, 148)
+                && !red(hovered, middle, 151));
+        QVERIFY(hovered.pixelColor(middle, 1).alpha() > 0); // its tile, 3 px around it
+        QVERIFY(m_gallery->contains(QPointF(311 + middle, rect.top() + 4))); // the pointer stays over it
+        // Its neighbours unmoved upward: their bottom on the same line.
+        QVERIFY(red(hovered, 9, 148) && !red(hovered, 9, 151) && !red(hovered, 9, 51));
     }
 
 private:
@@ -761,38 +919,28 @@ private Q_SLOTS:
         QVERIFY(hovered != first); // the disc behind the hovered button
     }
 
-    void theMorePanelHoldsWhatANarrowWindowCannot()
+    void moreHoldsWhatANarrowWindowCannot()
     {
+        // The buttons that do not fit go under "…", whose menu is the window's (D-148); "…" looks pressed
+        // while it shows.
         Toolbar bar;
-        QList<Toolbar::Button> buttons = defaults();
-        for (Toolbar::Button &b : buttons)
-            if (!b.separator)
-                b.shortcut = QStringLiteral("Ctrl+%1").arg(b.id);
-        bar.setButtons(buttons);
-        Toolbar::Look l = look();
-        l.menuFont = QGuiApplication::font();
-        bar.setLook(l);
+        bar.setButtons(defaults());
+        bar.setLook(look());
         bar.layout(300);
-        QVERIFY(!bar.menuOpen() && bar.menuSize().isEmpty() && bar.menuTexture().isNull());
+        const QList<Toolbar::Button> hidden = bar.overflow();
+        QVERIFY(!hidden.isEmpty());
+        QVERIFY(bar.button(Toolbar::kMore));
+        const QImage closed = bar.texture();
+        QVERIFY(!bar.menuOpen());
         QVERIFY(bar.setMenuOpen(true));
         QVERIFY(!bar.setMenuOpen(true));
-        const QList<Toolbar::Button> hidden = bar.overflow();
-        QCOMPARE(bar.menuSize().height(), 2 * Toolbar::kPadding + hidden.size() * Toolbar::kRow);
-        // A row each, in order; the padding above and below takes none.
-        for (qsizetype i = 0; i < hidden.size(); ++i)
-            QCOMPARE(bar.menuRowAt(QPointF(20, Toolbar::kPadding + (i + 0.5) * Toolbar::kRow)), hidden.at(i).id);
-        QCOMPARE(bar.menuRowAt(QPointF(20, 2)), -1);
-        QCOMPARE(bar.menuRowAt(QPointF(-1, Toolbar::kPadding + 5)), -1);
-        const QImage first = bar.menuTexture();
-        QCOMPARE(first.size(), (bar.menuSize() * 2.0).toSize());
-        QCOMPARE(bar.menuTexture().cacheKey(), first.cacheKey());
-        QVERIFY(bar.setMenuHover(hidden.first().id));
-        QVERIFY(bar.menuTexture().cacheKey() != first.cacheKey());
-        // Wide enough for every button: nothing under "…", the panel closes, and stays closed.
-        bar.layout(2000);
-        QVERIFY(!bar.menuOpen() && bar.menuTexture().isNull());
-        bar.layout(300);
-        QVERIFY(!bar.menuOpen());
+        QVERIFY(bar.menuOpen());
+        QVERIFY(bar.texture() != closed); // the disc behind "…"
+        QVERIFY(bar.setMenuOpen(false));
+        QCOMPARE(bar.texture(), closed);
+        bar.layout(2000); // wide enough for every button: nothing under "…"
+        QVERIFY(bar.overflow().isEmpty());
+        QVERIFY(!bar.button(Toolbar::kMore));
     }
 
     void theLastGroupStaysOnTheBar()
@@ -883,6 +1031,173 @@ private Q_SLOTS:
 
 // color::Encoder against color::Converter, the histogram's counting and the color picker's values
 // and panel (D-115).
+class MenuStyleTest : public QObject {
+    Q_OBJECT
+
+    static MenuStyle::Look look()
+    {
+        MenuStyle::Look l;
+        l.panel = QColor(MenuStyle::kPanel);
+        l.ink = QColor(240, 240, 240, 255);
+        l.on = QColor(0, 200, 0, 179);
+        l.hover = QColor(0, 0, 220, 128);
+        l.font = QGuiApplication::font();
+        l.radius = 8.0;
+        return l;
+    }
+    // The menu as it draws itself, at a pixel ratio of 1, on transparent pixels.
+    static QImage drawn(QMenu &menu)
+    {
+        menu.ensurePolished();
+        menu.resize(menu.sizeHint());
+        QImage image(menu.size(), QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        menu.render(&image, QPoint(), QRegion(), QWidget::DrawChildren);
+        return image;
+    }
+
+private Q_SLOTS:
+    void panelIsTheDarkSchemesWindow()
+    {
+        // The menus on the window colour of the system's dark scheme, as the dialogs (the owner,
+        // D-161), opaque; kPanel where the palette is not dark, the rows' light ink kept legible.
+        QPalette dark;
+        dark.setColor(QPalette::Window, QColor(0x1e, 0x1e, 0x1e));
+        dark.setColor(QPalette::WindowText, Qt::white);
+        QCOMPARE(MenuStyle::panelFor(dark), QColor(0x1e, 0x1e, 0x1e));
+        dark.setColor(QPalette::Window, QColor(0x32, 0x32, 0x32, 200));
+        QCOMPARE(MenuStyle::panelFor(dark), QColor(0x32, 0x32, 0x32)); // opaque whatever its alpha
+        QPalette light; // Windows 10's style keeps a light palette under the dark scheme
+        light.setColor(QPalette::Window, QColor(0xf0, 0xf0, 0xf0));
+        light.setColor(QPalette::WindowText, Qt::black);
+        QCOMPARE(MenuStyle::panelFor(light), QColor(MenuStyle::kPanel));
+        QPalette inverted; // dark, but under darker text: not a dark scheme's
+        inverted.setColor(QPalette::Window, QColor(0x40, 0x40, 0x40));
+        inverted.setColor(QPalette::WindowText, Qt::black);
+        QCOMPARE(MenuStyle::panelFor(inverted), QColor(MenuStyle::kPanel));
+    }
+    void rowsAreTheMorePanelsRows()
+    {
+        // A row of 32 px, a separator's of 9, the panel's padding of 6 around them (D-113, D-148).
+        MenuStyle style;
+        style.setLook(look());
+        QMenu menu;
+        QAction *first = menu.addAction(QStringLiteral("Open"));
+        MenuStyle::setGlyph(first, Glyph::Open);
+        menu.addSeparator();
+        menu.addAction(QStringLiteral("Quit"));
+        style.apply(&menu);
+        QVERIFY(menu.testAttribute(Qt::WA_TranslucentBackground));
+        QVERIFY(menu.windowFlags() & Qt::FramelessWindowHint);
+        QVERIFY(menu.windowFlags() & Qt::NoDropShadowWindowHint);
+        QCOMPARE(menu.style(), &style);
+        menu.ensurePolished();
+        QCOMPARE(menu.sizeHint().height(), 2 * MenuStyle::kPadding + 2 * MenuStyle::kRow + MenuStyle::kSeparator);
+        QCOMPARE(menu.actionGeometry(first).topLeft(), QPoint(MenuStyle::kPadding, MenuStyle::kPadding));
+        QCOMPARE(menu.actionGeometry(first).height(), MenuStyle::kRow);
+        QCOMPARE(MenuStyle::glyph(first), std::optional<Glyph>(Glyph::Open));
+        QCOMPARE(MenuStyle::glyph(menu.actions().constLast()), std::nullopt);
+    }
+
+    void widthIsTheMorePanelsWidth()
+    {
+        // The glyph's square, 8 px, the longest name, 24 px, the longest key and 12 px, in the padding:
+        // the "…" panel's measure (D-113), for the keys of commands and the keys after a tab alike.
+        MenuStyle style;
+        style.setLook(look());
+        QMenu menu;
+        QAction *zoom = menu.addAction(QStringLiteral("Zoom In"));
+        zoom->setShortcut(QKeySequence(Qt::Key_Plus));
+        zoom->setShortcutVisibleInContextMenu(true); // as addCommand() sets it
+        QAction *longer = menu.addAction(QStringLiteral("A rather longer name\tCtrl+Shift+F12"));
+        style.apply(&menu);
+        menu.ensurePolished();
+        const QFontMetrics metrics(look().font);
+        const auto name = [&metrics](const QString &text) { // as QMenu measures a name
+            return metrics.boundingRect(QRect(), Qt::TextSingleLine | Qt::TextShowMnemonic, text).width();
+        };
+        const int names = std::max(name(QStringLiteral("Zoom In")), name(QStringLiteral("A rather longer name")));
+        const int keys = std::max(metrics.horizontalAdvance(QKeySequence(Qt::Key_Plus).toString(QKeySequence::NativeText)),
+                                  metrics.horizontalAdvance(QStringLiteral("Ctrl+Shift+F12")));
+        QCOMPARE(menu.sizeHint().width(), 2 * MenuStyle::kPadding + MenuStyle::kRow + MenuStyle::kNameGap + names
+                                              + MenuStyle::kKeyGap + keys + MenuStyle::kEndMargin);
+        QCOMPARE(menu.actionGeometry(longer).width(), menu.sizeHint().width() - 2 * MenuStyle::kPadding);
+        // Without keys, no gap for them; a submenu's chevron takes the keys' place.
+        QMenu plain;
+        plain.addAction(QStringLiteral("Colors"));
+        style.apply(&plain);
+        plain.ensurePolished();
+        QCOMPARE(plain.sizeHint().width(), 2 * MenuStyle::kPadding + MenuStyle::kRow + MenuStyle::kNameGap
+                                               + name(QStringLiteral("Colors")) + MenuStyle::kEndMargin);
+        QMenu parent;
+        parent.addMenu(QStringLiteral("Colors"));
+        style.apply(&parent);
+        parent.ensurePolished();
+        QCOMPARE(parent.sizeHint().width(), plain.sizeHint().width() + MenuStyle::kKeyGap + MenuStyle::kChevron);
+    }
+
+    void submenusTakeTheStyleToo()
+    {
+        MenuStyle style;
+        style.setLook(look());
+        QMenu menu;
+        QMenu *sub = menu.addMenu(QStringLiteral("View"));
+        QMenu *subsub = sub->addMenu(QStringLiteral("Grid Lines"));
+        style.apply(&menu);
+        QCOMPARE(sub->style(), &style);
+        QCOMPARE(subsub->style(), &style);
+        QVERIFY(subsub->testAttribute(Qt::WA_TranslucentBackground));
+        QCOMPARE(sub->font(), look().font);
+        // A submenu level with its row, kMenuSpacing past its menu: QMenu puts it at the row's right edge
+        // (kPadding inside the panel) plus the overlap.
+        QCOMPARE(style.pixelMetric(QStyle::PM_SubMenuOverlap, nullptr, &menu) - MenuStyle::kPadding - 1,
+                 MenuStyle::kMenuSpacing);
+    }
+
+    void drawsThePanelsLook()
+    {
+        // The menus' opaque grey inside, nothing at its rounded corners; the row under the pointer on the
+        // hover's colour; a switch that is on with the disc behind its glyph, in the ink; a choice of
+        // one, the one made, with its dot.
+        MenuStyle style;
+        style.setLook(look());
+        QMenu menu;
+        QAction *plain = menu.addAction(QStringLiteral("Plain"));
+        QAction *on = menu.addAction(QStringLiteral("Checkerboard"));
+        MenuStyle::setGlyph(on, Glyph::Checkerboard);
+        on->setCheckable(true);
+        on->setChecked(true);
+        auto *group = new QActionGroup(&menu);
+        QAction *choice = menu.addAction(QStringLiteral("Thirds"));
+        choice->setCheckable(true);
+        choice->setChecked(true);
+        group->addAction(choice);
+        style.apply(&menu);
+        menu.setActiveAction(plain);
+        const QImage image = drawn(menu);
+        QCOMPARE(image.pixelColor(0, 0).alpha(), 0); // the corner
+        // #3f3f3f, opaque, on every system: nothing of the system's colours nor of its compositor (D-160).
+        QCOMPARE(image.pixelColor(image.width() / 2, 2), QColor(0x3f, 0x3f, 0x3f));
+        // The hovered row, between the glyph's square and the name, is the hover's blue over the panel.
+        const QRect plainRow = menu.actionGeometry(plain);
+        const QColor hovered = image.pixelColor(plainRow.left() + MenuStyle::kRow + 2, plainRow.center().y());
+        QVERIFY2(hovered.blue() > hovered.red() + 40, qPrintable(hovered.name(QColor::HexArgb)));
+        // The switch's disc, green, at the edge of its glyph's square, where the glyph does not reach.
+        const QRect onRow = menu.actionGeometry(on);
+        const QColor disc = image.pixelColor(onRow.left() + MenuStyle::kRow / 2, onRow.top() + 3);
+        QVERIFY2(disc.green() > disc.red() + 40, qPrintable(disc.name(QColor::HexArgb)));
+        // The glyph, in the ink, somewhere in its square.
+        bool inked = false;
+        for (int y = onRow.top() + 6; y < onRow.bottom() - 6 && !inked; ++y)
+            for (int x = onRow.left() + 6; x < onRow.left() + MenuStyle::kRow - 6 && !inked; ++x)
+                inked = image.pixelColor(x, y).red() > 200;
+        QVERIFY(inked);
+        // The choice's dot, in the ink, at its square's centre.
+        const QRect choiceRow = menu.actionGeometry(choice);
+        QVERIFY(image.pixelColor(choiceRow.left() + MenuStyle::kRow / 2, choiceRow.center().y()).red() > 200);
+    }
+};
+
 class ColorTest : public QObject {
     Q_OBJECT
 
@@ -1168,6 +1483,39 @@ private Q_SLOTS:
         QVERIFY(picker.clear());
         QVERIFY(!picker.clear());
         QVERIFY(!picker.picked());
+    }
+
+    // The panels stacked at the window's side take the widest one's width (the owner, D-150): the
+    // picker widens to the information panel's, its values' rows with it, and goes back to its own.
+    void thePickersWidthInTheStack()
+    {
+        ColorPicker picker;
+        ColorPicker::Look look;
+        look.devicePixelRatio = 1.5;
+        look.panel = QColor(0, 0, 0, 179);
+        look.ink = QColor(240, 240, 240);
+        look.label = QColor(170, 170, 170);
+        look.font = QGuiApplication::font();
+        picker.setLook(look);
+        picker.pick(sample(1, 0.5, 0), ColorPicker::Source(), QLocale(QLocale::C));
+        const QSizeF own = picker.size();
+        QCOMPARE(picker.naturalSize(), own);
+        QVERIFY(!picker.setMinimumWidth(own.width() - 40)); // narrower: its own width
+        QCOMPARE(picker.size(), own);
+        const qint64 before = picker.texture().cacheKey();
+        QVERIFY(picker.setMinimumWidth(own.width() + 120.4)); // a whole logical pixel, as the panel's
+        QCOMPARE(picker.size(), QSizeF(own.width() + 121, own.height()));
+        QCOMPARE(picker.naturalSize(), own);
+        QVERIFY(!picker.setMinimumWidth(own.width() + 121));
+        const QImage wide = picker.texture();
+        QVERIFY(wide.cacheKey() != before);
+        QCOMPARE(wide.size(), (picker.size() * 1.5).toSize());
+        QVERIFY(qAlpha(wide.pixel(wide.width() - 30, wide.height() / 2)) > 0); // the panel, out to its edge
+        QCOMPARE(picker.rowAt(QPointF(picker.size().width() - 20, ColorPicker::kPadding + 0.5 * picker.rowHeight())), 0);
+        picker.pick(sample(0.2, 0.4, 0.6), ColorPicker::Source(), QLocale(QLocale::C)); // values laid out again
+        QCOMPARE(picker.size().width(), std::max(picker.naturalSize().width(), own.width() + 121));
+        QVERIFY(picker.setMinimumWidth(0.0));
+        QCOMPARE(picker.size(), picker.naturalSize());
     }
 };
 
@@ -1486,7 +1834,7 @@ int main(int argc, char **argv)
 {
     if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM"))
         qputenv("QT_QPA_PLATFORM", "offscreen");
-    QGuiApplication app(argc, argv);
+    QApplication app(argc, argv); // the menus are widgets (MenuStyleTest)
     qRegisterMetaType<VectorDetail>();
     qRegisterMetaType<Image>();
     int status = 0;
@@ -1508,6 +1856,10 @@ int main(int argc, char **argv)
     }
     {
         ToolbarTest test;
+        status |= QTest::qExec(&test, argc, argv);
+    }
+    {
+        MenuStyleTest test;
         status |= QTest::qExec(&test, argc, argv);
     }
     {

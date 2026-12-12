@@ -100,10 +100,14 @@ public:
 
     bool setLook(const Look &look);
     bool setHover(int row); // a value under the pointer, -1: none
+    // The panel at least this wide, logical pixels: the panels stacked at the window's side take the
+    // widest one's width (the owner, D-150); the values' rows take the width added. Whether it changed.
+    bool setMinimumWidth(double width);
     int hover() const { return m_hover; }
 
     // Logical pixels, in the panel.
     QSizeF size() const;
+    QSizeF naturalSize() const; // its own, without the minimum width
     QRectF loupeRect() const;
     QRectF currentRect() const; // the colour under the pointer
     QRectF pickedRect() const;
@@ -124,7 +128,9 @@ private:
     QList<Row> m_rows;
     Look m_look;
     int m_hover = -1;
-    QSizeF m_size;
+    QSizeF m_natural; // its own size
+    QSizeF m_size;    // ...at least m_minimumWidth wide
+    double m_minimumWidth = 0;
     double m_labelWidth = 0; // the values' columns
     double m_textWidth = 0;
     bool m_laidOut = false;

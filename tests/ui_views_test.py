@@ -15,8 +15,8 @@ image's own pixels (D-102: split from tests/ui_test.py, whose harness tests/ui_d
      they are read;
   5. the toolbar (D-87, D-112): T shows it, the information bar below it, a click on a button runs its
      command, Open Recent's menu under its button (D-125), the slideshow's buttons on it and the slideshow's own toolbar only without them, the
-     "…" panel of a narrow window, Settings and Quit on the bar beside it (D-115); a double click on
-     a row of the panel is never full screen, one on the image is;
+     "…" menu of a narrow window (D-148), Settings and Quit on the bar beside it (D-115); a double
+     click on a row of the menu is never full screen, one on the image is;
   6. the color picker (D-115): K turns it on, the pointer a cross over the image (D-116), its
      swatch shows the pixel under the pointer as the image shows it, the checks outside the image, a click picks, the file's own value is read
      again, a click on a value copies it, Esc leaves it; a drag in a closed hand; the information
@@ -55,8 +55,8 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ui_driver import (  # noqa: E402  the harness (D-102); it reads the command line
-    edit_settings, exe, fail, find_dialog, focus_viewer, grab, launch, log_path, log_text, open_xfixes, rhi, server, shot_path,
-    stored, svg_renderer, viewer, wait_until, window_geometry, work, xdotool,
+    MENU_SPACING, SPACING, edit_settings, exe, fail, find_dialog, focus_viewer, grab, launch, log_path, log_text, open_xfixes, rhi, server, settings_file,
+    shot_path, stored, svg_renderer, viewer, wait_until, window_geometry, work, xdotool,
 )
 import xvfb  # noqa: E402
 
@@ -89,15 +89,21 @@ try:
             wait_until("the window is 1280 px wide", lambda: window_geometry()[2] == 1280)
             x, y, w, h = window_geometry()
 
-            def slot_centre(slot, thumb=96, enlargement=0):
-                """Screen centre of a thumbnail: `slot` from the middle one (0), for an odd count."""
+            def slot_centre(slot, thumb=96, enlargement=0, centred=False):
+                """Screen centre of a thumbnail: `slot` from the middle one (0), for an odd count; `centred`:
+                the enlarged thumbnail grows about the bar's middle line (Center, D-159), else upward."""
                 count = (w - 2 * 128 - 8 - enlargement) // (thumb + 8)
                 count -= 1 - count % 2
                 if count < 3:
                     fail(f"a {w} px window holds only {count} thumbnails of {thumb} px")
-                # Below the bar, the margin: 16 px, or the enlarged tile's reach (100 / 2 + 3 - 8 = 45).
-                margin = max(16, enlargement // 2 + 3 - 8)
-                return x + w // 2 + slot * (thumb + 8), y + h - margin - 8 - thumb // 2
+                # The zoom on, its room shared out among the gaps between the thumbnails while none is
+                # enlarged, the bar's ends kept at 8 px (D-154, D-155).
+                gap = 8 + enlargement / (count - 1)
+                # Below the bar, the components' spacing (D-149), or, growing about its middle line, the
+                # enlarged tile's reach, so that it touches the window's bottom (D-61, D-151), enlarged or
+                # not (D-154); growing upward, the spacing (D-159).
+                below = max(SPACING, enlargement // 2 + 3 - 8) if centred else SPACING
+                return x + w // 2 + round(slot * (thumb + gap)), y + h - below - 8 - thumb // 2
 
             def tile_colour(centre_x, top):
                 """The highlight above a thumbnail: 160 × 120 fills 96 × 72, the tile shows above it."""
@@ -148,6 +154,17 @@ try:
             mark = len(log_text())
             xdotool("mousemove", "--sync", str(mx), str(my))
             wait_until("resting on the middle thumbnail shows g01.png's tooltip", tip_since(mark, "g01.png"))
+            # Every tooltip hides by itself after 8 s, kTooltipTimeoutMs (the owner, D-154, D-155), and shows
+            # again only once the pointer leaves what it names: not while it moves on the same thumbnail.
+            shown_at, mark = time.monotonic(), len(log_text())
+            wait_until("the tooltip hides by itself", lambda: "tooltip timed out" in log_text()[mark:])
+            if not 7.0 < time.monotonic() - shown_at < 9.5:
+                fail(f"the tooltip hid after {time.monotonic() - shown_at:.1f} s, not 8 s")
+            mark = len(log_text())
+            xdotool("mousemove", "--sync", str(mx + 3), str(my + 2))
+            time.sleep(1.5)
+            if "tooltip:" in log_text()[mark:]:
+                fail("the tooltip that timed out showed again while the pointer stayed on its thumbnail")
             mark = len(log_text())
             xdotool("click", "--repeat", "2", "--delay", "100", "5")  # two wheel steps down
             # The pointer stays where it is: once the wheel stops, the thumbnail now under it shows its
@@ -267,35 +284,106 @@ try:
             xdotool("key", "q")
             app.wait(15)
 
-            # Large thumbnails (128 px) in ruby, enlarged by the most (100 px), chosen in the settings.
+            # Large thumbnails (128 px) in ruby, enlarged by the most (100 px) about the bar's middle line
+            # (Center, D-159), chosen in the settings.
             edit_settings(("gallery", "show", "true"), ("gallery", "thumbnailSize", "128"), ("app", "highlight", "#e0115f"),
-                          ("gallery", "zoom", "true"), ("gallery", "enlargement", "100"))
+                          ("gallery", "zoom", "true"), ("gallery", "enlargement", "100"), ("gallery", "position", "center"))
             app = launch([os.path.join(gallery_dir, "g01.png")], log)
             wait_until("g01.png shown with the gallery", shown("g01.png"))
             xdotool("windowsize", "--sync", xdotool("search", "--onlyvisible", "--name", "ImageViewer$").stdout.split()[0],
                     "1280", "800")
             wait_until("the window is 1280 px wide", lambda: window_geometry()[2] == 1280)
             x, y, w, h = window_geometry()
-            mx, my = slot_centre(0, thumb=128, enlargement=100)
+            mx, my = slot_centre(0, thumb=128, enlargement=100, centred=True)
             xdotool("mousemove", "--sync", str(x + w // 2), str(y + h // 3))
 
             def ruby(colour):
                 return colour is not None and colour[0] > colour[1] + 60 and colour[0] > colour[2] + 20
             wait_until("the highlight follows the setting: ruby", lambda: ruby(tile_colour(mx, my - 64)))
-            rx, ry = slot_centre(1, thumb=128, enlargement=100)
+
+            # The zoom on, no thumbnail enlarged: the bar already at the enlarged tile's reach above the
+            # window's bottom, 100 / 2 + 3 - 8 = 45 px (the owner, D-154: never rising with the pointer),
+            # and as wide as with one enlarged: five of 128 px, 5 · 136 + 8 + 100 = 788 px.
+            reach, bar_left, bar_row = 45, x + (w - 788) // 2, y + h - 45 - 72
+
+            def bar_placed():
+                shot = grab()
+                if shot is None:
+                    return False
+                free = shot[y + h - reach:y + h, mx, :3].astype(int)
+                bar = shot[y + h - reach - 1, mx, :3].astype(int)
+                outside = shot[bar_row, bar_left - 2, :3].astype(int)
+                inside = shot[bar_row, bar_left + 2, :3].astype(int)
+                return (int(abs(free - 0x21).max()) <= 2 and int(abs(bar - 0x21).max()) > 6
+                        and int(abs(outside - 0x21).max()) <= 2 and int(abs(inside - 0x21).max()) > 6)
+            wait_until(f"the zoom on, the bar {reach} px above the window's bottom and 788 px wide", bar_placed)
+            rx, ry = slot_centre(1, thumb=128, enlargement=100, centred=True)
             xdotool("mousemove", "--sync", str(rx), str(ry))
 
             def tile_at_bottom():
-                # 228 px enlarged, its tile 3 px around: it reaches past the 16 px margin, down to
-                # the window's bottom row (D-61).
+                # 228 px enlarged, its tile 3 px around: it reaches past the components' spacing, down to
+                # the window's bottom row, the bar risen by that reach, the spacing's one exception (D-61, D-151).
                 shot = grab()
                 if shot is None:
                     return False
                 pixel = shot[y + h - 1, rx]
                 return pixel[0] > pixel[1] + 40 and pixel[0] > pixel[2] + 10
             wait_until("enlarged by 100 px, the hovered thumbnail's tile reaches the window's bottom", tile_at_bottom)
+            wait_until("a thumbnail enlarged, the bar at the same height and as wide", bar_placed)
+            # The information panel the components' spacing above the bar, the zoom on as off; the enlarged
+            # thumbnail reaches over it (the owner, D-157): the bar's top 45 + 144 px above the bottom.
+            bar_top = y + h - reach - 144
+            xdotool("key", "p")
+
+            def panel_above_the_bar(present=True):
+                shot = grab()
+                if shot is None:
+                    return False
+                gap = shot[bar_top - SPACING:bar_top, x + SPACING + 20, :3].astype(int)
+                panel = shot[bar_top - SPACING - 1, x + SPACING + 20, :3].astype(int)
+                return int(abs(gap - 0x21).max()) <= 2 and (int(abs(panel - 0x21).max()) > 6) == present
+            wait_until(f"the zoom on, the information panel {SPACING} px above the bar", panel_above_the_bar)
+            xdotool("key", "p")
+            wait_until("P again: the panel goes", lambda: panel_above_the_bar(False))
             xdotool("click", "1")
             wait_until("128 px thumbnails: a click on the next one shows g02.png", shown("g02.png"))
+            xdotool("key", "q")
+            app.wait(15)
+
+            # Growing upward (Above, the default, the owner, D-159): the bar the components' spacing above
+            # the window's bottom, a thumbnail enlarged or not; the enlarged square's bottom where it was
+            # (the images are 160 × 120, centred in their squares: the tile shows above and below them), its
+            # tile 100 + 3 - 8 = 95 px above the bar and never below it.
+            edit_settings(("gallery", "position", "above"))
+            app = launch([os.path.join(gallery_dir, "g01.png")], log)
+            wait_until("g01.png shown with the gallery", shown("g01.png"))
+            xdotool("windowsize", "--sync", xdotool("search", "--onlyvisible", "--name", "ImageViewer$").stdout.split()[0],
+                    "1280", "800")
+            wait_until("the window is 1280 px wide", lambda: window_geometry()[2] == 1280)
+            x, y, w, h = window_geometry()
+            xdotool("mousemove", "--sync", str(x + w // 2), str(y + h // 3))
+            reach, bar_row = SPACING, y + h - SPACING - 72
+            mx, my = slot_centre(0, thumb=128, enlargement=100)
+            wait_until(f"growing upward, the zoom on, the bar {SPACING} px above the window's bottom and 788 px wide",
+                       bar_placed)
+            rx, ry = slot_centre(1, thumb=128, enlargement=100)
+            xdotool("mousemove", "--sync", str(rx), str(ry))
+            square_bottom = y + h - SPACING - 8  # 8 px inside the bar, enlarged or not
+
+            def grown_upward():
+                shot = grab()
+                if shot is None:
+                    return False
+                top = shot[square_bottom - 228 + 4, rx]  # the tile above the image, inside the 228 px square
+                bottom = shot[square_bottom - 4, rx]     # the tile below the image, at its square's bottom
+                free = shot[y + h - SPACING:y + h, rx, :3].astype(int)  # nothing below the bar
+
+                def hovered(pixel):  # the hovered tile, a little fainter than the current one's (D-85)
+                    return pixel[0] > pixel[1] + 40 and pixel[0] > pixel[2] + 10
+                return hovered(top) and hovered(bottom) and int(abs(free - 0x21).max()) <= 2
+            wait_until("enlarged by 100 px, the hovered square grows upward from its bottom, nothing below the bar",
+                       grown_upward)
+            wait_until("a thumbnail enlarged, the bar where it was and as wide", bar_placed)
             xdotool("key", "q")
             app.wait(15)
 
@@ -335,19 +423,19 @@ try:
             xdotool("key", "t")
             wait_until("T shows the toolbar and saves it", lambda: stored(r"(?ms)^\[toolbar\]\n(?:[^\[]*\n)?show=true$"))
             x, y, w, h = window_geometry()
-            left, middle = x + (w - 810) // 2, y + 16 + 26  # the bar's left edge, its buttons' middle row
+            left, middle = x + (w - 810) // 2, y + SPACING + 26  # the bar's left edge, its buttons' middle row
             panel = 0x21 * (1 - round(70 * 2.55) / 255)  # black at 70 % over the background
 
             def bars_at_top():
                 # The toolbar's panel at the top margin (in the first separator's slot, above its line),
-                # the background in the 16 px below it, the information bar's panel below that.
+                # the background in the 8 px below it (D-149), the information bar's panel below that.
                 shot = grab()
                 if shot is None:
                     return False
                 cx = x + w // 2
-                return (abs(int(shot[y + 20, left + 94][0]) - panel) <= 3 and abs(int(shot[y + 16 + 52 + 8, cx][0]) - 0x21) <= 2
-                        and abs(int(shot[y + 16 + 52 + 16 + 3, cx][0]) - panel) <= 3)
-            wait_until("the toolbar at the top margin, the information bar 16 px below it", bars_at_top)
+                return (abs(int(shot[y + 20, left + 94][0]) - panel) <= 3 and abs(int(shot[y + SPACING + 52 + SPACING // 2, cx][0]) - 0x21) <= 2
+                        and abs(int(shot[y + SPACING + 52 + SPACING + 3, cx][0]) - panel) <= 3)
+            wait_until(f"the toolbar at the top margin, the information bar {SPACING} px below it", bars_at_top)
             xdotool("mousemove", "--sync", str(left + 247), str(middle))  # Next
 
             def toolbar_tip():
@@ -357,7 +445,7 @@ try:
                 shot = grab()
                 if shot is None:
                     return False
-                tip = shot[y + 16 + 52 + 8 + 4, left + 247][:3].astype(int)
+                tip = shot[y + SPACING + 52 + SPACING + 4, left + 247][:3].astype(int)
                 return int(tip.max() - tip.min()) > 30
             wait_until("resting on a button shows its tooltip, 8 px under the bar, on the hover's colour", toolbar_tip)
             xdotool("click", "1")
@@ -374,14 +462,15 @@ try:
             wait_until("Next shows g02.png again", shown("g02.png"))
 
             def slideshow_toolbar():
-                """The slideshow's own toolbar below the information bar: a column a little left of the
-                middle, from below the toolbar's place down, crosses the information bar (30 rows) and, when
-                it shows, the slideshow's toolbar (60 rows); None before a frame."""
+                """The slideshow's own toolbar below the information bar: narrow, in the middle, so a column
+                a little left of the middle crosses it (52 rows) where one further left, which crosses the
+                toolbar and the information bar as that one does, holds the background; None before a frame."""
                 shot = grab()
                 if shot is None:
                     return None
-                column = shot[y + 60:y + 260, x + w // 2 - 30, 0].astype(int)
-                return bool((np.abs(column - 0x21) > 6).sum() > 45)
+                near = np.abs(shot[y:y + 260, x + w // 2 - 30, 0].astype(int) - 0x21) > 6
+                far = np.abs(shot[y:y + 260, x + w // 2 - 200, 0].astype(int) - 0x21) > 6
+                return bool((near & ~far).sum() > 40)
             xdotool("mousemove", "--sync", str(x + w // 2), str(y + h // 2))
             xdotool("key", "s")
             time.sleep(1.5)  # frames to draw what would show
@@ -401,46 +490,47 @@ try:
             xdotool("key", "s")
             wait_until("without the toolbar, the slideshow shows its own toolbar", lambda: slideshow_toolbar())
             xdotool("key", "s")
-            # A window of 660 px holds the bar up to the horizontal flip with "…" after it, then Settings
-            # and Quit, which stay on the bar after their separator (589 px of 628, D-115): the vertical
+            # A window of 644 px holds the bar up to the horizontal flip with "…" after it, then Settings
+            # and Quit, which stay on the bar after their separator (589 px of 628, D-115, D-149): the vertical
             # flip, the color picker, the magnifier, the checkerboard, the gallery and full screen go
-            # under "…", whose panel lists them below it (D-113); a click on a row runs its command.
+            # under "…", whose menu lists them below it (D-113), in the menus' look (D-148): 4 px below
+            # the bar (MenuStyle::kMenuSpacing, D-152), 6 inside, 32 a row; a click on a row runs its command.
             xdotool("key", "t")
             wait_until("T shows the toolbar again", lambda: stored(r"(?ms)^\[toolbar\]\n(?:[^\[]*\n)?show=true$"))
             xdotool("windowsize", "--sync", xdotool("search", "--onlyvisible", "--name", "ImageViewer$").stdout.split()[0],
-                    "660", "700")
-            wait_until("the window is 660 px wide", lambda: window_geometry()[2] == 660)
+                    "644", "700")
+            wait_until("the window is 644 px wide", lambda: window_geometry()[2] == 644)
             x, y, w, h = window_geometry()
             bar_left = x + (w - 589) // 2
-            xdotool("mousemove", "--sync", str(bar_left + 468), str(y + 16 + 26))  # "…"
+            xdotool("mousemove", "--sync", str(bar_left + 468), str(y + SPACING + 26))  # "…"
             xdotool("click", "1")
-            time.sleep(1)  # the panel drawn
-            xdotool("mousemove", "--sync", str(bar_left + 468), str(y + 16 + 52 + 6 + 6 + 3 * 32 + 16))  # its fourth row
+            time.sleep(1)  # the menu shown
+            xdotool("mousemove", "--sync", str(bar_left + 468), str(y + SPACING + 52 + MENU_SPACING + 6 + 3 * 32 + 16))  # its fourth row
             xdotool("click", "1")
-            wait_until("the \"…\" panel's fourth row, the checkerboard, runs its command",
+            wait_until("the \"…\" menu's fourth row, the checkerboard, runs its command",
                        lambda: stored(r"(?m)^checkerboard=true$"))
-            xdotool("mousemove", "--sync", str(bar_left + 521), str(y + 16 + 26))  # Settings, still on the bar
+            xdotool("mousemove", "--sync", str(bar_left + 521), str(y + SPACING + 26))  # Settings, still on the bar
             xdotool("click", "1")
             if not find_dialog("Settings"):
                 fail("the Settings button beside \"…\" did not open Settings")
             print("ok   Settings and Quit stay on a narrow window's bar; Settings opens Settings")
             xdotool("key", "Escape")
             wait_until("Settings closes", lambda: not xdotool("search", "--onlyvisible", "--name", "^Settings$").stdout.split())
-            # A double click on a row of the "…" panel is the row's click, then a click where the panel was:
+            # A double click on a row of the "…" menu is the row's click, then a click where the menu was:
             # never full screen (the review of 2026-12-07: it went full screen); one on the image is full
             # screen, and F leaves it.
             focus_viewer()
             mark = len(log_text())
-            xdotool("mousemove", "--sync", str(bar_left + 468), str(y + 16 + 26))  # "…"
+            xdotool("mousemove", "--sync", str(bar_left + 468), str(y + SPACING + 26))  # "…"
             xdotool("click", "1")
-            time.sleep(1)  # the panel drawn
-            xdotool("mousemove", "--sync", str(bar_left + 468), str(y + 16 + 52 + 6 + 6 + 3 * 32 + 16))  # its fourth row
+            time.sleep(1)  # the menu shown
+            xdotool("mousemove", "--sync", str(bar_left + 468), str(y + SPACING + 52 + MENU_SPACING + 6 + 3 * 32 + 16))  # its fourth row
             xdotool("click", "--repeat", "2", "--delay", "80", "1")
-            wait_until("a double click on the panel's fourth row runs the checkerboard's command once",
+            wait_until("a double click on the menu's fourth row runs the checkerboard's command once",
                        lambda: stored(r"(?m)^checkerboard=false$"))
             time.sleep(1)
             if "command FullScreen" in log_text()[mark:]:
-                fail("a double click on a row of the \"…\" panel went full screen")
+                fail("a double click on a row of the \"…\" menu went full screen")
             xdotool("mousemove", "--sync", str(x + w // 2), str(y + h // 2))
             xdotool("click", "--repeat", "2", "--delay", "80", "1")
             wait_until("a double click on the image: full screen", lambda: "command FullScreen" in log_text()[mark:])
@@ -486,7 +576,7 @@ try:
             cross = pointer()
             if cross == arrow or pointer_hidden():
                 fail("while picking, the pointer over the image is not a cross")
-            swatch = (x + 16 + 35, y + h - 16 - 190 + 155)  # the middle of the swatch under the pointer
+            swatch = (x + SPACING + 35, y + h - SPACING - 190 + 155)  # the middle of the swatch under the pointer
 
             def swatch_is(colour):
                 shot = grab()
@@ -512,11 +602,11 @@ try:
                                          log_text()[before:], re.MULTILINE) is not None)
             # The picked panel: its values on the right; the first, HEX, copied by a click on it.
             time.sleep(1)
-            panel_top = y + h - 16 - int(re.findall(r"picker panel (\d+) px", log_text())[-1]) \
+            panel_top = y + h - SPACING - int(re.findall(r"picker panel (\d+) px", log_text())[-1]) \
                 if re.search(r"picker panel \d+ px", log_text()) else None
             if panel_top is None:
                 fail("the picker's panel did not report its height")
-            xdotool("mousemove", "--sync", str(x + 16 + 260), str(panel_top + 10 + 8))
+            xdotool("mousemove", "--sync", str(x + SPACING + 260), str(panel_top + 10 + 8))
             xdotool("click", "1")
             wait_until("a click on HEX copies it", lambda: "copied: #F79134" in log_text()[before:])
             # The P3 image: its file's own 16-bit codes, read again.
@@ -532,7 +622,7 @@ try:
 
             def no_panel():  # the window's background where the panel's bottom left corner was
                 shot = grab()
-                return shot is not None and abs(int(shot[y + h - 16 - 6, x + 16 + 6][0]) - 0x21) <= 2
+                return shot is not None and abs(int(shot[y + h - SPACING - 6, x + SPACING + 6][0]) - 0x21) <= 2
             wait_until("Esc leaves the picker: its panel goes", no_panel)
             # A drag holds the image in a closed hand, whatever the mode (the owner, D-116): the image
             # enlarged past the window, a press and a move; released, the arrow again.
@@ -563,7 +653,7 @@ try:
                 shot = grab()
                 if shot is None:
                     return False
-                band = shot[y + h // 2:y + h - 16, x:x + w, :3].astype(int)
+                band = shot[y + h // 2:y + h - SPACING, x:x + w, :3].astype(int)
                 r, g, b = band[..., 0], band[..., 1], band[..., 2]
 
                 def column(mask):
@@ -577,22 +667,29 @@ try:
             wait_until("P: the panel's histogram shows the orange's blue, green and red where their codes are",
                        histogram_lines)
             # Its row above the plot (D-116): "Histogram" and the choice, which opens a menu as a combo
-            # box, drawn by us (D-117): its rows 30 px below the choice, the hovered one on the
-            # interface's highlight (ruby since section 1), never the system's; None hides the plot, the
-            # row stays. The choice is the brightest text of the row.
+            # box (D-117) in the menus' look (D-148): its rows 32 px below the choice, the hovered one on
+            # the interface's highlight (ruby since section 1), never the system's; None hides the plot,
+            # the row stays. The choice is the brightest text of the row.
             shot = grab()
-            band = shot[y + h // 2:y + h - 16, x:x + w, :3].astype(int)
+            band = shot[y + h // 2:y + h - SPACING, x:x + w, :3].astype(int)
             spikes = np.nonzero(((band[..., 1] > band[..., 0] + 60) & (band[..., 1] > band[..., 2] + 60)).any(axis=1))[0]
             plot_top = y + h // 2 + int(spikes.min()) - 4
-            row = shot[plot_top - 26:plot_top - 4, x + 16:x + 16 + 400, :3].astype(int).min(axis=2)
+            # The plot 128 px tall (the owner, D-150): the green spike, the tallest bin, nearly fills it (its
+            # anti-aliased top and the axis at its foot are not counted).
+            spike = int(spikes.max() - spikes.min() + 1)
+            if not 128 - 12 <= spike <= 128:
+                fail(f"the histogram's tallest spike is {spike} px: the plot is not 128 px tall (see {shot_path})")
+            print(f"ok   the histogram's plot 128 px tall: its tallest spike {spike} px")
+            row = shot[plot_top - 26:plot_top - 4, x + SPACING:x + SPACING + 400, :3].astype(int).min(axis=2)
             columns = np.nonzero((row > 200).any(axis=0))[0]
             if not len(columns):
                 fail("the panel's histogram row: no text above the plot")
             words = np.split(columns, np.nonzero(np.diff(columns) > 12)[0] + 1)  # "Histogram", then the choice
-            choice_x = x + 16 + int(words[-1].mean())
+            choice_x = x + SPACING + int(words[-1].mean())
             xdotool("mousemove", "--sync", str(choice_x), str(plot_top - 15))
             xdotool("click", "1")
-            none_y = plot_top + 79  # the third row's middle: the menu 4 px below the row, 6 inside, 30 a row
+            # The third row's middle: the menu MENU_SPACING below the row (D-153), 6 inside, 32 a row.
+            none_y = plot_top + 80 + MENU_SPACING
             xdotool("mousemove", "--sync", str(choice_x), str(none_y))
 
             def hovered_row():
@@ -606,9 +703,71 @@ try:
             xdotool("click", "1")  # None
             wait_until("the panel's choice, None, hides the plot and is saved",
                        lambda: stored(r"(?m)^histogram=off$") and not histogram_lines())
+            # The panels stacked at the window's side, the information panel and the picker's, take the
+            # widest one's width at once, whichever opens first; alone, each its own (the owner, D-150).
+            # The log tells each one's own width and the width it is drawn at.
+
+            def stacked(after):
+                found = re.findall(r"stacked panels: information (\d+) px \(its own (\d+)\), picker (\d+) px "
+                                   r"\(its own (\d+)\)", log_text()[after:])
+                return tuple(map(int, found[-1])) if found else None
+
+            def aligned(after):
+                s = stacked(after)
+                return s is not None and s[0] == s[2] == max(s[1], s[3]) > 0
+            mark = len(log_text())
+            xdotool("key", "k")  # the picker after the information panel
+            wait_until("K with the information panel on: both panels as wide as the wider", lambda: aligned(mark))
+            mark = len(log_text())
             xdotool("key", "p")
+            wait_until("P off: the picker alone, its own width",
+                       lambda: (lambda s: s is not None and s[0] == 0 and s[2] == s[3] > 0)(stacked(mark)))
+            mark = len(log_text())
+            xdotool("key", "p")  # the information panel after the picker
+            wait_until("P with the picker on: both panels as wide as the wider again", lambda: aligned(mark))
+            # A long file name widens the information panel as before; the picker follows it.
+            listings = log_text().count("listed:")
+            shutil.copy(os.path.join(picker_dir, "a-orange.png"),
+                        os.path.join(picker_dir, "c-a long file name that widens the information panel.png"))
+            wait_until("the folder listed again with the long name", lambda: log_text().count("listed:") > listings)
+            mark = len(log_text())
+            xdotool("key", "End")
+            wait_until("a long file name: the information panel its own width, wider than the picker's, which follows it",
+                       lambda: (lambda s: s is not None and s[1] > s[3] and s[0] == s[2] == s[1])(stacked(mark)))
+            # Restore Defaults, applied, closes the panels the settings hold, the information panel among
+            # them, and the color picker's with them, which none holds (the owner, D-154). The settings
+            # the next sections start from are kept and written back, the information panel off.
+            with open(settings_file, encoding="utf-8") as f:
+                kept = f.read()
+            mark = len(log_text())
+
+            def restore_defaults():
+                """Ctrl+, then Restore Defaults and Apply, the dialog left open."""
+                xdotool("key", "ctrl+comma")
+                dialog = find_dialog("Settings")
+                if not dialog:
+                    fail("Ctrl+, did not open the Settings dialog")
+                xdotool("windowfocus", "--sync", dialog)
+                info = dict(line.split("=", 1) for line in xdotool("getwindowgeometry", "--shell", dialog).stdout.split())
+                button_y = str(int(info["Y"]) + int(info["HEIGHT"]) - 24)
+                xdotool("mousemove", "--sync", str(int(info["X"]) + 60), button_y)
+                xdotool("click", "1")  # Restore Defaults, the leftmost button
+                xdotool("mousemove", "--sync", str(int(info["X"]) + int(info["WIDTH"]) - 50), button_y)
+                xdotool("click", "1")  # Apply, the rightmost
+
+            def close_settings():
+                xdotool("key", "Escape")
+                wait_until("the Settings dialog closes", lambda: not xdotool("search", "--onlyvisible", "--name", "^Settings$").stdout.split())
+                focus_viewer()
+            restore_defaults()
+            wait_until("Restore Defaults, applied, closes the information panel", lambda: stored(r"(?m)^showInfo=false$"))
+            wait_until("... and the color picker", lambda: "picker off" in log_text()[mark:])
+            close_settings()
             xdotool("key", "q")
             app.wait(15)
+            with open(settings_file, "w", encoding="utf-8") as f:
+                f.write(kept)
+            edit_settings(("window", "showInfo", "false"))
 
             # 7. The magnifier (D-125 to D-127): Y turns it on, the picker off (one mode of the pointer at a
             # time); its lens of 75 px under the pointer shows the image's pixels at 2:1, then 4:1 and
@@ -829,6 +988,25 @@ try:
                            and shows((cx - 60, cy, "a1"), (cx + 150, cy, "a1")))
                 if "command FullScreen" in log_text()[mark:]:
                     fail("a double click while toggling went full screen")
+                # The information panel describes the image shown, B with its place in B's folder, and
+                # follows a click or a key that flips them at once, the pointer still (the owner, D-160).
+                mark = len(log_text())
+                xdotool("key", "p")
+                wait_until("the information panel on, over A: a1.png, 1 / 3 in A's folder",
+                           lambda: "panel describes A · a1.png · 1 / 3" in log_text()[mark:])
+                mark = len(log_text())
+                xdotool("click", "1")
+                wait_until("a click shows B, the panel describing it at once with its place: a1_up.png, 1 / 2 (D-160)",
+                           lambda: "toggle shows B" in log_text()[mark:]
+                           and "panel describes B · a1_up.png · 1 / 2" in log_text()[mark:])
+                mark = len(log_text())
+                xdotool("key", "shift+a")
+                wait_until("...Shift+A shows A, the panel describing it at once",
+                           lambda: "toggle shows A" in log_text()[mark:]
+                           and "panel describes A · a1.png · 1 / 3" in log_text()[mark:])
+                mark = len(log_text())
+                xdotool("key", "p")
+                wait_until("the information panel off", lambda: "command Info" in log_text()[mark:])
                 # The owner's case (D-145): toggled to B, another mode has A on the left again, B on the right.
                 mark = len(log_text())
                 xdotool("mousemove", "--sync", str(cx - 200), str(cy - 150))  # off the image
@@ -838,6 +1016,19 @@ try:
                 wait_until("toggled to B, then the wipe: A left of the divider, B right of it, as before the toggle",
                            lambda: "mode wipe" in log_text()[mark:] and "labels: A · a1.png | B · a1_up.png" in log_text()[mark:]
                            and shows((cx + 60, cy, "a1"), (cx + 130, cy, "a1_up")))
+                # The wipe: the panel describes the side under the pointer, B with its place (D-160).
+                mark = len(log_text())
+                xdotool("key", "p")
+                xdotool("mousemove", "--sync", str(cx + 150), str(cy))
+                wait_until("the wipe, the pointer over B: the panel describes a1_up.png, 1 / 2 (D-160)",
+                           lambda: "panel describes B · a1_up.png · 1 / 2" in log_text()[mark:])
+                mark = len(log_text())
+                xdotool("mousemove", "--sync", str(cx - 100), str(cy))
+                wait_until("...over A: a1.png, 1 / 3", lambda: "panel describes A · a1.png · 1 / 3" in log_text()[mark:])
+                mark = len(log_text())
+                xdotool("key", "p")
+                wait_until("the information panel off", lambda: "command Info" in log_text()[mark:])
+                xdotool("mousemove", "--sync", str(cx - 200), str(cy - 150))  # off the image, as before
                 # The hint goes by itself after 5 s, the pointer elsewhere; on it, it stays; a click on its
                 # "Don't show again" ticks it, saved at once, and flips nothing; the next toggle shows none.
                 mark = len(log_text())
@@ -875,7 +1066,7 @@ try:
                 # The toolbar's one button (Comparison) in the middle of its bar: its tooltip with A's key
                 # (D-142), then its menu: Show Comparison first (D-145), then the modes, Side by Side third.
                 tip_mark = len(log_text())
-                xdotool("mousemove", "--sync", str(cx), str(y + 16 + 26))
+                xdotool("mousemove", "--sync", str(cx), str(y + SPACING + 26))
                 wait_until("the toolbar button's tooltip names its key: A/B Comparison (A)",
                            lambda: re.search(r"(?m)tooltip: A/B Comparison \(A\)$", log_text()[tip_mark:]) is not None)
                 xdotool("click", "1")
@@ -886,6 +1077,19 @@ try:
                            lambda: "mode side by side" in log_text()[mark:]
                            and shows((x + w // 4, cy, "a1"), (x + 3 * w // 4, cy, "a1_up"), (cx - 2, cy + 130, None)))
                 focus_viewer()
+                # Side by side: the panel describes the half under the pointer, B with its place (D-160).
+                mark = len(log_text())
+                xdotool("key", "p")
+                xdotool("mousemove", "--sync", str(x + 3 * w // 4), str(cy))
+                wait_until("side by side, the pointer over B's half: the panel describes a1_up.png, 1 / 2 (D-160)",
+                           lambda: "panel describes B · a1_up.png · 1 / 2" in log_text()[mark:])
+                mark = len(log_text())
+                xdotool("mousemove", "--sync", str(x + w // 4), str(cy))
+                wait_until("...over A's half: a1.png, 1 / 3", lambda: "panel describes A · a1.png · 1 / 3" in log_text()[mark:])
+                mark = len(log_text())
+                xdotool("key", "p")
+                wait_until("the information panel off", lambda: "command Info" in log_text()[mark:])
+                xdotool("mousemove", "--sync", str(cx - 200), str(cy - 150))  # off the image, as before
                 xdotool("key", "alt+4")
 
                 def delta_e_itp(a, b):
@@ -929,7 +1133,7 @@ try:
                 for state, view in (("off", ((cx + 60, cy, "a1"), (cx + 90, cy, None))),
                                     ("on", ((cx - 60, cy, "a1"), (cx + 140, cy, "a1_up")))):
                     off_mark = len(log_text())
-                    xdotool("mousemove", "--sync", str(cx), str(y + 16 + 26))
+                    xdotool("mousemove", "--sync", str(cx), str(y + SPACING + 26))
                     xdotool("click", "1")
                     time.sleep(1.0)
                     for key in ("Down", "Return"):
@@ -994,6 +1198,15 @@ try:
                 time.sleep(0.5)
                 if "command ShowGridLines" in log_text()[before:]:
                     fail("L showed the grid lines with no image")
+                # So are the switches with nothing to act on, and what describes the file (the owner, D-152):
+                # the checkerboard, the zoom's lock, the tone mapping, the clipping, the panel, the bar, the gallery.
+                xdotool("key", "b", "z", "ctrl+t", "c", "p", "i", "g")
+                time.sleep(0.5)
+                given = [c for c in ("Checkerboard", "LockZoom", "ToneMap", "ClipWarning", "Info", "InfoBar", "Gallery")
+                         if f"command {c}" in log_text()[before:]]
+                if given:
+                    fail(f"with no image these commands ran: {given}")
+                print("ok   with no image, B, Z, Ctrl+T, C, P, I and G give no command (D-152)")
                 xdotool("key", "ctrl+a")
                 dialog = find_dialog("Load Image A")
                 if not dialog:
@@ -1109,8 +1322,23 @@ try:
                 wait_until("the picker's loupe on the bar beside B, A hidden: nothing of A on the screen",
                            lambda: re.search(r"(?m)labels: B · a3\.png \| *$", log_text()[ref_mark:]) is not None
                            and shows((cx, cy + 10, "a3")) and a_pixels() == 0)
+                # Restore Defaults, applied, closes the comparison and stops the slideshow, as their
+                # commands do, with the picker (the owner, D-154, D-155); the settings kept and written back.
+                with open(settings_file, encoding="utf-8") as f:
+                    kept = f.read()
+                reset_mark = len(log_text())
+                restore_defaults()
+                wait_until("Restore Defaults, applied, turns the comparison off",
+                           lambda: "comparison off" in log_text()[reset_mark:])
+                wait_until("... stops the slideshow, as its command does",
+                           lambda: re.search(r"(?m)command Slideshow$", log_text()[reset_mark:]) is not None)
+                wait_until("... and closes the color picker", lambda: "picker off" in log_text()[reset_mark:])
+                close_settings()
+                wait_until("A alone on the screen again", lambda: shows((cx, cy + 10, "a2_new")))
                 xdotool("key", "q")
                 app.wait(15)
+                with open(settings_file, "w", encoding="utf-8") as f:
+                    f.write(kept)
 
             # 3 and 4 need the SVG renderer (scripts/build-svg.sh): a build without it skips them,
             # CI ($CI set) fails instead.
@@ -1376,6 +1604,41 @@ try:
                 if ours:
                     fail(f"the interface did not answer for {max(ours)} ms while SVGs were read, outside drawing ({ours})")
                 print(f"ok   the interface answered throughout: no stall but frames drawn ({frames or 'none'} ms)")
+
+            # Always in a dark scheme (the owner, D-161). Without a desktop Qt knows a theme of (every
+            # section above), the system gives none: Qt's own dark palette, imposed, in Fusion. Under
+            # GNOME's theme the system gives it, the same palette: both #323232, the window colour the
+            # menus take from the application's palette, the dialogs' own (the dialogs themselves read
+            # black through xwd under Xvfb here, dark or not).
+            if "dark palette: Qt's own, in Fusion" not in log_text() or "menu panel #323232" not in log_text() \
+                    or "menu panel #3f3f3f" in log_text():
+                fail("without a desktop's theme, Qt's own dark palette was not imposed, the menus not on #323232")
+            print("ok   without a desktop's theme, Qt's own dark palette imposed: the menus on #323232")
+            before = len(log_text())
+            app = launch([os.path.join(gallery_dir, "g01.png")], log, desktop="GNOME")
+            wait_until("under GNOME's theme, the dark scheme asked for and given",
+                       lambda: "dark palette: the system's" in log_text()[before:])
+            wait_until("g01.png shown", lambda: "decoded for display: g01.png" in log_text()[before:])
+            time.sleep(2)  # the window's first frames
+            focus_viewer()
+            x, y, w, h = window_geometry()
+            at = (x + w // 3, y + h // 3)
+            xdotool("mousemove", "--sync", str(at[0]), str(at[1]))
+            xdotool("click", "3")
+            wait_until("the context menu on the dark palette's window colour, #323232",
+                       lambda: "menu panel #323232" in log_text()[before:])
+
+            def dark_grey(px, py):
+                shot = grab()
+                return shot is not None and all(abs(int(c) - 0x32) <= 2 for c in shot[py, px][:3])
+            # Its panel: opened down and right of the pointer, its top edge a little below it, above its
+            # first row's glyph and name.
+            wait_until("the context menu drawn on #323232", lambda: dark_grey(at[0] + 150, at[1] + 3))
+            xdotool("key", "Escape")
+            time.sleep(0.5)
+            focus_viewer()
+            xdotool("key", "q")
+            app.wait(15)
         finally:
             if app is not None and app.poll() is None:
                 app.terminate()

@@ -2,7 +2,7 @@
 // the session left it, and the session saved; the window fitted to the image (D-51); full screen
 // and back, the image gliding from the place it had on the screen to its new one rather than
 // jumping (the owner, D-114), Windows' own animation of the window held back meanwhile; minimized
-// and back.
+// and back; filling the screen and centred on it (D-152).
 #include "viewer.h"
 
 #include <QGuiApplication>
@@ -108,6 +108,7 @@ void ViewerWindow::matchWindowToImage()
 
 void ViewerWindow::toggleFullScreen()
 {
+    m_centreOnceNormal = false; // the user's own choice comes after Center's
     if (visibility() == QWindow::FullScreen) {
         leaveFullScreen();
         return;
@@ -133,8 +134,56 @@ void ViewerWindow::minimize()
 {
     // Minimized on top of its other states, which are remembered: macOS must leave full screen to
     // minimize, and gives back a normal window (returnFromMinimized).
+    m_centreOnceNormal = false; // the user's own choice comes after Center's
     m_statesBeforeMinimize = windowStates() & (Qt::WindowFullScreen | Qt::WindowMaximized);
     setWindowStates(windowStates() | Qt::WindowMinimized);
+}
+
+void ViewerWindow::fillScreen()
+{
+    // The screen's free area, the window's frame and the system's bars kept: maximized, not full
+    // screen, as macOS's own Fill (the owner, D-152). From full screen, it leaves full screen first,
+    // as Minimize does: the platform finishes leaving it, then maximizes the window (the owner, D-158).
+    m_centreOnceNormal = false;
+    if (visibility() == QWindow::FullScreen) {
+        m_slideshowLeavesFullScreen = false; // as leaveFullScreen(): the user's choice
+        startGlide();
+        showMaximized();
+        presentChangedWindow();
+        return;
+    }
+    showMaximized();
+}
+
+void ViewerWindow::centerWindow()
+{
+    // In the middle of its screen's free area, a tenth of it free on every side, its frame included
+    // (the owner, D-152, D-158); a maximized window is a normal one first. From full screen, it leaves
+    // full screen first, as Minimize does, and is placed once the platform has finished leaving it
+    // (the WindowStateChange that follows, viewer.cpp; the owner, D-158).
+    QScreen *display = screen();
+    if (!display)
+        return;
+    if (visibility() == QWindow::FullScreen) {
+        m_slideshowLeavesFullScreen = false; // as leaveFullScreen(): the user's choice
+        m_centreOnceNormal = true;
+        startGlide();
+        showNormal();
+        presentChangedWindow();
+        return;
+    }
+    m_centreOnceNormal = false;
+    if (windowStates().testFlag(Qt::WindowMaximized))
+        showNormal();
+    const QRect available = display->availableGeometry();
+    const int marginX = int(std::lround(available.width() * 0.1));
+    const int marginY = int(std::lround(available.height() * 0.1));
+    // The frame inside that place: setGeometry() places the window's content.
+    QRect target = available.marginsRemoved(QMargins(marginX, marginY, marginX, marginY)).marginsRemoved(frameMargins());
+    const QPoint centre = target.center();
+    target.setSize(target.size().expandedTo(kMinWindowSize));
+    target.moveCenter(centre);
+    setGeometry(target);
 }
 
 void ViewerWindow::returnFromMinimized()

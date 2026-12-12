@@ -5,7 +5,7 @@
 // A class of its own since D-102 (it was part of ViewerWindow).
 #include "gallery.h"
 
-#include "viewer.h" // kEdgeMargin, kPanelRadius
+#include "viewer.h" // kComponentSpacing, kPanelRadius
 
 #include <QFileInfo>
 #include <QPainter>
@@ -53,11 +53,19 @@ int Gallery::zoom() const
     return m_settings.galleryZoom ? m_settings.galleryEnlargement : 0;
 }
 
-double Gallery::overhang() const
+double Gallery::reachAbove() const
 {
-    // The thumbnail under the pointer grows by the zoom about the bar's middle line; its tile, and
-    // the bar's background behind it, reach this far above and below the bar.
-    return std::max(0.0, zoom() / 2.0 + kTileMargin - kBorder);
+    // The thumbnail under the pointer grows by the zoom upward from its square's bottom, which stays
+    // where it was (Above, the owner, D-159), or about the bar's middle line (Center); its tile, and
+    // the bar's background behind it, reach this far above the bar.
+    const double grows = m_settings.galleryZoomPosition == GalleryZoomPosition::Above ? zoom() : zoom() / 2.0;
+    return std::max(0.0, grows + kTileMargin - kBorder);
+}
+
+double Gallery::reachBelow() const
+{
+    // Below the bar only where it grows about the bar's middle line (Center): as far as above.
+    return m_settings.galleryZoomPosition == GalleryZoomPosition::Above ? 0.0 : reachAbove();
 }
 
 int Gallery::capacity(double windowWidth) const
@@ -70,16 +78,20 @@ int Gallery::capacity(double windowWidth) const
 
 double Gallery::bottomMargin() const
 {
-    // From the window's bottom to the bar: kEdgeMargin, or more when the enlarged thumbnail's tile
-    // reaches further below the bar; it then touches the bottom (D-61).
-    return std::max(kEdgeMargin, overhang());
+    // From the window's bottom to the bar: kComponentSpacing, or more when the zoom's enlarged tile
+    // reaches further below the bar (Center); it then touches the bottom, the spacing's one exception
+    // (D-61, the owner, D-151). The bar stays there whether a thumbnail is enlarged or not (the owner,
+    // D-154: never rising and coming down with the pointer). Growing upward (Above, the default), the
+    // tile never reaches below the bar: kComponentSpacing (the owner, D-159).
+    return std::max(kComponentSpacing, reachBelow());
 }
 
 double Gallery::reserve() const
 {
-    // The bar with the tile's reach above and below it, and its margin: the information panel
-    // stays above all of it.
-    return m_size.isEmpty() ? 0.0 : bottomMargin() + thumbnailSide() + 2 * kBorder + overhang();
+    // The bar and its margin below: the information panel, the color picker and the notices stay
+    // kComponentSpacing above the bar, the zoom on or off; the thumbnail the zoom enlarges reaches
+    // over them, the gallery's layer drawn above theirs (the owner, D-157).
+    return m_size.isEmpty() ? 0.0 : bottomMargin() + thumbnailSide() + 2 * kBorder;
 }
 
 int Gallery::fileAt(int slot) const
@@ -100,6 +112,7 @@ void Gallery::hide()
     m_size = QSize();
     m_key.clear(); // drawn again when it shows again
     m_slots.clear();
+    m_columns.clear();
     m_hover = -1;
     Q_EMIT textureChanged(QImage());
 }
@@ -156,15 +169,16 @@ void Gallery::update(const Scene &scene)
     startThumbnails();
 
     const int zoom = this->zoom();
-    const double overhang = this->overhang();
+    const double above = reachAbove(), below = reachBelow(); // the enlarged tile's room about the bar
+    const bool upward = m_settings.galleryZoomPosition == GalleryZoomPosition::Above;
     const double side = thumbnailSide();
     const double barHeight = side + 2 * kBorder;
-    const QSizeF logical(shown * (side + kBorder) + kBorder + zoom, barHeight + 2 * overhang);
+    const QSizeF logical(shown * (side + kBorder) + kBorder + zoom, above + barHeight + below);
 
     QString key = QStringLiteral("%1|%2|%3|%4|%5|%6|%7|%8|")
                       .arg(m_first).arg(shown).arg(m_hover).arg(scene.current).arg(dpr)
                       .arg(m_settings.backgroundOpacity).arg(zoom).arg(side)
-                  + m_settings.highlight.name(QColor::HexRgb);
+                  + m_settings.highlight.name(QColor::HexRgb) + (upward ? QStringLiteral("|above|") : QStringLiteral("|center|"));
     for (int i = 0; i < shown; ++i) { // which file, and its thumbnail's sharpness, if it is there yet
         const QString &path = m_files.at(fileAt(i));
         const auto thumbnail = m_thumbnails.constFind(path);
@@ -172,21 +186,51 @@ void Gallery::update(const Scene &scene)
                + QLatin1Char(':') + QString::number(qHash(path), 36);
     }
     m_rect = QRectF(QPointF(std::round((width - logical.width()) / 2.0 * dpr),
-                            std::round((height - bottomMargin() - barHeight - overhang) * dpr)),
+                            std::round((height - bottomMargin() - barHeight - above) * dpr)),
                     logical * dpr);
     if (key == m_key)
         return;
     m_key = key;
 
-    // The places: the thumbnail under the pointer is larger by the zoom, the others move aside.
-    const double rowWidth = shown * (side + kBorder) + kBorder + (m_hover >= 0 ? zoom : 0);
-    const double middle = overhang + barHeight / 2.0; // thumbnails grow evenly about it
+    // The bar is as wide with a thumbnail enlarged as without one (the owner, D-154): without one,
+    // the zoom's room is shared out evenly among the gaps between the thumbnails, the bar's two ends
+    // kept at kBorder (the owner, D-155), each place on a whole device pixel; a lone thumbnail, with
+    // no gap between, sits in the middle. With one enlarged, the gaps are kBorder again and the
+    // thumbnail under the pointer is larger by the zoom, the others moving aside. The zoom off, both
+    // are the same. Laid out in device pixels, the first thumbnail's left and the last's on the same
+    // whole device pixels either way, the others moving aside from them: at a scale such as 125 %,
+    // what the rounding leaves (under a pixel) goes into the gaps beside the enlarged thumbnail, and
+    // the outer ends never move (the owner, D-157). Upward (Above, the default), the enlarged square's
+    // bottom stays on the others', the image centred in it as always: one line for every image, wide
+    // or tall (the owner, D-159).
+    const double rowWidth = logical.width();
+    const double end = shown > 1 ? kBorder : kBorder + zoom / 2.0;  // each end, without one enlarged
+    const double gap = shown > 1 ? kBorder + double(zoom) / (shown - 1) : kBorder; // between two
+    const double middle = above + barHeight / 2.0; // thumbnails grow evenly about it (Center)
+    const double base = above + barHeight - kBorder; // or upward from it, their squares' bottom (Above, D-159)
+    const double first = std::round(kBorder * dpr), last = std::round((rowWidth - kBorder - side) * dpr);
+    const double step = (side + kBorder) * dpr, grown = zoom * dpr; // device pixels
     QList<QRectF> places;
-    double x = (logical.width() - rowWidth) / 2.0 + kBorder;
     for (int i = 0; i < shown; ++i) {
+        double left; // device pixels
+        if (shown == 1)
+            left = m_hover >= 0 ? kBorder * dpr : std::round(end * dpr);
+        else if (m_hover < 0)
+            left = first + std::round(i * (last - first) / (shown - 1));
+        else if (i < m_hover)
+            left = first + i * step;
+        else if (i > m_hover)
+            left = last - (shown - 1 - i) * step;
+        else if (i == 0)
+            left = first;
+        else if (i == shown - 1)
+            left = last - grown;
+        else { // between its neighbours, the two gaps either side of it equal
+            const double from = first + (i - 1) * step + side * dpr, to = last - (shown - 2 - i) * step;
+            left = (from + to - side * dpr - grown) / 2.0;
+        }
         const double size = side + (i == m_hover ? zoom : 0);
-        places << QRectF(x, middle - size / 2.0, size, size);
-        x += size + kBorder;
+        places << QRectF(left / dpr, upward ? base - size : middle - size / 2.0, size, size);
     }
     const auto tileOf = [](const QRectF &place) {
         return place.adjusted(-kTileMargin, -kTileMargin, kTileMargin, kTileMargin);
@@ -199,26 +243,39 @@ void Gallery::update(const Scene &scene)
     QPainter painter(&image);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setRenderHint(QPainter::SmoothPixmapTransform);
-    // The background: the bar, and around the enlarged thumbnail exactly its tile, in one path
-    // filled once (two translucent shapes would darken where they overlap).
+    // The background: the bar, and around the enlarged thumbnail exactly its tile, at one opacity
+    // where they overlap (two translucent shapes drawn over each other would darken there): the
+    // tile replaces what is under it. The bar is drawn as it is either way, so that its rounded ends
+    // stay the same pixels when a thumbnail is enlarged (the owner, D-157; their union, made of
+    // straight lines, moved the corners' edges); the pointer is over the gallery within the union.
     QPainterPath background;
-    background.addRoundedRect(QRectF((logical.width() - rowWidth) / 2.0, overhang, rowWidth, barHeight),
-                              kPanelRadius, kPanelRadius);
+    background.addRoundedRect(QRectF(0, above, rowWidth, barHeight), kPanelRadius, kPanelRadius);
+    painter.setPen(Qt::NoPen);
+    painter.fillPath(background, m_settings.panelBackground()); // the one opacity over the image (D-114)
     if (m_hover >= 0) {
         QPainterPath tile;
         tile.addRoundedRect(tileOf(places.at(m_hover)), kPanelRadius / 2, kPanelRadius / 2);
+        painter.setCompositionMode(QPainter::CompositionMode_Source);
+        painter.fillPath(tile, m_settings.panelBackground());
+        painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
         background = background.united(tile);
     }
-    painter.setPen(Qt::NoPen);
-    painter.fillPath(background, m_settings.panelBackground()); // the one opacity over the image (D-114)
     m_shape = background;
 
-    // The pointer is matched against the places without the zoom: matched against the enlarged
-    // one, a thumbnail growing under the pointer pushed it onto its neighbour, which grew in turn,
-    // and the hover flickered between them. Each place takes half the gap either side.
+    // The pointer is matched against the places without a thumbnail enlarged: matched against the
+    // enlarged one, a thumbnail growing under the pointer pushed it onto its neighbour, which grew in
+    // turn, and the hover flickered between them. Each place takes half the gap either side, the
+    // first and the last to half a border from the bar's ends, so the slots fill the bar. A slot's
+    // column, for its tooltip, is its thumbnail's as drawn.
     m_slots.clear();
-    for (int i = 0; i < shown; ++i)
-        m_slots << QRectF((zoom + kBorder) / 2.0 + i * (side + kBorder), 0, side + kBorder, logical.height());
+    m_columns.clear();
+    for (int i = 0; i < shown; ++i) {
+        const double left = end + i * (side + gap);
+        const double from = i == 0 ? kBorder / 2.0 : left - gap / 2.0;
+        const double to = i == shown - 1 ? rowWidth - kBorder / 2.0 : left + side + gap / 2.0;
+        m_slots << QRectF(from, 0, to - from, logical.height());
+        m_columns << QRectF(places.at(i).left(), 0, places.at(i).width(), logical.height());
+    }
 
     for (int i = 0; i < shown; ++i) {
         const QRectF &place = places.at(i);
@@ -345,9 +402,9 @@ int Gallery::slotAt(const QPointF &position) const
 
 QRectF Gallery::slotRect(int slot) const
 {
-    if (m_size.isEmpty() || slot < 0 || slot >= m_slots.size())
+    if (m_size.isEmpty() || slot < 0 || slot >= m_columns.size())
         return {};
-    return m_slots.at(slot).translated(m_rect.topLeft() / m_scene.devicePixelRatio);
+    return m_columns.at(slot).translated(m_rect.topLeft() / m_scene.devicePixelRatio);
 }
 
 bool Gallery::contains(const QPointF &position) const

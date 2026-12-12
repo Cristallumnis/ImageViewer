@@ -712,6 +712,24 @@
         <translation>A diavetítés eszköztárának automatikus elrejtése</translation>
     </message>
     <message>
+        <source>Above</source>
+        <comment>gallery enlargement</comment>
+        <extracomment>Where the gallery&apos;s enlarged thumbnail grows: upward, its bottom staying where it was.</extracomment>
+        <translation>Felfelé</translation>
+    </message>
+    <message>
+        <source>Center</source>
+        <comment>gallery enlargement</comment>
+        <extracomment>Where the gallery&apos;s enlarged thumbnail grows: evenly about the gallery&apos;s middle line.</extracomment>
+        <translation>Középen</translation>
+    </message>
+    <message>
+        <source>Position:</source>
+        <comment>gallery enlargement</comment>
+        <extracomment>Beside &quot;Enlargement:&quot;: where the gallery&apos;s enlarged thumbnail grows.</extracomment>
+        <translation>Pozíció:</translation>
+    </message>
+    <message>
         <source>Show the image&apos;s tooltip information</source>
         <translation>A kép adatainak megjelenítése elemleírásban</translation>
     </message>
@@ -1372,6 +1390,18 @@
     <message>
         <source>Minimize</source>
         <translation>Kis méret</translation>
+    </message>
+    <message>
+        <source>Fill</source>
+        <comment>window</comment>
+        <extracomment>The macOS Window menu&apos;s item that makes the window fill the screen (maximized, not full screen), as macOS&apos;s own &quot;Fill&quot;; not the zoom&apos;s &quot;Fill Window&quot;.</extracomment>
+        <translation>Kitöltés</translation>
+    </message>
+    <message>
+        <source>Center</source>
+        <comment>window</comment>
+        <extracomment>The macOS Window menu&apos;s item that puts the window in the middle of the screen, as macOS&apos;s own &quot;Center&quot;.</extracomment>
+        <translation>Középre</translation>
     </message>
     <message>
         <source>Information Panel</source>

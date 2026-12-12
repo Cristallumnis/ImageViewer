@@ -372,6 +372,9 @@ int runDecodeWorker(int argc, char **argv)
     SetMagickResourceLimit(DiskResource, 0);
     SetMagickResourceLimit(ReadResource, magick_int64_t(4) << 30);
     SetMagickResourceLimit(ImagesResource, 4096); // XCF: one per layer
+    // The profiles one image may carry (GraphicsMagick 1.3.50; its default is 256): set here, as every
+    // limit, so that no MAGICK_LIMIT_PROFILES in the environment raises it (the owner, D-147).
+    SetMagickResourceLimit(ProfilesResource, 128);
     SetMagickResourceLimit(ThreadsResource, 1);
 
     ExceptionInfo exception;

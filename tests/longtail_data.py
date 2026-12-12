@@ -215,6 +215,24 @@ def png_gamma():
               + chunk(b"IEND", b""))
 
 
+# BMP of 32 bits with a BITMAPV5HEADER and BI_BITFIELDS: its pixels are read through the header's
+# masks (OpenImageIO 3.2.3.0, #5650; before, as B, G, R, A bytes whatever the masks said).
+# bitfields32.bmp: masks in R, G, B, A byte order, every pixel (200, 100, 50) at alpha 128, as
+# alpha8.bmp; bitfields32-x.bmp: B, G, R masks and no alpha mask, every pixel orange with a zero
+# fourth byte, which is no alpha: opaque.
+def bmp_bitfields():
+    def bmp(name, masks, pixel):
+        width, height = 6, 4
+        pixels = pixel * (width * height)
+        header = (struct.pack("<IiiHHIIiiII", 124, width, height, 1, 32, 3, len(pixels), 2835, 2835, 0, 0)
+                  + struct.pack("<IIII", *masks) + b"BGRs" + bytes(36) + bytes(12)  # LCS_sRGB, no endpoints
+                  + struct.pack("<IIII", 4, 0, 0, 0))  # LCS_GM_IMAGES, no profile
+        offset = 14 + len(header)
+        write(name, b"BM" + struct.pack("<IHHI", offset + len(pixels), 0, 0, offset) + header + pixels)
+    bmp("bitfields32.bmp", (0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000), bytes([200, 100, 50, 128]))
+    bmp("bitfields32-x.bmp", (0x00FF0000, 0x0000FF00, 0x000000FF, 0), bytes([0, 128, 255, 0]))
+
+
 def svg():
     orange = (b'<svg xmlns="http://www.w3.org/2000/svg" width="6" height="4">'
               b'<rect width="6" height="4" fill="#ff8000"/></svg>\n')
@@ -228,5 +246,5 @@ def svg():
                       '</svg>\n'.encode())
 
 
-for make in (xcf, dicom, tim, cut, macpaint, pix, softimage, cursor, fits, ppm, png_gamma, svg):
+for make in (xcf, dicom, tim, cut, macpaint, pix, softimage, cursor, fits, ppm, png_gamma, bmp_bitfields, svg):
     make()

@@ -17,7 +17,10 @@ menu's Check for Updates, About ImageViewer, a separator, Settings… (our words
 Settings open their windows; an item chosen with the mouse gives its command once, and so does a
 key that an item shows, whichever of the window and the menu bar takes it (the viewer's log of its
 commands); Edit's first item reads Undo, then Undo Move to Trash once the image is moved to the
-trash, and Undo again once that is undone through it (D-139). Then the window's close button,
+trash, and Undo again once that is undone through it (D-139); Window > Fill maximizes the window to
+the screen's free area, not full screen, and Window > Center puts it in the middle of that area, a
+tenth of it free on every side (D-152, D-158); ⌘F fills it again; from full screen, Center and ⌘F
+leave full screen first and then place the window as they do (D-158). Then the window's close button,
 which must quit the viewer as before.
 
 Meant for CI machines: macOS keeps preferences in cfprefsd, which no environment variable
@@ -28,6 +31,7 @@ env:   QUIT_TEST_DIR  where to keep the images and the logs (default: a temp dir
 """
 import glob
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -72,7 +76,7 @@ ITEMS = {  # the context menu's groups, in its order and its words (D-137), but 
                     "Tone Mapping (BT.2390)", "Highlight Altered Pixels", "missing value", "Color Picker"],
     "Jump to": ["First Image", "Last Image", "missing value", "Previous Image", "Next Image", "missing value", "Pause",
                 "Previous Frame", "Next Frame"],
-    "Window": ["Minimize", "Full Screen"],
+    "Window": ["Minimize", "Fill", "Center", "Full Screen"],  # the owner's order (D-152)
     "Help": ["About ImageViewer", "About Qt"],
 }
 # The A/B comparison's submenu heads the Image menu, a separator after it (the owner, D-142), where this build
@@ -80,9 +84,9 @@ ITEMS = {  # the context menu's groups, in its order and its words (D-137), but 
 if "--compare" in subprocess.run([exe, "--help"], capture_output=True, text=True, timeout=60).stdout:
     ITEMS["Image"][:0] = ["A/B Comparison", "missing value"]
 # Keys the items show: the character and the modifiers as the accessibility API gives them
-# (0: ⌘; 4: ⌃⌘; 8: no ⌘).
-KEYS = [("File", "Open…", "O", 0), ("View", "Gallery", "G", 8), ("Window", "Full Screen", "F", 4),
-        ("Window", "Minimize", "M", 0), ("Edit", "Copy Image", "C", 0)]
+# (0: ⌘; 8: no ⌘): the plain key wherever a command has one (the owner, D-158).
+KEYS = [("File", "Open…", "O", 8), ("View", "Gallery", "G", 8), ("Window", "Full Screen", "F", 8),
+        ("Window", "Minimize", "M", 8), ("Window", "Fill", "F", 0), ("Edit", "Copy Image", "C", 0)]
 
 
 def command_count(log_path, command):
@@ -104,6 +108,22 @@ def once(log_path, command, action):
     time.sleep(1.5)  # a second time would come by now
     given = command_count(log_path, command) - before
     return "" if given == 1 else f"gave {command} {given} times"
+
+
+def free_area():
+    """The main screen's free area, its visibleFrame, as [x, y, width, height] from the screen's top-left;
+    None when this machine lets no script read it."""
+    script = ('ObjC.import("AppKit"); var s = $.NSScreen.mainScreen; var f = s.frame, v = s.visibleFrame; '
+              '[v.origin.x, f.size.height - v.origin.y - v.size.height, v.size.width, v.size.height].join(" ")')
+    try:
+        result = subprocess.run(["osascript", "-l", "JavaScript", "-e", script], capture_output=True, text=True, timeout=30)
+    except subprocess.TimeoutExpired:
+        return None
+    try:
+        numbers = [int(round(float(n))) for n in result.stdout.split()] if result.returncode == 0 else []
+    except ValueError:
+        return None
+    return numbers if len(numbers) == 4 else None
 
 
 def check_menu_bar(pid, log_path):
@@ -177,6 +197,86 @@ def check_menu_bar(pid, log_path):
         if failure := once(log_path, command, action):
             return f"{label}: {failure}"
         print(f"menu bar: {label} gives {command} once")
+
+    # Window > Fill and Center (the owner, D-152): Fill maximizes the window, not full screen, to the screen's
+    # free area; Center puts it in the middle of that area, a tenth of it free on every side, its frame
+    # included (D-158). Fill's frame is that area, which Center's is checked against (±2 px). Then ⌘F, Fill's
+    # key, fills it again; and from full screen, Center and ⌘F leave it first, as Minimize does (D-158).
+    window_menu = 'menu 1 of menu bar item "Window" of menu bar 1'
+
+    def frame():
+        ok, value = osascript(process + "get {position, size} of window 1\nend tell")
+        numbers = [int(round(float(n))) for n in re.findall(r"-?\d+(?:\.\d+)?", value)] if ok else []
+        return numbers if len(numbers) == 4 else None
+
+    def settled():
+        last = None
+        for _ in range(40):
+            time.sleep(0.25)
+            now = frame()
+            if now is not None and now == last:
+                return now
+            last = now
+        return last
+
+    before = settled()
+    if failure := once(log_path, "FillScreen", click(f'menu item "Fill" of {window_menu}')):
+        return f"Window > Fill: {failure}"
+    filled = settled()
+    ok, full = osascript(process + 'value of attribute "AXFullScreen" of window 1\nend tell')
+    if before is None or filled is None or (ok and full == "true") or filled[2] * filled[3] < before[2] * before[3]:
+        return f"Window > Fill took the window from {before} to {filled} (full screen: {full})"
+    if failure := once(log_path, "CenterWindow", click(f'menu item "Center" of {window_menu}')):
+        return f"Window > Center: {failure}"
+    centred = settled()
+    # The screen's free area itself, NSScreen's visibleFrame (Qt's availableGeometry()): the frame macOS
+    # gives a filled window can be a few pixels shorter, and not always the same (681 px of 684 from the
+    # first window on CI's runner, 684 from a centred one), which a tenth of it then misses by 3 px. From
+    # the top-left, as the accessibility API gives a window's frame.
+    area = free_area() or filled
+
+    def fills(frame):
+        """The window maximized to the free area: at its corner, as wide and high or up to 4 px shorter."""
+        return (frame is not None and all(abs(a - b) <= 2 for a, b in zip(frame[:2], area[:2]))
+                and all(0 <= b - a <= 4 for a, b in zip(frame[2:], area[2:])))
+    x, y, w, h = area
+    mx, my = round(w * 0.1), round(h * 0.1)
+    expected = [x + mx, y + my, w - 2 * mx, h - 2 * my]
+    if centred is None or any(abs(a - b) > 2 for a, b in zip(centred, expected)):
+        return (f"Window > Center put the window at {centred} (position, size), not {expected}, in the free area {area} "
+                f"(the filled window: {filled})")
+    print(f"menu bar: Fill fills the free area {area} ({filled}); Center puts the window at {centred}, a tenth free on every side")
+
+    def full_screen():
+        ok, value = osascript(process + 'value of attribute "AXFullScreen" of window 1\nend tell')
+        return ok and value == "true"
+
+    def until_full_screen(wanted):
+        for _ in range(60):
+            time.sleep(0.25)
+            if full_screen() == wanted:
+                return True
+        return False
+
+    if failure := once(log_path, "FillScreen", keystroke("f", " using {command down}")):
+        return f"Cmd+F: {failure}"
+    if not fills(now := settled()):
+        return f"Cmd+F put the window at {now}, not the free area {area}"
+    for label, command, action, place, placed in (
+            ("Window > Center", "CenterWindow", click(f'menu item "Center" of {window_menu}'), f"centred {centred}",
+             lambda frame: frame is not None and all(abs(a - b) <= 2 for a, b in zip(frame, centred))),
+            ("Cmd+F", "FillScreen", keystroke("f", " using {command down}"), f"the free area {area}", fills)):
+        if failure := once(log_path, "FullScreen", keystroke("f")):
+            return f"F, before {label} from full screen: {failure}"
+        if not until_full_screen(True):
+            return f"F did not put the window in full screen before {label}"
+        if failure := once(log_path, command, action):
+            return f"{label} in full screen: {failure}"
+        if not until_full_screen(False):
+            return f"{label} in full screen did not leave full screen"
+        if not placed(now := settled()):
+            return f"{label} in full screen put the window at {now}, not {place}"
+        print(f"menu bar: {label} in full screen leaves it and puts the window at {now}")
 
     # Edit's first item (the owner, D-139): "Undo" while there is nothing to undo, "Undo Move to Trash"
     # once the image is in the trash (File > Move to Trash, its confirmation, when it asks, accepted
@@ -294,6 +394,15 @@ def run_round(label, settle_s, debugger=False):
             return f"{label}: the image was not shown within {DEADLINE_S} s (exit code {app.returncode})"
         time.sleep(settle_s)
         close_button = label == "idle"
+        # The system's dark scheme, which the viewer always asks for (the owner, D-161): macOS gives it
+        # to every window, menu and dialog of the application, whatever scheme the system is in.
+        if close_button and "color scheme: dark" not in open(log_path, encoding="utf-8", errors="replace").read():
+            app.kill()
+            app.wait()
+            print(open(log_path, encoding="utf-8", errors="replace").read())
+            return f"{label}: the viewer asked for the dark scheme and macOS did not give it"
+        if close_button:
+            print("ok   the dark scheme asked for and given by macOS")
         if close_button and (failure := check_menu_bar(pid, log_path)):
             app.kill()
             app.wait()

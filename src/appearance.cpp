@@ -1,9 +1,14 @@
 // The interface's icons (decision D-86) and the user's font size (D-85). Our icons are the same on
 // Windows, macOS and Linux; everything else keeps each system's own look: its widget style, its
-// palette (light or dark, as the system says), its windows and dialogs, its typeface.
+// palette, its windows and dialogs, its typeface; always in the system's dark scheme, whatever
+// scheme the system itself is in, and where the system gives none, Qt's own (the owner, D-161).
 #include "appearance.h"
 
+#include <QAccessibilityHints>
 #include <QApplication>
+#include <QLoggingCategory>
+#include <QStyleFactory>
+#include <QStyleHints>
 #include <QEvent>
 #include <QFont>
 #include <QFontInfo>
@@ -22,6 +27,8 @@
 #include <functional>
 #include <initializer_list>
 #include <utility>
+
+Q_LOGGING_CATEGORY(lcAppearance, "imageviewer.appearance", QtWarningMsg)
 
 namespace {
 
@@ -147,6 +154,7 @@ QIcon messageIcon(QMessageBox::Icon icon)
 // it would take the system's, and one rule on its palette.
 class AppStyle final : public QProxyStyle {
 public:
+    explicit AppStyle(QStyle *base = nullptr) : QProxyStyle(base) {} // none: the system's
     // Disabled text in one colour, the system's own for it (the owner, D-131): a disabled field's
     // placeholder (".jpg, .png, …", a shortcut field's) takes the palette's disabled text, as a
     // disabled spin box's value does, instead of the placeholder grey, darker on some systems. Qt
@@ -233,11 +241,74 @@ const SystemFonts &systemFonts()
     return fonts;
 }
 
+#ifndef Q_OS_MACOS
+// Qt's own dark palette, Fusion's, as Qt gives it where the system's theme has none of its own
+// (the GNOME family's light themes) `[code: qplatformtheme.cpp qt_fusionPalette()]`; and disabled
+// text's placeholder in disabled text's colour (D-131), which a palette set here keeps.
+QPalette darkPalette()
+{
+    const QColor windowText(240, 240, 240), window(50, 50, 50), disabledText(130, 130, 130);
+    const QColor highlight(48, 140, 198), disabledHighlight(145, 145, 145);
+    const QColor dark = window.darker(150), mid = window.darker(130), shadow = dark.darker(135);
+    QPalette palette(windowText, window, window.lighter(150), dark, mid, windowText, window.darker(140));
+    palette.setBrush(QPalette::Midlight, mid.lighter(110));
+    palette.setBrush(QPalette::Button, window);
+    palette.setBrush(QPalette::Shadow, shadow);
+    palette.setBrush(QPalette::HighlightedText, windowText);
+    palette.setBrush(QPalette::Link, highlight);
+    for (const QPalette::ColorGroup group : {QPalette::Active, QPalette::Inactive}) {
+        palette.setBrush(group, QPalette::Highlight, highlight);
+        palette.setBrush(group, QPalette::Accent, highlight);
+    }
+    for (const QPalette::ColorRole role : {QPalette::Text, QPalette::WindowText, QPalette::ButtonText, QPalette::PlaceholderText})
+        palette.setBrush(QPalette::Disabled, role, disabledText);
+    palette.setBrush(QPalette::Disabled, QPalette::Base, window);
+    palette.setBrush(QPalette::Disabled, QPalette::Dark, QColor(209, 209, 209).darker(110));
+    palette.setBrush(QPalette::Disabled, QPalette::Shadow, shadow.lighter(150));
+    palette.setBrush(QPalette::Disabled, QPalette::Highlight, disabledHighlight);
+    palette.setBrush(QPalette::Disabled, QPalette::Accent, disabledHighlight);
+    QColor placeholder = windowText;
+    placeholder.setAlpha(128);
+    for (const QPalette::ColorGroup group : {QPalette::Active, QPalette::Inactive})
+        palette.setBrush(group, QPalette::PlaceholderText, placeholder);
+    return palette;
+}
+#endif
+
 } // namespace
 
 void applyAppearance(FontSize size)
 {
+    // The system's dark scheme, whatever scheme the system is in (the owner, D-161): Qt's request,
+    // which macOS gives to every window, its menus and its file dialog, Windows 11 and Linux's
+    // GNOME family and KDE to every window Qt draws; a file dialog Windows or Linux draws keeps the
+    // system's own scheme. Logged as Qt gives it, at once and at each change.
+    QStyleHints *hints = QGuiApplication::styleHints();
+    const auto report = [hints] {
+        static const char *const names[] = {"unknown", "light", "dark"};
+        qCInfo(lcAppearance).noquote() << "color scheme:" << names[int(hints->colorScheme())];
+    };
+    QObject::connect(hints, &QStyleHints::colorSchemeChanged, qApp, report);
+    hints->setColorScheme(Qt::ColorScheme::Dark);
+#ifndef Q_OS_MACOS
+    // The theme's change delivered before the palette is read. Not on macOS, which always gives the
+    // dark scheme, and where an event delivered now (a file to open) would find no window yet.
+    QCoreApplication::processEvents();
+#endif
     QApplication::setStyle(new AppStyle); // the application owns it
+#ifndef Q_OS_MACOS
+    // Where the system gives no dark palette (Windows 10's style puts the light one back, a Linux
+    // desktop Qt knows no theme of ignores the request): Qt's own, in Fusion, which takes it, as Qt
+    // gives the GNOME family's light themes. Never under high contrast, the user's own colours.
+    const bool dark = isDarkPalette(QApplication::palette());
+    const bool highContrast = hints->accessibility()->contrastPreference() == Qt::ContrastPreference::HighContrast;
+    if (!dark && !highContrast) {
+        QApplication::setPalette(darkPalette());
+        QApplication::setStyle(new AppStyle(QStyleFactory::create(QStringLiteral("Fusion"))));
+    }
+    qCInfo(lcAppearance).noquote() << "dark palette:" << (dark ? "the system's" : highContrast ? "none, high contrast" : "Qt's own, in Fusion");
+#endif
+    report();
     // After the style: setting one gives back the system's fonts of the widget classes, which
     // the font size reads first.
     applyFontSize(size);

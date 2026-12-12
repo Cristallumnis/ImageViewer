@@ -6,7 +6,7 @@
   "builtin-baseline": "9eec002df1cd109f8f104cd966a763daf9751489",
   "dependencies": [
     {
-      "$comment": "Overlay port (packaging/vcpkg/ports/openimageio, D-46): 3.2.2.0. No 'jpegxl': the port deletes FindJXL.cmake and libjxl installs only pkg-config files, so OIIO is built without JPEG XL anyway. Its OpenColorIO pulls expat and minizip-ng, also overlays (D-46).",
+      "$comment": "Overlay port (packaging/vcpkg/ports/openimageio, D-46): 3.2.3.0. No 'jpegxl': the port deletes FindJXL.cmake and libjxl installs only pkg-config files, so OIIO is built without JPEG XL anyway. Its OpenColorIO pulls expat and minizip-ng, also overlays (D-46).",
       "name": "openimageio",
       "default-features": false,
       "features": ["gif", "libheif", "libraw", "openjpeg", "webp"]
@@ -35,7 +35,7 @@
       "name": "libjpeg-turbo"
     },
     {
-      "$comment": "The long tail in the decode worker (D-38). Overlay port (packaging/vcpkg/ports/graphicsmagick): 1.3.49, no delegate libraries.",
+      "$comment": "The long tail in the decode worker (D-38). Overlay port (packaging/vcpkg/ports/graphicsmagick): 1.3.50, no delegate libraries.",
       "name": "graphicsmagick"
     },
     {

@@ -269,14 +269,34 @@ void ColorPicker::layout()
         m_textWidth = std::ceil(metrics.horizontalAdvance(QCoreApplication::translate("ColorPicker", "Click the image to pick a color.")));
     const double values = m_rows.isEmpty() ? m_textWidth : m_labelWidth + 12.0 + m_textWidth;
     const double loupe = kCells * kCell;
-    m_size = QSizeF(std::ceil(kPadding + loupe + 16.0 + values + 12.0 + kPadding),
-                    std::ceil(2 * kPadding + std::max(loupe + kGap + kSwatch, m_rows.size() * rowHeight())));
+    // The values end kPadding from the panel's right edge, as the information panel's (the owner, D-152).
+    m_natural = QSizeF(std::ceil(kPadding + loupe + 16.0 + values + kPadding),
+                       std::ceil(2 * kPadding + std::max(loupe + kGap + kSwatch, m_rows.size() * rowHeight())));
+    m_size = QSizeF(std::max(m_natural.width(), m_minimumWidth), m_natural.height());
 }
 
 QSizeF ColorPicker::size() const
 {
     const_cast<ColorPicker *>(this)->layout();
     return m_size;
+}
+
+QSizeF ColorPicker::naturalSize() const
+{
+    const_cast<ColorPicker *>(this)->layout();
+    return m_natural;
+}
+
+bool ColorPicker::setMinimumWidth(double width)
+{
+    layout();
+    m_minimumWidth = std::ceil(std::max(0.0, width));
+    const double wide = std::max(m_natural.width(), m_minimumWidth);
+    if (wide == m_size.width())
+        return false;
+    m_size.setWidth(wide);
+    m_dirty = true;
+    return true;
 }
 
 QRectF ColorPicker::loupeRect() const
@@ -298,7 +318,7 @@ int ColorPicker::rowAt(const QPointF &position) const
 {
     const QSizeF panel = size();
     const double left = kPadding + kCells * kCell + 16.0 - 6.0;
-    if (position.x() < left || position.x() >= panel.width() - kPadding + 4.0 || position.y() < kPadding)
+    if (position.x() < left || position.x() >= panel.width() - kPadding + 6.0 || position.y() < kPadding)
         return -1;
     const int row = int((position.y() - kPadding) / rowHeight());
     return row >= 0 && row < m_rows.size() ? row : -1;
@@ -350,7 +370,8 @@ QImage ColorPicker::texture()
                              QCoreApplication::translate("ColorPicker", "Click the image to pick a color."));
         }
         for (qsizetype i = 0; i < m_rows.size(); ++i) {
-            const QRectF row(left - 6.0, kPadding + i * line, m_size.width() - kPadding - left + 10.0, line);
+            // 6 px either side of its text: from its label to the values' end, kPadding inside the panel.
+            const QRectF row(left - 6.0, kPadding + i * line, m_size.width() - kPadding - left + 12.0, line);
             if (i == m_hover) { // a click copies it: the row as the gallery's hovered tile
                 painter.setPen(Qt::NoPen);
                 painter.setBrush(m_look.hover);

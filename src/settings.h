@@ -61,6 +61,10 @@ enum class FontSize { Small, Medium, Large };
 // in dashes 4, 8 or 12 long, white and black in turn.
 enum class GridLines { None, Halves, Thirds, Quarters, Fifths, Sixths, Eighths, Sixteenths, ThirtySeconds };
 enum class GridLineSize { Small, Medium, Large };
+// Where the gallery's enlarged thumbnail grows (the owner, D-159): upward from its square's bottom, which
+// stays, the bar at the components' spacing from the window's bottom; or about the bar's middle line, the
+// bar risen so that the enlarged tile touches the bottom (D-61, D-151).
+enum class GalleryZoomPosition { Above, Center };
 
 // Preferences the user sets (Settings dialog and a few toggles that persist).
 struct Settings {
@@ -135,6 +139,7 @@ struct Settings {
     int galleryThumbnailSize = 96;    // logical pixels, one of kGalleryThumbnailSizes (D-63)
     bool galleryZoom = false;         // the thumbnail under the pointer enlarges
     int galleryEnlargement = 50;      // logical pixels added to the thumbnail under the pointer
+    GalleryZoomPosition galleryZoomPosition = GalleryZoomPosition::Above; // where it grows (the owner, D-159)
     // Toolbar (D-87, D-112).
     bool showToolbar = true;          // a toggle, T; on at first, with the gallery (the owner, D-114)
     bool toolbarNames = true;         // each button's name under it
@@ -193,11 +198,11 @@ struct Settings {
     static constexpr int kMaxAutoHideMs = 10000;
 
     // The toolbar's buttons as the owner designed them (2026-11-18, 2026-11-24, 2026-11-29, 2026-11-30,
-    // 2026-12-02, 2026-12-07): open, then open recent and open with, both off at first; first, previous,
-    // the slideshow, next, last; the rotations, the flips, the A/B comparison, the color picker and the
-    // magnifier; the grid lines, the checkerboard, off at first, the gallery, full screen; settings and
-    // quit, the last group. A button of this layout that is not on the bar keeps its place in the
-    // Settings' Toolbar tab (D-127, D-134, D-142).
+    // 2026-12-02, 2026-12-07, 2026-12-10): open, then open recent and open with, both off at first; first,
+    // previous, the slideshow, next, last; the rotations, the flips, the A/B comparison, the color picker
+    // and the magnifier; the grid lines, off at first, the checkerboard, the gallery, full screen; settings
+    // and quit, the last group. A button of this layout that is not on the bar keeps its place in the
+    // Settings' Toolbar tab (D-127, D-134, D-142, D-149).
     static constexpr QLatin1StringView kToolbarSeparator{"Separator"};
     static QStringList toolbarLayout() // in the header, as defaultInfoBarFields()
     {
@@ -218,7 +223,7 @@ struct Settings {
         QStringList buttons = toolbarLayout();
         buttons.removeAll(QStringLiteral("OpenRecent")); // off at first (the owner, D-127)
         buttons.removeAll(QStringLiteral("OpenWith"));
-        buttons.removeAll(QStringLiteral("Checkerboard")); // off at first, the grid lines on (the owner, D-142)
+        buttons.removeAll(QStringLiteral("GridLines")); // off at first, the checkerboard on (the owner, D-149)
         return buttons;
     }
     // The last group, in its order: always at the end, after a separator of its own, and on the bar
@@ -318,6 +323,9 @@ public:
 Q_SIGNALS:
     // Apply, or OK with changes not applied yet: the viewer takes the values at once.
     void applied(const Settings &settings);
+    // Apply or OK after Restore Defaults, after `applied` if anything changed: the viewer closes
+    // the panels no setting holds, as the reset closes those the settings hold (the owner, D-154).
+    void defaultsApplied();
 
 protected:
     void changeEvent(QEvent *event) override;
@@ -364,6 +372,7 @@ private:
 
     Settings m_initial; // fields the dialog does not show are kept as they were
     Settings m_applied; // what the viewer uses now; Apply is enabled while the dialog differs
+    bool m_defaults = false; // Restore Defaults pressed since the last Apply or OK
     bool m_rebuildQueued = false;
 
     std::function<QList<ShortcutCommand>()> m_commandsSource;
@@ -431,6 +440,7 @@ private:
     QComboBox *m_galleryThumbnailSize = nullptr;
     QCheckBox *m_galleryZoom = nullptr;
     QSpinBox *m_galleryEnlargement = nullptr;
+    QComboBox *m_galleryZoomPosition = nullptr;
     QCheckBox *m_galleryAutoHide = nullptr;
     QCheckBox *m_galleryTooltips = nullptr;
     QCheckBox *m_showToolbar = nullptr;

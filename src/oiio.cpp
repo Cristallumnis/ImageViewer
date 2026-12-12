@@ -281,6 +281,14 @@ bool readOiio(std::unique_ptr<OIIO::ImageInput> in, qint64 maxPixels, Decoded *o
               const QString *reducePath = nullptr, int reduceSide = 0)
 {
     const OIIO::ImageSpec &spec = in->spec();
+    // A deep image (OpenEXR's samples of several depths a pixel) is never read through the flat API:
+    // OpenEXR's core reader overran the caller's buffer there (OpenImageIO 3.2.2.0, which uses it only
+    // when asked, "openexr:core"). Refused before reading, should a later OpenImageIO use it by default;
+    // the default reader fails on it already, with the same message (D-146 (3), the owner, D-147).
+    if (spec.deep) {
+        *error = libraryError("OpenImageIO:", "a deep image, not read");
+        return false;
+    }
     int w = spec.width, h = spec.height;
     const int nch = spec.nchannels;
     // A volume (FITS cube, TIFF ImageDepth, 3D DDS texture) is read whole by read_image(): the
@@ -530,7 +538,7 @@ public:
         }
         const OIIO::ImageSpec &spec = m_in->spec();
         if (spec.width != m_layout.width || spec.height != m_layout.height || spec.nchannels < m_layout.channels
-            || spec.depth > 1) { // a volume would not fit the frame buffer
+            || spec.depth > 1 || spec.deep) { // a volume would not fit the frame buffer; a deep image, as in readOiio()
             *error = damaged(m_in->format_name());
             return false;
         }

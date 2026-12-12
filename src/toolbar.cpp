@@ -10,12 +10,6 @@
 
 namespace {
 
-// A disabled button's ink: about a third of the look's.
-QColor disabled(QColor ink)
-{
-    ink.setAlphaF(ink.alphaF() * 0.35f);
-    return ink;
-}
 constexpr double kMinColumn = 48.0;       // a named button's column, at least
 constexpr double kNameWidth = 64.0;       // a name wraps at this width, or at its longest word
 
@@ -162,29 +156,6 @@ void Toolbar::layout(double width)
     }
     m_slots = columns;
     m_size = QSizeF(total, 2 * kPadding + kButton + nameHeight());
-    layoutMenu();
-}
-
-void Toolbar::layoutMenu()
-{
-    // A row: the glyph in a button's square, its name, its key at the right.
-    m_menuDirty = true;
-    const QList<Button> rows = overflow();
-    if (rows.isEmpty()) { // nothing under "…": the panel closes, and stays closed when the window narrows again
-        m_menuSize = QSizeF();
-        m_menuOpen = false;
-        m_menuHover = -1;
-        return;
-    }
-    const QFontMetricsF metrics(m_look.menuFont);
-    double names = 0, keys = 0;
-    for (const Button &b : rows) {
-        names = std::max(names, metrics.horizontalAdvance(b.name));
-        keys = std::max(keys, metrics.horizontalAdvance(b.shortcut));
-    }
-    m_menuNameWidth = std::ceil(names);
-    const double width = kPadding + kRow + 8 + m_menuNameWidth + (keys > 0 ? 24 + std::ceil(keys) : 0) + 12 + kPadding;
-    m_menuSize = QSizeF(width, 2 * kPadding + rows.size() * kRow);
 }
 
 bool Toolbar::setMenuOpen(bool open)
@@ -192,86 +163,8 @@ bool Toolbar::setMenuOpen(bool open)
     if (open == m_menuOpen)
         return false;
     m_menuOpen = open;
-    m_menuHover = -1;
-    m_menuDirty = true;
-    m_dirty = true; // "…" shows the panel is open
+    m_dirty = true; // "…" shows its menu is open
     return true;
-}
-
-int Toolbar::menuRowAt(const QPointF &position) const
-{
-    const QSizeF size = menuSize();
-    if (size.isEmpty() || position.x() < 0 || position.x() >= size.width() || position.y() < kPadding
-        || position.y() >= size.height() - kPadding)
-        return -1;
-    const QList<Button> rows = overflow();
-    const int row = int((position.y() - kPadding) / kRow);
-    return row >= 0 && row < rows.size() ? rows.at(row).id : -1;
-}
-
-bool Toolbar::setMenuHover(int id)
-{
-    if (id == m_menuHover)
-        return false;
-    m_menuHover = id;
-    m_menuDirty = true;
-    return true;
-}
-
-QImage Toolbar::menuTexture()
-{
-    if (!menuOpen()) {
-        m_menuTexture = QImage();
-        return m_menuTexture;
-    }
-    if (!m_menuDirty && !m_menuTexture.isNull())
-        return m_menuTexture;
-    m_menuDirty = false;
-    const qreal dpr = m_look.devicePixelRatio;
-    m_menuTexture = QImage((m_menuSize * dpr).toSize(), QImage::Format_RGBA8888_Premultiplied);
-    m_menuTexture.setDevicePixelRatio(dpr);
-    m_menuTexture.fill(Qt::transparent);
-    {
-        QPainter painter(&m_menuTexture);
-        painter.setRenderHint(QPainter::Antialiasing);
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(m_look.panel);
-        painter.drawRoundedRect(QRectF(QPointF(0, 0), m_menuSize), m_look.radius, m_look.radius);
-        painter.setFont(m_look.menuFont);
-        double y = kPadding;
-        for (const Button &b : overflow()) {
-            const QRectF square(kPadding, y, kRow, kRow);
-            const QRectF disc(square.center() - QPointF(14, 14), QSizeF(28, 28));
-            painter.setPen(Qt::NoPen);
-            if (b.enabled && b.id == m_menuHover) { // the row under the pointer as the gallery's hovered tile
-                painter.setBrush(m_look.hover);
-                painter.drawRoundedRect(QRectF(kPadding, y + 1, m_menuSize.width() - 2 * kPadding, kRow - 2),
-                                        m_look.radius / 2, m_look.radius / 2);
-            }
-            if (b.on) { // a switch that is on: as behind the gallery's current thumbnail
-                painter.setBrush(m_look.on);
-                painter.drawEllipse(disc);
-            }
-            const QColor ink = b.enabled ? m_look.ink : disabled(m_look.ink);
-            painter.save();
-            painter.translate(square.center() - QPointF(10, 10));
-            painter.scale(20 / 24.0, 20 / 24.0); // a little smaller than the bar's, as a menu's icons are
-            drawGlyph(painter, b.glyph, ink);
-            painter.restore();
-            const double textLeft = kPadding + kRow + 8;
-            painter.setPen(ink);
-            painter.drawText(QRectF(textLeft, y, m_menuNameWidth + 1, kRow), Qt::AlignLeft | Qt::AlignVCenter, b.name);
-            if (!b.shortcut.isEmpty()) {
-                // The panels' label grey (D-49), at the text's opacity.
-                QColor key(190, 190, 190, m_look.ink.alpha());
-                painter.setPen(b.enabled ? key : disabled(key));
-                painter.drawText(QRectF(textLeft, y, m_menuSize.width() - kPadding - 12 - textLeft, kRow),
-                                 Qt::AlignRight | Qt::AlignVCenter, b.shortcut);
-            }
-            y += kRow;
-        }
-    }
-    return m_menuTexture;
 }
 
 qsizetype Toolbar::pinnedStart() const
@@ -353,7 +246,7 @@ void Toolbar::drawButton(QPainter &painter, const Slot &slot) const
         painter.setBrush(active ? m_look.on : m_look.hover);
         painter.drawEllipse(disc);
     }
-    const QColor glyph = b.enabled ? m_look.ink : disabled(m_look.ink);
+    const QColor glyph = b.enabled ? m_look.ink : disabledInk(m_look.ink);
     painter.save();
     painter.translate(square.center() - QPointF(kGlyph / 2, kGlyph / 2));
     painter.scale(kGlyph / 24.0, kGlyph / 24.0);

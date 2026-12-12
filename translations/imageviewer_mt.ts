@@ -712,6 +712,24 @@
         <translation>Aħbi l-barra tal-għodod tal-preżentazzjoni awtomatikament</translation>
     </message>
     <message>
+        <source>Above</source>
+        <comment>gallery enlargement</comment>
+        <extracomment>Where the gallery&apos;s enlarged thumbnail grows: upward, its bottom staying where it was.</extracomment>
+        <translation>Il fuq</translation>
+    </message>
+    <message>
+        <source>Center</source>
+        <comment>gallery enlargement</comment>
+        <extracomment>Where the gallery&apos;s enlarged thumbnail grows: evenly about the gallery&apos;s middle line.</extracomment>
+        <translation>Fiċ-ċentru</translation>
+    </message>
+    <message>
+        <source>Position:</source>
+        <comment>gallery enlargement</comment>
+        <extracomment>Beside &quot;Enlargement:&quot;: where the gallery&apos;s enlarged thumbnail grows.</extracomment>
+        <translation>Pożizzjoni:</translation>
+    </message>
+    <message>
         <source>Show the image&apos;s tooltip information</source>
         <translation>Uri l-informazzjoni tal-immaġni f’tooltip</translation>
     </message>
@@ -1372,6 +1390,18 @@
     <message>
         <source>Minimize</source>
         <translation>Imminimizza</translation>
+    </message>
+    <message>
+        <source>Fill</source>
+        <comment>window</comment>
+        <extracomment>The macOS Window menu&apos;s item that makes the window fill the screen (maximized, not full screen), as macOS&apos;s own &quot;Fill&quot;; not the zoom&apos;s &quot;Fill Window&quot;.</extracomment>
+        <translation>Imla</translation>
+    </message>
+    <message>
+        <source>Center</source>
+        <comment>window</comment>
+        <extracomment>The macOS Window menu&apos;s item that puts the window in the middle of the screen, as macOS&apos;s own &quot;Center&quot;.</extracomment>
+        <translation>Iċċentra</translation>
     </message>
     <message>
         <source>Information Panel</source>

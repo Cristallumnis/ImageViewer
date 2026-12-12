@@ -88,7 +88,7 @@ qt_add_executable(imageviewer
     src/main.cpp src/harness.h src/harness.cpp
     src/viewer.h src/viewer.cpp src/navigation.cpp src/overlays.cpp src/commands.cpp src/menus.cpp src/files.cpp src/playback.cpp src/input.cpp src/pointertools.cpp src/toolbars.cpp src/windowstates.cpp
     src/gallery.h src/gallery.cpp src/slideshow.h src/slideshow.cpp src/detail.h src/detail.cpp
-    src/toolbar.h src/toolbar.cpp src/glyphs.h src/glyphs.cpp
+    src/toolbar.h src/toolbar.cpp src/glyphs.h src/glyphs.cpp src/menustyle.h src/menustyle.cpp
     src/colorpicker.h src/colorpicker.cpp src/histogram.h src/histogram.cpp src/magnifier.h src/magnifier.cpp
     src/cache.h src/cache.cpp
     src/settings.h src/settings.cpp src/settingsdialog.cpp src/shortcuts.cpp src/toolbarsettings.cpp src/formatsettings.cpp
@@ -198,15 +198,16 @@ if(GRAPHICSMAGICK_INCLUDE_DIR)
     file(STRINGS "${GRAPHICSMAGICK_INCLUDE_DIR}/magick/version.h" gm_version_line REGEX "define MagickLibVersionText")
     string(REGEX MATCH "[0-9]+\\.[0-9]+(\\.[0-9]+)?" GRAPHICSMAGICK_VERSION "${gm_version_line}")
 endif()
-# 1.3.49 or later only (D-38, D-46: MAT, PICT and WPG security fixes): older releases, such as the
-# distributions' builds with loadable coder modules, are not used.
-if(GRAPHICSMAGICK_INCLUDE_DIR AND GRAPHICSMAGICK_LIBRARY AND GRAPHICSMAGICK_VERSION VERSION_GREATER_EQUAL 1.3.49)
+# 1.3.50 or later only (D-38, D-46: MAT, PICT and WPG security fixes; D-147: the worker sets 1.3.50's
+# ProfilesResource): older releases, such as the distributions' builds with loadable coder modules,
+# are not used.
+if(GRAPHICSMAGICK_INCLUDE_DIR AND GRAPHICSMAGICK_LIBRARY AND GRAPHICSMAGICK_VERSION VERSION_GREATER_EQUAL 1.3.50)
     target_include_directories(imageviewer PRIVATE ${GRAPHICSMAGICK_INCLUDE_DIR})
     target_link_libraries(imageviewer PRIVATE ${GRAPHICSMAGICK_LIBRARY})
     target_compile_definitions(imageviewer PRIVATE IMAGEVIEWER_HAVE_GRAPHICSMAGICK)
     message(STATUS "Decode worker: GraphicsMagick ${GRAPHICSMAGICK_VERSION} ${GRAPHICSMAGICK_LIBRARY}")
 elseif(IMAGEVIEWER_REQUIRE_ALL_DECODERS)
-    message(FATAL_ERROR "GraphicsMagick 1.3.49 or later not found (decode worker; found '${GRAPHICSMAGICK_VERSION}')")
+    message(FATAL_ERROR "GraphicsMagick 1.3.50 or later not found (decode worker; found '${GRAPHICSMAGICK_VERSION}')")
 endif()
 # SVG (svg.cpp, D-90): ImageViewer's SVG renderer, the contract imageviewer_svg.h implemented with resvg
 # (overlay port packaging/vcpkg/ports/imageviewer-svg; locally scripts/build-svg.sh). Without it, no SVG.
@@ -315,7 +316,7 @@ qt_generate_deploy_app_script(TARGET imageviewer
 install(SCRIPT ${deploy_script})
 
 # Unit tests (D-102): the window's parts with state of their own (the gallery, the slideshow's clock,
-# the zoom's detail of an SVG, the toolbar, the color picker and the histogram with color::Encoder, the
+# the zoom's detail of an SVG, the toolbar and the menus' look, the color picker and the histogram with color::Encoder, the
 # magnifier, and the A/B comparison when it is built), each driven alone with its decoding handed in. A second
 # executable, for the tests only: never installed nor packaged. CI runs it on the three systems.
 option(IMAGEVIEWER_UNIT_TESTS "Build the unit tests (tests/unit_tests.cpp)" ON)
@@ -324,7 +325,7 @@ if(IMAGEVIEWER_UNIT_TESTS)
     qt_add_executable(imageviewer_tests
         tests/unit_tests.cpp
         src/gallery.h src/gallery.cpp src/slideshow.h src/slideshow.cpp src/detail.h src/detail.cpp
-        src/toolbar.h src/toolbar.cpp src/glyphs.h src/glyphs.cpp
+        src/toolbar.h src/toolbar.cpp src/glyphs.h src/glyphs.cpp src/menustyle.h src/menustyle.cpp
         src/colorpicker.h src/colorpicker.cpp src/histogram.h src/histogram.cpp src/color.h src/color.cpp
         src/magnifier.h src/magnifier.cpp
         ${IMAGEVIEWER_COMPARISON_SOURCES}

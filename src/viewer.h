@@ -34,6 +34,7 @@
 #include "histogram.h"
 #include "image.h"
 #include "magnifier.h"
+#include "menustyle.h"
 #include "renderer.h"
 #include "settings.h"
 #include "slideshow.h"
@@ -63,14 +64,22 @@
 #include <memory>
 #include <optional>
 
-// What is drawn over the image (panels, bars, gallery) keeps kEdgeMargin from the window's
-// edges and rounds its corners by kPanelRadius (D-58, D-60), logical pixels.
-inline constexpr double kEdgeMargin = 16.0;
+// The one space between the interface's components, and between them and the window's edges
+// (the owner, D-149): every panel, bar and tooltip over the image, and the gallery; its one exception
+// the gallery at its Position Center, its bar raised so that the enlarged thumbnail touches the
+// window's bottom (D-61, D-151, D-152, D-159). The menus
+// keep their own, MenuStyle::kMenuSpacing, from what opens them (D-151 to D-153). What is drawn
+// over the image rounds its corners by kPanelRadius (D-58, D-60). Logical pixels.
+inline constexpr double kComponentSpacing = 8.0;
 inline constexpr double kPanelRadius = 8.0;
 inline constexpr int kFolderSettleMs = 300; // changes on disk come in bursts: listed again once they settle
 // How long the pointer rests on a toolbar's button or a gallery's thumbnail before its tooltip
 // shows (D-116): one time for every tooltip of ours (the owner, D-122).
 inline constexpr int kTooltipDelayMs = 500;
+// How long every tooltip of the application stays before it hides by itself (the owner, D-154; 8 s,
+// D-155): ours over the image (the toolbars', the gallery's, the color picker's) and Qt's in the menus
+// and dialogs (main.cpp). One that timed out shows again once the pointer leaves what it names.
+inline constexpr int kTooltipTimeoutMs = 8000;
 // The window's least size, logical pixels; also when the window takes an image's size.
 inline constexpr QSize kMinWindowSize(320, 240);
 // File sizes as the platform's file manager shows them: Explorer counts in 1024s, Finder and the
@@ -123,7 +132,7 @@ public:
         Rename, MoveToTrash, DeletePermanently, UndoTrash, Settings, Quit,
         Previous, Next, First, Last,
         ZoomIn, ZoomOut, Fit, FitWidth, FitHeight, Fill, ActualSize, LockZoom,
-        FullScreen, Minimize, Info, InfoBar, GridLines, ShowGridLines, MoreGridLines, FewerGridLines, Checkerboard,
+        FullScreen, Minimize, FillScreen, CenterWindow, Info, InfoBar, GridLines, ShowGridLines, MoreGridLines, FewerGridLines, Checkerboard,
         Gallery, Toolbar,
         RotateClockwise, RotateCounterclockwise, FlipHorizontal, FlipVertical, ColorPicker, Magnifier,
 #ifdef IMAGEVIEWER_COMPARISON // A/B comparison (D-140): its menu, A on and off, its modes, loading A and B, the swap
@@ -159,6 +168,8 @@ private:
     void leaveFullScreen(); // back to maximized or normal, whichever it was
     void minimize();
     void returnFromMinimized(); // full screen or maximized again, as before minimize()
+    void fillScreen();   // maximized: the screen's free area, not full screen (D-152)
+    void centerWindow(); // in the middle of the screen's free area, a tenth of it free on every side (D-152, D-158)
     void startGlide();            // before the window changes: where the image is on the screen
     void windowChanged();         // the window has its new size: the glide starts
     void presentChangedWindow();  // Windows: the first frame of the new size at once
@@ -311,7 +322,7 @@ private:
     void slideshowDue(); // m_slideshow's interval ended: the next image, or the end
 
     // toolbars.cpp: the toolbar at the top (m_mainToolbar, D-87, D-112), its buttons the user's
-    // commands, its "…" panel (D-113); the slideshow's toolbar (m_slideshowBar, D-65), stop and pause
+    // commands, its "…" menu (D-113, D-148); the slideshow's toolbar (m_slideshowBar, D-65), stop and pause
     // or play below the information bar, in the same look (D-113); the hiding of the toolbars, the
     // gallery, the information bar and the information panel while the pointer is still (AutoHide).
     static std::optional<Glyph> glyphFor(Command command); // none: not a toolbar button
@@ -321,23 +332,22 @@ private:
     QList<Toolbar::Button> slideshowBarButtons() const; // stop, then pause or play
     void updateMainToolbar();       // its buttons' states, laid out for the window, drawn when changed
     QRectF mainToolbarRect() const; // device pixels; empty when not shown
-    QRectF toolbarMenuRect() const; // device pixels: the "…" panel; empty when closed
     double mainToolbarReserve() const; // logical pixels it takes from the window's top while it shows
     int mainToolbarAt(const QPointF &position) const; // logical pixels: a button's id, Toolbar::kMore, or -1
-    int toolbarMenuAt(const QPointF &position) const; // logical pixels: a row's id, or -1
     void setMainToolbarHover(int id);
     void setSlideshowBarHover(int id);
-    // Tooltips over the image (D-116): drawn by us in the panels' look on the hover's colour, kTipGap
-    // from what they name (below a button, above a thumbnail) or from the pointer (a picker's value).
+    // Tooltips over the image (D-116): drawn by us in the panels' look on the hover's colour,
+    // kComponentSpacing from what they name (below a button, above a thumbnail) or from the pointer (a picker's value).
     enum class TipSource { None, Toolbar, Gallery, Picker };
     enum class TipPlace { Below, Above, Pointer };
     void showTip(TipSource source, const QString &text, const QRectF &anchor, TipPlace place); // anchor: logical pixels
     void hideTip(TipSource source = TipSource::None); // None: whichever shows
+    void tipExpired(); // kTooltipTimeoutMs after it showed (D-154)
     QRectF tipRect() const;         // device pixels; empty: none
     void showPendingTip();          // the pointer rests on a toolbar's button or a thumbnail
     void showToolbarTooltip();      // the hovered button's name and key
-    void toolbarButtonClicked(int id); // a button of either bar, or a row of the "…" panel
-    void closeToolbarMenu();
+    void toolbarButtonClicked(int id); // a button of either bar, or a row of the "…" menu
+    void showMoreMenu(const QPoint &topRight); // "…": the buttons a narrow window cannot hold, as a menu (D-148)
     void showOpenWithMenu(const QPoint &globalPos);
     void fillOpenWithMenu(QMenu *menu); // the system's applications for the image, and "Other Application…"
     void toggleMainToolbar();
@@ -372,13 +382,10 @@ private:
     QRectF infoPanelRect() const; // device pixels: the information panel with its notices; empty: none
     QRectF infoBarRect() const;   // device pixels: the information bar; empty when it does not show
     bool overHistogramChoice(const QPointF &position) const; // logical pixels: on the panel's histogram choice
-    // Its menu (D-117), drawn by us below the choice: a row each for Colors, Luminance and None.
+    // Its menu (D-117, D-148), one of ours below the choice: Colors, Luminance and None.
     QString histogramModeName(HistogramMode mode) const;
-    void setHistogramMenuOpen(bool open);
-    void updateHistogramMenu();
-    QRectF histogramMenuRect() const;                      // device pixels; empty when closed
-    int histogramMenuAt(const QPointF &position) const;    // logical pixels: a row, or -1
-    void chooseHistogramMode(int row);
+    void showHistogramMenu();
+    void chooseHistogramMode(HistogramMode mode);
     void updateNavigationButtons();
     void showNotice(const QString &text); // brief message, in a panel over the information panel
     const Image &panelImage() const; // the image the information panel describes: the one under the pointer (D-140)
@@ -395,7 +402,8 @@ private:
     QString shortcutText(Command command) const;             // ...the first, as a tooltip names it; empty: none
     QString commandText(Command command) const;
     bool isCommandEnabled(Command command) const;
-    bool isCommandChecked(Command command, bool *checkable) const;
+    bool isCommandChecked(Command command, bool *checkable) const; // and enabled: a switch with nothing to act on shows off
+    bool isCommandOn(Command command, bool *checkable) const;
     void run(Command command);     // every way of giving a command comes here: keys, menus, mouse
     void execute(Command command); // run()'s work, once the command is enabled
     const CommandInfo *commandForKey(const QKeyEvent *e) const; // the command a key press gives, if any
@@ -411,7 +419,12 @@ private:
 
     // menus.cpp: the context menu, the menus of their own (the toolbar's buttons) and, on macOS, the
     // menu bar (D-30, D-96, D-136); what any of them chose runs once it is gone (D-85).
+    // Every menu of ours in the panels' look (D-148), its rows with the commands' glyphs: a toolbar
+    // button's (glyphFor()), or the menus' own for what is no button; none: no glyph.
+    static std::optional<Glyph> menuGlyphFor(Command command);
     QAction *addCommand(QMenu *menu, Command command);
+    QMenu *addSubmenu(QMenu *menu, const QString &title, Glyph glyph); // a submenu's row, with its glyph
+    void styleMenu(QMenu &menu); // the menus' look (MenuStyle::panelFor(), D-161), on the menu and its submenus
     void popUpMenu(QMenu &menu, const QPoint &globalPos); // shows a menu of ours, then runs its choice
     void showContextMenu(const QPoint &globalPos);
     void fillViewMenu(QMenu *view, bool menuBar); // the menu bar's has Full Screen in its Window menu
@@ -488,9 +501,7 @@ private:
     Toolbar m_mainToolbar;        // the toolbar at the top (D-112)
     AutoHide m_mainToolbarHide;   // ...hidden while the pointer is still (Settings::toolbarAutoHide)
     qint64 m_mainToolbarTexture = 0; // as m_slideshowBarTexture
-    qint64 m_toolbarMenuTexture = 0; // ...its "…" panel's
     bool m_slideshowInMainToolbar = false; // as last laid out
-    int m_toolbarMenuPress = -1;  // a row of the "…" panel pressed, a click when released on it
     QTimer m_tooltipTimer;        // a button's or a thumbnail's tooltip, once the pointer rests on it
     QString m_galleryTipPath;     // the file under the pointer in the gallery, whose tooltip is due or shown (D-124)
     TipSource m_tipSource = TipSource::None; // the tooltip shown...
@@ -499,6 +510,9 @@ private:
     TipPlace m_tipPlace = TipPlace::Below;
     QSize m_tipSize;              // ...its texture's size, device pixels...
     qreal m_tipDpr = 1.0;         // ...at this pixel ratio
+    QTimer m_tipExpiry;           // kTooltipTimeoutMs from when a tooltip shows (D-154)
+    TipSource m_tipExpired = TipSource::None; // the tooltip that timed out, not shown again...
+    QString m_tipExpiredText;     // ...until the pointer leaves what it names
     AutoHide m_galleryHide;       // the gallery (Settings::galleryAutoHide)
     AutoHide m_infoBarHide;       // the information bar (Settings::infoBarAutoHide, D-113)
     AutoHide m_panelHide;         // the information panel (Settings::panelAutoHide); its notices stay
@@ -574,9 +588,6 @@ private:
     QString m_panelKey;      // likewise for the information panel
     QRectF m_histogramChoice; // the panel's histogram choice, logical pixels in its texture; empty: none (D-116)
     bool m_histogramChoiceHover = false;
-    bool m_histogramMenuOpen = false;  // its menu (D-117)...
-    int m_histogramMenuHover = -1;     // ...the row under the pointer...
-    QSize m_histogramMenuSize;         // ...its texture's size, device pixels
     bool m_grabbing = false;  // the image follows a drag: the closed hand (D-116)
     bool m_pointerAtTop = false; // on-hover mode: the information bar is shown
     QTimer m_infoBarTimer;    // hides it after the pointer has left the top band
@@ -585,8 +596,10 @@ private:
     QElapsedTimer m_glideClock; // running while the image glides to its new place
     bool m_glidePending = false; // the window is about to change: the glide starts when it has
     bool m_maximizedBeforeFullScreen = false;
+    bool m_centreOnceNormal = false; // Center chosen in full screen: placed once full screen is left (D-158)
     Qt::WindowStates m_statesBeforeMinimize; // full screen or maximized: given back by returnFromMinimized()
     std::function<void()> m_menuChoice; // what a menu chose: run once the menu is gone (popUpMenu(), D-85)
+    MenuStyle m_menuStyle; // every menu's of ours (D-148): outlives them, as a widget's style must
 
     bool m_dragging = false;
     QPointF m_dragOrigin;
@@ -674,6 +687,8 @@ private:
     bool pickCompared(const QPointF &position); // the color picker's click on B (true: handled)
     void keepSecondPixels();                    // the picker on: B's pixels kept, as A's
     void followPointerImage();                  // the information panel follows the image under the pointer
+    bool panelShowsSecond() const;              // ...B is there now (D-160)
+    qsizetype secondPosition() const;           // B's place among its folder's images; -1: unknown (D-160)
     // The toggle's hint (D-145): how to flip A and B, in the window's middle when Toggle A/B starts, for two
     // seconds and while the pointer is on it, gone at the first flip; its "Don't show again" turns
     // Settings::toggleHint off.
@@ -716,6 +731,7 @@ private:
     bool m_dividerDrag = false;
     bool m_flipPress = false;      // a press that flips A and B when released without a drag (D-143)
     bool m_panelSecond = false;    // the pointer is over B: the information panel describes it
+    QString m_panelDescribed;      // ...what it described last, logged when it changes (D-160)
     QSize m_comparisonLabelsSize;  // the labels' texture, device pixels; empty: none
     QString m_comparisonLabelsKey; // what it shows
     bool m_toggleHint = false;       // the toggle's hint shown (D-145)

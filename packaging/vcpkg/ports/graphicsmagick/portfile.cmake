@@ -3,11 +3,11 @@
 # The tag this archive is compared with file for file (scripts/audit_dependencies.py, D-67), as its
 # Mercurial changeset, so that either of the project's official servers may give it (D-121);
 # scripts/update_dependencies.py moves it with the version:
-# CHANGESET e158e097e19086798ec26e727573ff1e57fbd003 # GraphicsMagick-1_3_49
+# CHANGESET f79702a0b8d9ed5fe94733a3144f3061e302baf5 # GraphicsMagick-1_3_50
 vcpkg_download_distfile(ARCHIVE
     URLS "https://downloads.sourceforge.net/project/graphicsmagick/graphicsmagick/${VERSION}/GraphicsMagick-${VERSION}.tar.xz"
     FILENAME "GraphicsMagick-${VERSION}.tar.xz"
-    SHA512 ad721c9b57fe94a1d46a6d051156c5072d24742d974650c9200877b813d3a36d2154a8c25c40af3d06fb8f91c0fa4688905b52f49f49ea2c87d627bedb101d3a
+    SHA512 1deb57419c645cb93ac140d9f2202fd392601779fcfac7959b53e4c052417d75329973725eeef2722b42082728eab4552b3aba25ba67988261aedcf750f36a86
 )
 vcpkg_extract_source_archive(SOURCE_PATH ARCHIVE "${ARCHIVE}")
 

@@ -30,6 +30,7 @@
 #include <cmath>
 #include <iterator>
 #include <memory>
+#include <utility>
 
 namespace {
 // Background presets, sRGB. The default (dark grey) keeps the image's own contrast readable.
@@ -446,8 +447,27 @@ void SettingsDialog::buildUi()
     m_galleryZoom = new QCheckBox(tr("Enlarge the thumbnail under the pointer"));
     galleryForm->addRow(m_galleryZoom);
     m_galleryEnlargement = sizeBox(Settings::kMinGalleryEnlargement, Settings::kMaxGalleryEnlargement, pixels());
-    galleryForm->addRow(tr("Enlargement:"), m_galleryEnlargement);
+    // Beside it, where the enlarged thumbnail grows (the owner, D-159): Above, upward from its bottom, the
+    // gallery at the components' spacing from the window's bottom; Center, about the bar's middle line.
+    m_galleryZoomPosition = new QComboBox;
+    //: Where the gallery's enlarged thumbnail grows: upward, its bottom staying where it was.
+    m_galleryZoomPosition->addItem(tr("Above", "gallery enlargement"), int(GalleryZoomPosition::Above));
+    //: Where the gallery's enlarged thumbnail grows: evenly about the gallery's middle line.
+    m_galleryZoomPosition->addItem(tr("Center", "gallery enlargement"), int(GalleryZoomPosition::Center));
+    //: Beside "Enlargement:": where the gallery's enlarged thumbnail grows.
+    auto *galleryPositionLabel = new QLabel(tr("Position:", "gallery enlargement"));
+    galleryPositionLabel->setBuddy(m_galleryZoomPosition);
+    auto *enlargementRow = new QHBoxLayout;
+    enlargementRow->addWidget(m_galleryEnlargement);
+    enlargementRow->addSpacing(12);
+    enlargementRow->addWidget(galleryPositionLabel);
+    enlargementRow->addWidget(m_galleryZoomPosition);
+    enlargementRow->addStretch();
+    auto *enlargementLabel = new QLabel(tr("Enlargement:"));
+    enlargementLabel->setBuddy(m_galleryEnlargement); // as when the field was the row's alone
+    galleryForm->addRow(enlargementLabel, enlargementRow);
     connect(m_galleryZoom, &QCheckBox::toggled, m_galleryEnlargement, &QWidget::setEnabled);
+    connect(m_galleryZoom, &QCheckBox::toggled, m_galleryZoomPosition, &QWidget::setEnabled);
     m_galleryTooltips = new QCheckBox(tr("Show the image's tooltip information"));
     galleryForm->addRow(m_galleryTooltips);
     m_galleryAutoHide = new QCheckBox(tr("Auto-hide the gallery"));
@@ -504,6 +524,7 @@ void SettingsDialog::buildUi()
     connect(defaults, &QPushButton::clicked, this, [this] {
         // Every option the dialog shows, the language included; settings() keeps the rest.
         setValues(Settings());
+        m_defaults = true;
     });
 
     auto *layout = new QVBoxLayout(this);
@@ -542,11 +563,14 @@ void SettingsDialog::buildUi()
 void SettingsDialog::apply()
 {
     const Settings values = settings();
-    if (values == m_applied)
-        return;
-    m_applied = values;
-    updateApplyButton();
-    Q_EMIT applied(values);
+    const bool defaults = std::exchange(m_defaults, false);
+    if (values != m_applied) {
+        m_applied = values;
+        updateApplyButton();
+        Q_EMIT applied(values);
+    }
+    if (defaults)
+        Q_EMIT defaultsApplied(); // also when they were the values already
 }
 
 void SettingsDialog::updateApplyButton()
@@ -678,6 +702,8 @@ void SettingsDialog::setValues(const Settings &settings)
     m_galleryZoom->setChecked(settings.galleryZoom);
     m_galleryEnlargement->setEnabled(settings.galleryZoom);
     m_galleryEnlargement->setValue(settings.galleryEnlargement);
+    m_galleryZoomPosition->setEnabled(settings.galleryZoom);
+    m_galleryZoomPosition->setCurrentIndex(std::max(0, m_galleryZoomPosition->findData(int(settings.galleryZoomPosition))));
     m_galleryAutoHide->setChecked(settings.galleryAutoHide);
     m_galleryTooltips->setChecked(settings.galleryTooltips);
     m_showToolbar->setChecked(settings.showToolbar);
@@ -814,6 +840,7 @@ Settings SettingsDialog::settings() const
     s.galleryThumbnailSize = m_galleryThumbnailSize->currentData().toInt();
     s.galleryZoom = m_galleryZoom->isChecked();
     s.galleryEnlargement = m_galleryEnlargement->value();
+    s.galleryZoomPosition = GalleryZoomPosition(m_galleryZoomPosition->currentData().toInt());
     s.galleryAutoHide = m_galleryAutoHide->isChecked();
     s.galleryTooltips = m_galleryTooltips->isChecked();
     s.showToolbar = m_showToolbar->isChecked();

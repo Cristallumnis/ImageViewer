@@ -7,10 +7,17 @@
 #include <QColor>
 #include <QIcon>
 #include <QMessageBox>
+#include <QPalette>
 
-// The system's own widget style with our icons in it, and the user's font size. Called once at
-// startup, before any widget exists.
+// The system's own widget style with our icons in it, in the system's dark scheme (D-161), and the
+// user's font size. Called once at startup, before any widget exists.
 void applyAppearance(FontSize size);
+// A dark scheme's palette: a window darker than middle grey, under lighter text.
+inline bool isDarkPalette(const QPalette &palette)
+{
+    const int window = palette.color(QPalette::Active, QPalette::Window).lightness();
+    return window < 128 && window < palette.color(QPalette::Active, QPalette::WindowText).lightness();
+}
 // The font size alone, when the user changes it.
 void applyFontSize(FontSize size);
 

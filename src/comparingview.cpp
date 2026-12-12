@@ -24,6 +24,7 @@ constexpr double kDividerReach = 4.0;   // logical pixels around the line and th
 constexpr double kLabelPaddingX = 14.0; // as the information bar's
 constexpr double kLabelPaddingY = 6.0;
 constexpr double kSwatch = 12.0;        // the legend's colour squares, logical pixels
+constexpr double kLegendGap = 8.0;      // before each of its squares
 constexpr double kHintPadding = 10.0;   // the toggle's hint, as the error's in the window's middle
 constexpr double kHintRowGap = 10.0;    // ...between its text and its "Don't show again"
 constexpr double kHintBoxGap = 8.0;     // ...between that check box and its label
@@ -143,8 +144,8 @@ QRectF ViewerWindow::comparisonLabelsRect() const
         return {};
     // Across the window's top, below the toolbar; below the information bar where it is shown over them.
     const double dpr = devicePixelRatio();
-    const double margin = kEdgeMargin * dpr;
-    double top = std::round((kEdgeMargin + mainToolbarReserve()) * dpr);
+    const double margin = kComponentSpacing * dpr;
+    double top = std::round((kComponentSpacing + mainToolbarReserve()) * dpr);
     if (const QRectF bar = infoBarRect(); !bar.isEmpty())
         top = std::max(top, bar.bottom() + margin);
     return QRectF(QPointF(std::round(margin), top), QSizeF(m_comparisonLabelsSize));
@@ -210,8 +211,8 @@ void ViewerWindow::updateComparisonLabels()
 
     const QFontMetricsF metrics(font);
     const double rowHeight = std::ceil(metrics.height() + 2 * kLabelPaddingY);
-    const double span = std::max(120.0, width() - 2.0 * kEdgeMargin); // the layer: the window's width
-    const double room = std::max(60.0, (span - kEdgeMargin) / (right.isEmpty() ? 1.0 : 2.0) - 2 * kLabelPaddingX);
+    const double span = std::max(120.0, width() - 2.0 * kComponentSpacing); // the layer: the window's width
+    const double room = std::max(60.0, (span - kComponentSpacing) / (right.isEmpty() ? 1.0 : 2.0) - 2 * kLabelPaddingX);
     const auto fitted = [&](const QString &text) { return isolated(metrics.elidedText(text, Qt::ElideMiddle, room)); };
     left = fitted(left);
     if (!right.isEmpty())
@@ -227,10 +228,10 @@ void ViewerWindow::updateComparisonLabels()
     if (legend) {
         legendWidth = 2 * kLabelPaddingX + metrics.horizontalAdvance(title);
         for (const QString &caption : std::as_const(captions))
-            legendWidth += kEdgeMargin / 2.0 + kSwatch + 4.0 + metrics.horizontalAdvance(caption);
+            legendWidth += kLegendGap + kSwatch + 4.0 + metrics.horizontalAdvance(caption);
         legendWidth = std::ceil(legendWidth);
     }
-    const double height = rowHeight + (legend ? kEdgeMargin / 2.0 + rowHeight : 0.0);
+    const double height = rowHeight + (legend ? kComponentSpacing + rowHeight : 0.0);
 
     QImage image = overlayCanvas(QSizeF(span, height), dpr);
     QPainter painter(&image);
@@ -253,7 +254,7 @@ void ViewerWindow::updateComparisonLabels()
     if (!right.isEmpty())
         label(right, true);
     if (legend) {
-        const QRectF rect(0.0, rowHeight + kEdgeMargin / 2.0, std::min(legendWidth, span), rowHeight);
+        const QRectF rect(0.0, rowHeight + kComponentSpacing, std::min(legendWidth, span), rowHeight);
         panel(rect);
         double x = rect.left() + kLabelPaddingX;
         const QRectF line(x, rect.top() + kLabelPaddingY, rect.width(), metrics.height());
@@ -261,7 +262,7 @@ void ViewerWindow::updateComparisonLabels()
                       Qt::AlignLeft | Qt::AlignVCenter, title, ink, m_settings.overlayOutline);
         x += metrics.horizontalAdvance(title);
         for (int band = 0; band < Comparison::kBands; ++band) {
-            x += kEdgeMargin / 2.0;
+            x += kLegendGap;
             const std::array<float, 3> c = Comparison::bandColour(band);
             painter.setPen(QPen(QColor(0, 0, 0, 160), 1.0));
             painter.setBrush(QColor::fromRgbF(c[0], c[1], c[2]));
@@ -317,6 +318,7 @@ bool ViewerWindow::releaseDivider()
         return false;
     qCInfo(lcComparison) << "divider" << m_comparison.divider();
     updateCursor();
+    followPointerImage(); // the side under the pointer, now the divider stays (D-160)
     return true;
 }
 
@@ -422,13 +424,30 @@ void ViewerWindow::keepSecondPixels()
 void ViewerWindow::followPointerImage()
 {
     // The information panel describes the image under the pointer (D-140), the image on its side beside
-    // it (toggling, the one shown): drawn again when it changes.
-    const bool second = m_pointerIn && comparedImageAt(m_pointer, true) == 'B';
+    // it (toggling, the one shown): drawn again when it changes under the pointer that moves. A click, a
+    // key or a menu that changes it draws the panel again, which asks again (updateOverlay(), D-160).
+    const bool second = panelShowsSecond();
     if (second == m_panelSecond)
         return;
     m_panelSecond = second;
     if (m_settings.showInfo)
         updateOverlay();
+}
+
+bool ViewerWindow::panelShowsSecond() const
+{
+    return m_pointerIn && comparedImageAt(m_pointer, true) == 'B';
+}
+
+qsizetype ViewerWindow::secondPosition() const
+{
+    // B's place among its folder's images as last listed (D-142), as A's in the information bar (D-58):
+    // a reference's, the B chosen (found by its name as listed); a batch's, the B that follows A by name.
+    if (m_second.path.isEmpty() || !secondKnown())
+        return -1;
+    if (!m_comparison.pairing().follows)
+        return m_second.path == m_comparison.chosen() ? m_secondIndex : -1;
+    return m_secondFiles.indexOf(m_second.path);
 }
 
 bool ViewerWindow::updateToggleHint()
@@ -467,7 +486,7 @@ bool ViewerWindow::updateToggleHint()
 
     const QFontMetricsF metrics(font);
     const int flags = Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap;
-    const double maxText = std::max(120.0, std::min(560.0, width() - 2 * kEdgeMargin - 2 * kHintPadding));
+    const double maxText = std::max(120.0, std::min(560.0, width() - 2 * kComponentSpacing - 2 * kHintPadding));
     const QSizeF textSize = metrics.boundingRect(QRectF(0, 0, maxText, 1e6), flags, text).size();
     const double box = std::round(metrics.ascent()); // the check box: the text's height
     const QString label = metrics.elidedText(check, Qt::ElideRight, maxText - box - kHintBoxGap);

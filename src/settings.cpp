@@ -52,6 +52,8 @@ constexpr std::pair<GridLines, const char *> kGridLines[] = {
     {GridLines::ThirtySeconds, "thirtySeconds"}};
 constexpr std::pair<GridLineSize, const char *> kGridLineSizes[] = {
     {GridLineSize::Small, "small"}, {GridLineSize::Medium, "medium"}, {GridLineSize::Large, "large"}};
+constexpr std::pair<GalleryZoomPosition, const char *> kGalleryZoomPositions[] = {
+    {GalleryZoomPosition::Above, "above"}, {GalleryZoomPosition::Center, "center"}};
 constexpr std::pair<FontSize, const char *> kFontSizes[] = {
     {FontSize::Small, "small"}, {FontSize::Medium, "medium"}, {FontSize::Large, "large"}};
 
@@ -313,6 +315,8 @@ Settings Settings::load()
     s.galleryZoom = boolValue(store, QStringLiteral("gallery/zoom"), defaults.galleryZoom);
     s.galleryEnlargement = sizeValue(store, QStringLiteral("gallery/enlargement"), defaults.galleryEnlargement,
                                      kMinGalleryEnlargement, kMaxGalleryEnlargement);
+    s.galleryZoomPosition = fromKey(kGalleryZoomPositions, store.value(QStringLiteral("gallery/position")).toString(),
+                                    defaults.galleryZoomPosition);
     s.galleryAutoHide = boolValue(store, QStringLiteral("gallery/autoHide"), defaults.galleryAutoHide);
     s.galleryTooltips = boolValue(store, QStringLiteral("gallery/tooltips"), defaults.galleryTooltips);
     s.highlight = colorValue(store, QStringLiteral("app/highlight"), defaults.highlight);
@@ -428,6 +432,7 @@ void Settings::save() const
     store.setValue(QStringLiteral("gallery/thumbnailSize"), galleryThumbnailSize);
     store.setValue(QStringLiteral("gallery/zoom"), galleryZoom);
     store.setValue(QStringLiteral("gallery/enlargement"), galleryEnlargement);
+    store.setValue(QStringLiteral("gallery/position"), QString::fromLatin1(keyOf(kGalleryZoomPositions, galleryZoomPosition)));
     store.setValue(QStringLiteral("gallery/autoHide"), galleryAutoHide);
     store.setValue(QStringLiteral("gallery/tooltips"), galleryTooltips);
     store.setValue(QStringLiteral("app/highlight"), highlight.name(QColor::HexRgb));

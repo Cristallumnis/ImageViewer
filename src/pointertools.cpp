@@ -56,6 +56,7 @@ void ViewerWindow::togglePicker()
         m_fileSamples.reset();
         pointerActive();
     }
+    qCInfo(lcPicker) << (m_pickerOn ? "picker on" : "picker off");
     updateCursor();
     updateOverlay(); // the panel, and the information layer's room for it
 }
@@ -109,7 +110,7 @@ QRectF ViewerWindow::pickerRect() const
         return {};
     // Above the information panel and its notices' place (overlays.cpp), at the window's left edge.
     const double dpr = devicePixelRatio();
-    const double margin = kEdgeMargin * dpr;
+    const double margin = kComponentSpacing * dpr;
     const QSizeF size((m_picker.size() * dpr).toSize());
     const double x = QGuiApplication::layoutDirection() == Qt::RightToLeft ? deviceSize().width() - margin - size.width()
                                                                           : margin;
@@ -307,8 +308,7 @@ bool ViewerWindow::magnifierWheel(const QWheelEvent *e)
 bool ViewerWindow::overInterface(const QPointF &position) const
 {
     const QPointF device = position * devicePixelRatio();
-    for (const QRectF &r : {mainToolbarRect(), toolbarMenuRect(), slideshowToolbarRect(), infoBarRect(),
-                            infoPanelRect(), histogramMenuRect(), pickerRect()})
+    for (const QRectF &r : {mainToolbarRect(), slideshowToolbarRect(), infoBarRect(), infoPanelRect(), pickerRect()})
         if (r.contains(device))
             return true;
     return galleryShown() && m_gallery.contains(position);

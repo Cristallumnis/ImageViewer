@@ -23,7 +23,22 @@ enum class Glyph {
     Pause, Play, Stop, More,
     // The slideshow's first design, a picture on the screen, kept at the owner's word (2026-11-18).
     SlideshowPicture,
+    // The menus' own (D-148): the context menu's submenus, and the commands that are no toolbar button.
+    View, Image, ColorAndHdr, JumpTo, Help, Toolbar, FillScreen, CenterWindow, ClearRecent, OpenWithOther,
+    MoreGridLines, FewerGridLines, About, AboutQt,
+#ifdef IMAGEVIEWER_COMPARISON
+    LoadComparisonA, LoadComparisonB, SwapComparison, // A/B comparison (D-140)
+    CompareWipe, CompareToggle, CompareSideBySide, CompareDifference, // ...and its modes
+#endif
 };
+
+// A disabled row's or button's ink: about a third of the look's, as the toolbar's (D-112) and the
+// menus' (D-148).
+inline QColor disabledInk(QColor ink)
+{
+    ink.setAlphaF(ink.alphaF() * 0.35f);
+    return ink;
+}
 
 // Draws `glyph` in `colour` on the 24-unit square at the painter's origin; scale the painter for
 // another size. The painter's state is left as it was.

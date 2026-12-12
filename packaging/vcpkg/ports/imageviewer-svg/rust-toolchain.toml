@@ -2,5 +2,5 @@
 # at least resvg's rust-version. CI installs this one; rustup uses it wherever cargo runs here.
 # In the port, so that a new toolchain changes vcpkg's hash and rebuilds the library.
 [toolchain]
-channel = "1.100.0"
+channel = "1.100.1"
 profile = "minimal"

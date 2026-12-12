@@ -60,8 +60,9 @@ public:
     bool wanted() const;              // on in the settings, with files to show
     double thumbnailSide() const;     // a thumbnail's side
     int zoom() const;                 // added to the thumbnail under the pointer
-    double overhang() const;          // how far its tile reaches beyond the bar, above and below
-    double bottomMargin() const;      // below the bar
+    double reachAbove() const;        // how far an enlarged thumbnail's tile reaches above the bar
+    double reachBelow() const;        // and below it: only where it grows about the bar's middle (D-159)
+    double bottomMargin() const;      // below the bar: kComponentSpacing, or the tile's reach to the bottom
     double reserve() const;           // what the gallery takes from the window's bottom; 0: hidden
     int capacity(double windowWidth) const; // thumbnails that fit the window's width
     int fileAt(int slot) const;       // the index in the files shown in a slot; -1: none
@@ -69,7 +70,7 @@ public:
     QRectF rect() const { return m_rect; }    // device pixels, where its texture goes
     bool contains(const QPointF &position) const; // over its background (logical pixels)
     int slotAt(const QPointF &position) const;    // the slot under `position`; -1: none
-    QRectF slotRect(int slot) const;              // its column, logical pixels in the window; empty: none
+    QRectF slotRect(int slot) const;              // its thumbnail's column as drawn, logical pixels in the window; empty: none
     int hover() const { return m_hover; }         // the slot under the pointer; -1: none
     // A file's thumbnail, once decoded; null before. Its image may carry the file's own size and colour
     // space as the texts "Size" ("width height") and "Color", for the gallery's tooltip (D-116).
@@ -121,7 +122,8 @@ private:
     QStringList m_queue;                 // to decode next, most wanted first
     QHash<QString, FileStamp> m_listing; // the latest listing's: a thumbnail read from other content is not kept
     QHash<QString, FileStamp> m_retried; // ...but taken when read twice from the same (the listing was the stale one)
-    QList<QRectF> m_slots;               // logical pixels in the texture
+    QList<QRectF> m_slots;               // logical pixels in the texture: where the pointer picks each thumbnail
+    QList<QRectF> m_columns;             // likewise: where each is drawn, enlarged or not
     QPainterPath m_shape;                // likewise: its background, where the pointer is over the gallery
     QRectF m_rect;                       // device pixels
     QSize m_size;                        // device pixels; empty: hidden

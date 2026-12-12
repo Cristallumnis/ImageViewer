@@ -16,6 +16,11 @@
 #include <cmath>
 #include <utility>
 
+Q_DECLARE_LOGGING_CATEGORY(lcPicker) // imageviewer.picker (pointertools.cpp): the tests read it
+#ifdef IMAGEVIEWER_COMPARISON
+Q_DECLARE_LOGGING_CATEGORY(lcComparison) // imageviewer.comparison (comparing.cpp)
+#endif
+
 // What an overlay is painted on: transparent, `logical` pixels at the screen's device pixel ratio.
 QImage overlayCanvas(const QSizeF &logical, qreal dpr)
 {
@@ -166,8 +171,8 @@ void ViewerWindow::updateOverlay()
     m_overlayOutput = m_renderer.output().description;
     const QLocale locale;
     const QString dot = QStringLiteral("  ·  ");
-    // A command's notice and the status are a panel of their own, kEdgeMargin above the
-    // information panel (D-60, D-81).
+    // A command's notice and the status are a panel of their own, kComponentSpacing above the
+    // information panel (D-81, D-149).
     QList<Row> messages;
     if (!m_notice.isEmpty())
         messages.append({QString(), m_notice});
@@ -176,29 +181,65 @@ void ViewerWindow::updateOverlay()
 
     // The panel's rows while it is on and not hidden by itself (D-113); the notices stay either way.
     const bool panel = m_settings.showInfo && !m_panelHide.hidden();
+#ifdef IMAGEVIEWER_COMPARISON
+    // A/B comparison (D-160): the side under the pointer asked again whatever changed it (a click or a
+    // key that flips A and B, a mode, a B loaded), not only by the pointer that moves.
+    m_panelSecond = panelShowsSecond();
+#endif
     const Image &image = panelImage(); // A, or the image compared under the pointer (D-140)
     // Its histogram at the top (D-115), counted when the image (the frame on screen) was decoded: a
     // row with the choice of what it shows, which stays when it shows none, and the plot (D-116).
     const std::shared_ptr<const Histogram> counted = m_frameHistogram && &image == &m_image ? m_frameHistogram : image.histogram;
     const bool histogramRow = panel && image.width > 0 && image.error.isEmpty() && counted;
     const bool histogram = histogramRow && m_settings.histogram != HistogramMode::Off;
-    // The color picker's panel goes between the information panel and the notices (D-115).
+    // The color picker's panel goes between the information panel and the notices (D-115); its own
+    // size here, the panel's width shared below (D-150).
     const bool picker = m_pickerOn && m_image.width > 0;
-    const QSizeF pickerSize = picker ? m_picker.size() : QSizeF();
+    const QSizeF pickerSize = picker ? m_picker.naturalSize() : QSizeF();
+    // The panels stacked at the window's side, the information panel and the color picker's, take the
+    // widest one's width, at once whichever opens first; the notices keep their own (the owner, D-150).
+    // The information panel's is set below; the picker's here, through its minimum width.
+    const auto stackPicker = [&](double infoWidth, double infoOwn) {
+        if (m_picker.setMinimumWidth(infoWidth))
+            updatePicker();
+        if (picker)
+            qCInfo(lcPicker).nospace() << "stacked panels: information " << int(infoWidth) << " px (its own " << int(infoOwn)
+                                       << "), picker " << int(m_picker.size().width()) << " px (its own "
+                                       << int(pickerSize.width()) << ")";
+    };
     QList<Row> rows;
+    QString position; // the image's place in its folder, as the information bar writes it (D-58)
     if (panel && !image.path.isEmpty()) {
         const QFileInfo file(image.path);
         // Names are shown without bidi and other format characters, as in the title: a file
         // named "photo\u202Egpj.exe" must not read "photoexe.jpg".
         rows.append({tr("File"), displayFileName(file.fileName())});
         rows.append({tr("Folder"), displayFileName(QDir::toNativeSeparators(file.absolutePath()))});
-        if (const QStringList position = infoBarParts({InfoBarField::Position}); !position.isEmpty() && &image == &m_image)
-            rows.append({tr("Position"), position.constFirst()}); // as the information bar writes it (D-58)
+        if (&image == &m_image) {
+            if (const QStringList parts = infoBarParts({InfoBarField::Position}); !parts.isEmpty())
+                position = parts.constFirst();
+        }
+#ifdef IMAGEVIEWER_COMPARISON
+        else if (const qsizetype at = secondPosition(); at >= 0) // A/B comparison (D-160): B's, in its folder
+            position = QStringLiteral("%1 / %2").arg(locale.toString(at + 1), locale.toString(m_secondFiles.size()));
+        if (m_comparison.on()) { // what the panel describes, logged when it changes: the tests read it
+            const QString described = QStringLiteral("%1 · %2 · %3").arg(&image == &m_image ? QStringLiteral("A") : QStringLiteral("B"),
+                                                                       file.fileName(), position.isEmpty() ? QStringLiteral("no position") : position);
+            if (described != std::exchange(m_panelDescribed, described))
+                qCInfo(lcComparison).noquote() << "panel describes" << described;
+        }
+#endif
+        if (!position.isEmpty())
+            rows.append({tr("Position"), position});
         if (image.fileSize >= 0)
             rows.append({tr("Size"), fileSizeText(image.fileSize, locale)});
         if (image.modified.isValid())
             rows.append({tr("Modified"), locale.toString(image.modified, QLocale::ShortFormat)});
     }
+#ifdef IMAGEVIEWER_COMPARISON
+    if (!panel || image.path.isEmpty() || !m_comparison.on())
+        m_panelDescribed.clear(); // described again, and logged, when it shows again
+#endif
     if (panel && image.width > 0) {
         //: Megapixels, e.g. "24.0 MP".
         QString dimensions = QStringLiteral("%1 × %2").arg(locale.toString(image.sourceWidth),
@@ -371,10 +412,10 @@ void ViewerWindow::updateOverlay()
 
     m_histogramChoice = QRectF();
     if (messages.isEmpty() && rows.isEmpty()) {
-        m_pickerOffset = 0.0; // the picker's panel right above the gallery
+        stackPicker(0.0, 0.0); // the picker alone: its own width
+        m_pickerOffset = 0.0;  // the picker's panel right above the gallery
         m_panelSize = {};
         m_renderer.setOverlay(Renderer::InfoLayer, QImage());
-        setHistogramMenuOpen(false); // its choice is gone
         updateInfoBar();
         requestUpdate();
         return;
@@ -382,8 +423,8 @@ void ViewerWindow::updateOverlay()
 
     const QFontMetricsF metrics(font);
     const qreal padding = 10.0, columnGap = 14.0, sectionGap = 6.0, lineHeight = metrics.height() + 2.0;
-    // The histogram: 256 bins at least one logical pixel each, and as tall as a third of its width.
-    const qreal histogramWidth = Histogram::kBins, histogramHeight = 84.0, histogramGap = 2 * sectionGap;
+    // The histogram: 256 bins at least one logical pixel each, and 128 px tall (the owner, D-150).
+    const qreal histogramWidth = Histogram::kBins, histogramHeight = 128.0, histogramGap = 2 * sectionGap;
     struct Layout {
         qreal labelWidth = 0;
         qreal contentWidth = 0;
@@ -412,8 +453,8 @@ void ViewerWindow::updateOverlay()
     // At most half a large window (a long folder path must not cover the image), never larger
     // than a small one: long values are elided, rows that do not fit are left out. The messages
     // come first; the information panel takes the height left, while one line fits.
-    const qreal maxWidth = std::max(120.0, std::min(this->width() - 2 * kEdgeMargin, std::max(480.0, this->width() * 0.5)));
-    const qreal maxHeight = std::max(lineHeight + 2 * padding, this->height() - 2 * kEdgeMargin - m_gallery.reserve());
+    const qreal maxWidth = std::max(120.0, std::min(this->width() - 2 * kComponentSpacing, std::max(480.0, this->width() * 0.5)));
+    const qreal maxHeight = std::max(lineHeight + 2 * padding, this->height() - 2 * kComponentSpacing - m_gallery.reserve());
     const Layout messageLayout = measure(messages), infoLayout = measure(rows);
     const auto panelSize = [&](const Layout &layout, qreal room) {
         return QSizeF(std::ceil(std::min(layout.contentWidth + 2 * padding, maxWidth)), std::ceil(std::min(layout.height, room)));
@@ -424,20 +465,23 @@ void ViewerWindow::updateOverlay()
         infoWithHistogram.height += histogramHeight + histogramGap;
     }
     const QSizeF messageSize = messages.isEmpty() ? QSizeF() : panelSize(messageLayout, maxHeight);
-    const qreal infoRoom = maxHeight - (messages.isEmpty() ? 0.0 : messageSize.height() + kEdgeMargin)
-                           - (picker ? pickerSize.height() + kEdgeMargin : 0.0);
-    const QSizeF infoSize =
+    const qreal infoRoom = maxHeight - (messages.isEmpty() ? 0.0 : messageSize.height() + kComponentSpacing)
+                           - (picker ? pickerSize.height() + kComponentSpacing : 0.0);
+    QSizeF infoSize =
         rows.isEmpty() || infoRoom < lineHeight + 2 * padding ? QSizeF() : panelSize(infoWithHistogram, infoRoom);
+    const double infoOwn = infoSize.isEmpty() ? 0.0 : infoSize.width(); // its rows' (a long name widens it, D-150)
+    if (picker && !infoSize.isEmpty())
+        infoSize.setWidth(std::max(infoOwn, std::min(pickerSize.width(), std::floor(width() - 2 * kComponentSpacing))));
+    stackPicker(infoSize.isEmpty() ? 0.0 : infoSize.width(), infoOwn);
     // From the bottom: the information panel, the picker's place (its own layer), the notices.
-    m_pickerOffset = infoSize.isEmpty() ? 0.0 : infoSize.height() + kEdgeMargin;
-    const qreal pickerPlace = picker ? pickerSize.height() + (infoSize.isEmpty() ? 0.0 : kEdgeMargin) : 0.0;
-    const qreal between = messageSize.isEmpty() || (infoSize.isEmpty() && !picker) ? 0.0 : kEdgeMargin;
+    m_pickerOffset = infoSize.isEmpty() ? 0.0 : infoSize.height() + kComponentSpacing;
+    const qreal pickerPlace = picker ? pickerSize.height() + (infoSize.isEmpty() ? 0.0 : kComponentSpacing) : 0.0;
+    const qreal between = messageSize.isEmpty() || (infoSize.isEmpty() && !picker) ? 0.0 : kComponentSpacing;
     const QSizeF logical(std::max(messageSize.width(), infoSize.width()),
                          messageSize.height() + between + pickerPlace + infoSize.height());
     if (logical.isEmpty()) { // the notices and the panel left no room
         m_panelSize = {};
         m_renderer.setOverlay(Renderer::InfoLayer, QImage());
-        setHistogramMenuOpen(false); // its choice is gone
         updateInfoBar();
         requestUpdate();
         return;
@@ -523,8 +567,6 @@ void ViewerWindow::updateOverlay()
 
     m_panelSize = overlay.size();
     m_renderer.setOverlay(Renderer::InfoLayer, overlay);
-    if (m_histogramMenuOpen)
-        updateHistogramMenu(); // its check follows the choice; it closes with the choice's row
     updateInfoBar();
     requestUpdate();
 }
@@ -561,7 +603,7 @@ void ViewerWindow::updateMessage()
     const qreal padding = 10.0;
     const int flags = Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap;
     const QString text = isolated(m_error);
-    const qreal maxText = std::max(120.0, std::min(560.0, width() - 2 * kEdgeMargin - 2 * padding));
+    const qreal maxText = std::max(120.0, std::min(560.0, width() - 2 * kComponentSpacing - 2 * padding));
     const QSizeF textSize = metrics.boundingRect(QRectF(0, 0, maxText, 1e6), flags, text).size();
     const QSizeF panel(std::ceil(textSize.width() + 2 * padding), std::ceil(textSize.height() + 2 * padding));
     const QSizeF logical(std::max(panel.width(), kWarningSign), kWarningSign + kWarningGap + panel.height());
@@ -592,7 +634,7 @@ InfoBarVisibility ViewerWindow::infoBarMode() const
 
 bool ViewerWindow::infoBarVisible() const
 {
-    // Not while the toolbar's "…" panel is open over its place: its rows would read through it.
+    // Not while the toolbar's "…" menu is open over its place: its rows would read through it.
     if (m_infoBarSize.isEmpty() || m_infoBarHide.hidden() || m_mainToolbar.menuOpen())
         return false;
     switch (infoBarMode()) {
@@ -610,10 +652,10 @@ double ViewerWindow::topActivationHeight() const
     // hide the bar, which would move the toolbar up from under the pointer).
     const double dpr = devicePixelRatio();
     const double above = mainToolbarReserve();
-    double band = std::max(48.0, above + m_infoBarSize.height() / dpr + 2 * kEdgeMargin);
+    double band = std::max(48.0, above + m_infoBarSize.height() / dpr + 2 * kComponentSpacing);
     if (m_slideshowBarShown)
-        band = std::max(band, above + m_infoBarSize.height() / dpr + kEdgeMargin + m_slideshowBar.size().height()
-                                  + 2 * kEdgeMargin);
+        band = std::max(band, above + m_infoBarSize.height() / dpr + kComponentSpacing + m_slideshowBar.size().height()
+                                  + 2 * kComponentSpacing);
     return band;
 }
 
@@ -708,7 +750,7 @@ void ViewerWindow::updateInfoBar()
     const QFont font = QGuiApplication::font();
     const QFontMetricsF metrics(font);
     const qreal paddingX = 14.0, paddingY = 6.0;
-    const qreal maxText = std::max(60.0, width() - 2 * kEdgeMargin - 2 * paddingX);
+    const qreal maxText = std::max(60.0, width() - 2 * kComponentSpacing - 2 * paddingX);
     QString text = parts.join(kFieldSeparator);
     // Too wide: shorten the file name first (it is usually the longest part), then the line.
     if (metrics.horizontalAdvance(text) > maxText && nameIndex >= 0) {
@@ -746,7 +788,7 @@ QRectF ViewerWindow::infoPanelRect() const
     if (m_panelSize.isEmpty())
         return {};
     const double dpr = devicePixelRatio();
-    const double margin = kEdgeMargin * dpr;
+    const double margin = kComponentSpacing * dpr;
     const double x = QGuiApplication::layoutDirection() == Qt::RightToLeft ? deviceSize().width() - margin - m_panelSize.width()
                                                                           : margin;
     // Above the gallery while it shows; down in its place while it hides by itself (D-113).
@@ -772,10 +814,8 @@ void ViewerWindow::placeOverlays(Renderer::Frame *frame) const
     frame->overlayRects[Renderer::InfoLayer] = infoPanelRect();
     frame->overlayRects[Renderer::InfoBarLayer] = infoBarRect();
     frame->overlayRects[Renderer::ToolbarLayer] = mainToolbarRect();
-    frame->overlayRects[Renderer::ToolbarMenuLayer] = toolbarMenuRect();
     frame->overlayRects[Renderer::SlideshowLayer] = slideshowToolbarRect();
     placePicker(frame); // the color picker's panel, loupe and swatches (D-115)
-    frame->overlayRects[Renderer::HistogramMenuLayer] = histogramMenuRect(); // D-117
     frame->overlayRects[Renderer::TooltipLayer] = tipRect(); // over everything (D-116)
     if (m_hoverZone == Zone::Previous || m_hoverZone == Zone::Next) // one at a time: one layer (D-140)
         frame->overlayRects[Renderer::NavigationButtonLayer] = zoneButtonRect(m_hoverZone);
@@ -797,7 +837,7 @@ QRectF ViewerWindow::infoBarRect() const
         return {};
     // Centred below the toolbar (D-112).
     return QRectF(QPointF(std::round((deviceSize().width() - m_infoBarSize.width()) / 2.0),
-                          std::round((kEdgeMargin + mainToolbarReserve()) * devicePixelRatio())),
+                          std::round((kComponentSpacing + mainToolbarReserve()) * devicePixelRatio())),
                   QSizeF(m_infoBarSize));
 }
 

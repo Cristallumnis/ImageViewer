@@ -1,7 +1,8 @@
 // ViewerWindow, part 11 (D-08: split from commands.cpp, D-136): the menus. The context menu and the
-// menus of their own (the toolbar's Open Recent, Open With and Grid Lines buttons), which Qt draws, and
-// on macOS the menu bar, which the system draws: all made from the command table (D-30) by the same
-// functions, and what any of them chose runs once it is gone, through run() (D-85).
+// menus of their own (the toolbar's Open Recent, Open With, Grid Lines and A/B Comparison buttons, and
+// its "…"), which Qt draws in our look (MenuStyle, D-148), and on macOS the menu bar, which the system
+// draws: all made from the command table (D-30) by the same functions, and what any of them chose runs
+// once it is gone, through run() (D-85).
 #include "viewer.h"
 
 #include <QActionGroup>
@@ -11,6 +12,7 @@
 #include <QFileInfo>
 #include <QMenu>
 #include <QMenuBar>
+#include <QLoggingCategory>
 #include <QTranslator>
 
 #ifdef Q_OS_MACOS
@@ -21,6 +23,11 @@
 
 #include <iterator>
 #include <utility>
+
+Q_DECLARE_LOGGING_CATEGORY(lcCommands) // imageviewer.commands (commands.cpp)
+
+// A submenu keeps the menus' spacing from its menu, half the components' (the owner, D-151).
+static_assert(double(MenuStyle::kMenuSpacing) == kComponentSpacing / 2);
 
 namespace {
 
@@ -146,21 +153,44 @@ void removeServicesMenu()
 
 } // namespace
 
+std::optional<Glyph> ViewerWindow::menuGlyphFor(Command command)
+{
+    // A toolbar button's glyph, or the menus' own for the commands that are no button (D-148): every
+    // command's row has one; a row that is no command (a file, an application, a grid's choice) none.
+    if (const std::optional<Glyph> button = glyphFor(command))
+        return button;
+    switch (command) {
+    case Command::ClearRecent: return Glyph::ClearRecent;
+    case Command::OpenWithOther: return Glyph::OpenWithOther;
+    case Command::MoreGridLines: return Glyph::MoreGridLines;
+    case Command::FewerGridLines: return Glyph::FewerGridLines;
+    case Command::Toolbar: return Glyph::Toolbar;
+    case Command::FillScreen: return Glyph::FillScreen; // drawn in no menu yet: macOS's menu bar has none (D-152)
+    case Command::CenterWindow: return Glyph::CenterWindow;
+    case Command::About: return Glyph::About;
+    case Command::AboutQt: return Glyph::AboutQt;
+#ifdef IMAGEVIEWER_COMPARISON
+    case Command::Compare: return Glyph::Compare; // A/B comparison (D-140): Show Comparison, as its menu
+    case Command::LoadComparisonA: return Glyph::LoadComparisonA;
+    case Command::LoadComparisonB: return Glyph::LoadComparisonB;
+    case Command::SwapComparison: return Glyph::SwapComparison;
+    case Command::CompareWipe: return Glyph::CompareWipe; // the mode shown: its disc, as a switch that is on
+    case Command::CompareToggle: return Glyph::CompareToggle;
+    case Command::CompareSideBySide: return Glyph::CompareSideBySide;
+    case Command::CompareDifference: return Glyph::CompareDifference;
+#endif
+    default: return std::nullopt;
+    }
+}
+
 QAction *ViewerWindow::addCommand(QMenu *menu, Command command)
 {
     const bool menuBar = inMenuBar(menu, m_menuBar.bar.get());
-    QString text = commandText(command); // the context menu's words in the menu bar too (the owner, D-137)
-#ifdef Q_OS_MACOS
-    // A space after every label of the menus Qt draws: keep it (the owner, D-97). Qt's macOS style
-    // draws a one-key shortcut (V, B) in a field as wide as the font's widest glyph, ending at the
-    // menu's edge, while the menu keeps for its shortcuts only the widest one's own width; in a menu of
-    // one-key shortcuts the longest label then runs into its key ("About ImageViewerV"). Every label,
-    // since which one is the longest depends on the language; in code, not in the translations. The
-    // menu bar's are the system's, which draws its keys apart.
-    if (!menuBar)
-        text += QLatin1Char(' ');
-#endif
-    auto *action = new QAction(text, menu);
+    // The context menu's words in the menu bar too (the owner, D-137). No space after a label on macOS any
+    // more (D-97): our menus lay their keys out themselves (D-148), the menu bar's are the system's.
+    auto *action = new QAction(commandText(command), menu);
+    if (const std::optional<Glyph> glyph = menuGlyphFor(command); glyph && !menuBar)
+        MenuStyle::setGlyph(action, *glyph); // the menu bar's are the system's, without glyphs
     // Where its name says: Qt would move an item named "About…", "Settings…" or "Copy" from the menu
     // bar's menus into the application menu, or give it the system's own copying (D-136). Before it is
     // in the menu, which the system's menu then follows at once.
@@ -185,8 +215,30 @@ QAction *ViewerWindow::addCommand(QMenu *menu, Command command)
     return action;
 }
 
+QMenu *ViewerWindow::addSubmenu(QMenu *menu, const QString &title, Glyph glyph)
+{
+    QMenu *submenu = menu->addMenu(title);
+    MenuStyle::setGlyph(submenu->menuAction(), glyph);
+    return submenu;
+}
+
+void ViewerWindow::styleMenu(QMenu &menu)
+{
+    // In the panels' look (D-148), as they are now: their text, tiles and font, on the window colour of
+    // the system's dark scheme, opaque, as the dialogs' (D-161), read at every menu so that it follows
+    // the system's changes.
+    const MenuStyle::Look look{MenuStyle::panelFor(QApplication::palette()), m_settings.panelText(Settings::kPanelValueGrey),
+                               m_settings.highlightTile(false), m_settings.highlightTile(true), QGuiApplication::font(),
+                               kPanelRadius};
+    if (look.panel != m_menuStyle.look().panel)
+        qCInfo(lcCommands).noquote() << "menu panel" << look.panel.name();
+    m_menuStyle.setLook(look);
+    m_menuStyle.apply(&menu);
+}
+
 void ViewerWindow::popUpMenu(QMenu &menu, const QPoint &globalPos)
 {
+    styleMenu(menu);
     makeTransient(menu, this);
     cancelPress(); // the menu takes the release of a left press held meanwhile
     m_menuChoice = nullptr;
@@ -218,7 +270,7 @@ void ViewerWindow::fillViewMenu(QMenu *view, bool menuBar)
     addCommand(view, Command::Toolbar);
     addCommand(view, Command::Info);
     addCommand(view, Command::InfoBar);
-    QMenu *grid = view->addMenu(commandText(Command::GridLines));
+    QMenu *grid = addSubmenu(view, commandText(Command::GridLines), Glyph::GridLines);
     grid->menuAction()->setProperty("command", int(Command::GridLines)); // its title follows the language
     fillGridLinesMenu(grid, true);
     addCommand(view, Command::Checkerboard);
@@ -230,7 +282,7 @@ void ViewerWindow::fillImageMenu(QMenu *image)
 {
 #ifdef IMAGEVIEWER_COMPARISON
     // A/B comparison (D-140): its menu first, as Grid Lines' in the View menu (the owner, D-142).
-    QMenu *compare = image->addMenu(commandText(Command::Comparison));
+    QMenu *compare = addSubmenu(image, commandText(Command::Comparison), Glyph::Compare);
     compare->menuAction()->setProperty("command", int(Command::Comparison)); // its title follows the language
     fillComparisonMenu(compare);
     image->addSeparator();
@@ -273,10 +325,10 @@ void ViewerWindow::showContextMenu(const QPoint &globalPos)
     // at the top level, view, image and colour controls in submenus, application last.
     QMenu menu;
     addCommand(&menu, Command::Open);
-    fillRecentMenu(menu.addMenu(commandText(Command::OpenRecent)));
+    fillRecentMenu(addSubmenu(&menu, commandText(Command::OpenRecent), Glyph::OpenRecent));
     addCommand(&menu, Command::ShowInFolder);
     // The applications are looked up when the submenu opens (a scan of the system's registry).
-    QMenu *openWithMenu = menu.addMenu(commandText(Command::OpenWith));
+    QMenu *openWithMenu = addSubmenu(&menu, commandText(Command::OpenWith), Glyph::OpenWith);
     openWithMenu->setEnabled(isCommandEnabled(Command::OpenWith));
     connect(openWithMenu, &QMenu::aboutToShow, this, [this, openWithMenu] {
         if (openWithMenu->isEmpty())
@@ -291,14 +343,14 @@ void ViewerWindow::showContextMenu(const QPoint &globalPos)
     addCommand(&menu, Command::DeletePermanently);
     addCommand(&menu, Command::UndoTrash);
     menu.addSeparator();
-    fillViewMenu(menu.addMenu(tr("View")), false);
-    fillImageMenu(menu.addMenu(tr("Image")));
+    fillViewMenu(addSubmenu(&menu, tr("View"), Glyph::View), false);
+    fillImageMenu(addSubmenu(&menu, tr("Image"), Glyph::Image));
     //: "&&" is shown as a single "&".
-    fillColorMenu(menu.addMenu(tr("Color && HDR")));
-    fillJumpMenu(menu.addMenu(tr("Jump to")));
+    fillColorMenu(addSubmenu(&menu, tr("Color && HDR"), Glyph::ColorAndHdr));
+    fillJumpMenu(addSubmenu(&menu, tr("Jump to"), Glyph::JumpTo));
     menu.addSeparator();
     addCommand(&menu, Command::Settings);
-    QMenu *help = menu.addMenu(tr("Help"));
+    QMenu *help = addSubmenu(&menu, tr("Help"), Glyph::Help);
     addCommand(help, Command::About); // the owner's order (D-139), as in the menu bar's Help
     addCommand(help, Command::AboutQt);
     menu.addSeparator();
@@ -469,7 +521,9 @@ void ViewerWindow::installMenuBar()
     fillJumpMenu(bar.jump);
 
     bar.window = bar.bar->addMenu(QString());
-    addCommand(bar.window, Command::Minimize);
+    addCommand(bar.window, Command::Minimize); // the owner's order (D-152)
+    addCommand(bar.window, Command::FillScreen);
+    addCommand(bar.window, Command::CenterWindow);
     addCommand(bar.window, Command::FullScreen);
 
     bar.help = bar.bar->addMenu(QString());

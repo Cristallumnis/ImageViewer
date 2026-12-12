@@ -6,6 +6,7 @@
 # or a line here answers it. The audit names the lines that no longer apply.
 # A crate of the SVG renderer (D-90) is named "crate/<name>", Rust's standard library "rust".
 CVE-2026-6192 openjpeg: out of reach: opj_pi_initialise_encode, the encoder; the packages only decode (2026-10-21)
+CVE-2026-147812 openjpeg: out of reach: the infinite loop is in OpenJPIP's server (receive_stream() in src/lib/openjpip/sock_manager.c, a JPIP channel's auxiliary TCP socket), which OpenJPEG builds only with BUILD_JPIP (off by default, CMakeLists.txt at v2.5.4); our port turns it on only for its "jpip" or "tools" feature, which neither OpenImageIO nor libheif asks for (CI installs openjpeg's core alone on the three systems); the packages hold libopenjp2, the codec, and open no socket (2026-12-10)
 OSV-2026-958 libraw: out of reach: LibRaw::fbdd runs only when fbdd_noiserd > 0, which OpenImageIO 3.2.1.1 never sets (LibRaw's default 0) (2026-10-21)
 OSV-2020-2308 libheif: out of reach: libde265's HEVC decoder, not in the packages (HEIC goes through the system, D-39) (2026-10-21)
 OSV-2022-608 libjxl: out of reach: WriteToPixelCallbackStage, the pixel callback; codecs.cpp decodes into a buffer (JxlDecoderSetImageOutBuffer) (2026-10-21)

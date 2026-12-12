@@ -3,7 +3,6 @@ set(PATCHES
     imath-version-guard.patch
     fix-openimageio_include_dir.patch
     fix-openexr-target-missing.patch
-    imageviewer-raw-strerror-msvc.patch # upstream #5637 (docs/PLAN.md section 15)
 )
 
 if(VCPKG_TARGET_IS_OSX)
@@ -20,14 +19,14 @@ if(VCPKG_TARGET_IS_OSX)
     endif()
 endif()
 
-# Overlay (D-46): OpenImageIO 3.2.2.0 ahead of vcpkg's 3.1.14.0. Fetched by git at the tag's commit,
+# Overlay (D-46): OpenImageIO 3.2.3.0 ahead of vcpkg's 3.1.14.0. Fetched by git at the tag's commit,
 # so the commit hash pins the source. vcpkg's patches rebased on 3.2 (fix-dependencies,
 # fix-openexr-target-missing); its fix-static-ffmpeg patch is for the Python bindings, rewritten in
 # 3.2 and not built here.
 vcpkg_from_git(
     OUT_SOURCE_PATH SOURCE_PATH
     URL https://github.com/AcademySoftwareFoundation/OpenImageIO
-    REF 96377f681cc9e6650c8534671f4fc36b3c8acbc1 # v3.2.2.0
+    REF 3b65ccf4fcc1290e0c7d4088a1999491f2408fa5 # v3.2.3.0
     FETCH_REF v${VERSION}
     HEAD_REF main
     PATCHES ${PATCHES}

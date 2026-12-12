@@ -298,7 +298,7 @@ void Renderer::recordFrame(QRhiCommandBuffer *cb, QRhiRenderTarget *target, QRhi
     }
     updates->updateDynamicBuffer(m_vertices, 0, sizeof vertices, vertices);
 
-    // Twelve layers, the picker, the magnifier, the grid lines (D-115 to D-117, D-125, D-132), a second image (D-140).
+    // Ten layers (D-148), the picker, the magnifier, the grid lines (D-115, D-116, D-125, D-132), a second image (D-140).
     static_assert(sizeof(Uniforms) == kUniformBytes, "uniform block must match the shaders");
     Uniforms u{};
     std::memcpy(u.clipCorrection, projection.constData(), sizeof u.clipCorrection);

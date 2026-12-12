@@ -3,14 +3,15 @@
 // the toolbars (D-65, D-112);
 // the wheel zooms, or scrolls the gallery under the pointer. The side zones and the pointer's
 // cursor and hiding live here too, and the information panel's histogram choice, which opens a menu
-// (D-116). The pointer's tools, the color picker and the magnifier, are in pointertools.cpp (D-126):
+// (D-116, D-148). The pointer's tools, the color picker and the magnifier, are in pointertools.cpp (D-126):
 // this file gives them the press, the moves and the wheel.
 #include "viewer.h"
 
+#include <QActionGroup>
 #include <QGuiApplication>
 #include <QKeyEvent>
+#include <QMenu>
 #include <QMouseEvent>
-#include <QPainter>
 #include <QPointingDevice>
 #include <QStyleHints>
 #include <QWheelEvent>
@@ -21,14 +22,6 @@
 
 void ViewerWindow::keyPressEvent(QKeyEvent *e)
 {
-    if (e->key() == Qt::Key_Escape && e->modifiers() == Qt::NoModifier && m_mainToolbar.menuOpen()) {
-        closeToolbarMenu(); // the "…" panel first, as a menu
-        return;
-    }
-    if (e->key() == Qt::Key_Escape && e->modifiers() == Qt::NoModifier && m_histogramMenuOpen) {
-        setHistogramMenuOpen(false); // the histogram's menu first, as a menu
-        return;
-    }
     if (e->key() == Qt::Key_Escape && e->modifiers() == Qt::NoModifier && (m_pickerOn || m_magnifier.on())) {
         run(m_pickerOn ? Command::ColorPicker : Command::Magnifier); // a mode of the pointer is left first
         return;
@@ -50,8 +43,6 @@ void ViewerWindow::mousePressEvent(QMouseEvent *e)
 {
     m_previousPressOnImage = std::exchange(m_pressOnImage, false);
     // Only a bar on screen takes the press: a hidden one comes back with it (pointerActive).
-    const bool inMenu = toolbarMenuRect().contains(e->position() * devicePixelRatio());
-    const int menuRow = toolbarMenuAt(e->position());
     const int barButton = mainToolbarAt(e->position());
     const int slideshowButton = slideshowBarAt(e->position());
     const bool onGallery = galleryShown() && m_gallery.contains(e->position());
@@ -59,17 +50,6 @@ void ViewerWindow::mousePressEvent(QMouseEvent *e)
     pointerActive();
     hideTip(); // a press ends a tooltip, as in the widgets
     m_tooltipTimer.stop();
-    if (m_mainToolbar.menuOpen() && !inMenu && barButton != Toolbar::kMore) {
-        closeToolbarMenu(); // a press outside the "…" panel closes it and does nothing else, as outside a menu
-        return;
-    }
-    if (m_histogramMenuOpen) { // a row chooses; anywhere else, the menu closes and nothing else happens
-        if (e->button() == Qt::LeftButton && histogramMenuAt(e->position()) >= 0)
-            chooseHistogramMode(histogramMenuAt(e->position()));
-        else
-            setHistogramMenuOpen(false);
-        return;
-    }
     switch (e->button()) {
     case Qt::RightButton:
         showContextMenu(e->globalPosition().toPoint());
@@ -91,10 +71,6 @@ void ViewerWindow::mousePressEvent(QMouseEvent *e)
         return;
     }
 #endif
-    if (inMenu) {
-        m_toolbarMenuPress = menuRow; // a click when released on the same row
-        return;
-    }
     if (barButton != -1) {
         m_mainToolbar.setPressed(barButton); // a click when released on the same button
         updateMainToolbar();
@@ -115,7 +91,7 @@ void ViewerWindow::mousePressEvent(QMouseEvent *e)
         return;
     }
     if (overHistogramChoice(e->position())) { // the panel's histogram choice, as a combo box (D-116, D-117)
-        setHistogramMenuOpen(true);
+        showHistogramMenu();
         return;
     }
 #ifdef IMAGEVIEWER_COMPARISON
@@ -148,32 +124,23 @@ void ViewerWindow::mouseMoveEvent(QMouseEvent *e)
     if (!(e->buttons() & Qt::LeftButton)) {
         // No press in progress (or its release went elsewhere, e.g. to the context menu).
         cancelPress();
-        // Over a menu of ours (the "…" panel, the histogram's), nothing under it answers.
-        const bool inMenu = toolbarMenuRect().contains(e->position() * devicePixelRatio())
-                            || histogramMenuRect().contains(e->position() * devicePixelRatio());
-        if (m_mainToolbar.setMenuHover(toolbarMenuAt(e->position())))
-            updateMainToolbar();
         const int barButton = mainToolbarAt(e->position());
         setMainToolbarHover(barButton);
         const int slideshowButton = slideshowBarAt(e->position());
         setSlideshowBarHover(slideshowButton);
-        const bool overBar = inMenu || barButton != -1 || slideshowButton != -1;
+        const bool overBar = barButton != -1 || slideshowButton != -1;
         const int pickerRow = overBar ? -1 : pickerRowAt(e->position());
         if (m_picker.setHover(pickerRow)) {
+            hideTip(TipSource::Picker); // another value: its own tooltip, its own time (D-154)
             updatePicker();
             updateCursor();
         }
-        // Each value's tooltip while the pointer is on it, kTipGap below and right of the pointer (D-116).
+        // Each value's tooltip while the pointer is on it, kComponentSpacing below and right of the pointer (D-116).
         if (pickerRow >= 0 && !m_picker.rows().at(pickerRow).copy.isEmpty()) // not one still read ("…")
             //: The color picker: the tooltip of a value, which a click copies.
             showTip(TipSource::Picker, tr("Copy"), QRectF(e->position(), QSizeF()), TipPlace::Pointer);
         else
             hideTip(TipSource::Picker);
-        if (const int row = histogramMenuAt(e->position()); row != m_histogramMenuHover && m_histogramMenuOpen) {
-            m_histogramMenuHover = row;
-            updateHistogramMenu();
-            updateCursor();
-        }
         if (const bool choice = !overBar && overHistogramChoice(e->position()); choice != m_histogramChoiceHover) {
             m_histogramChoiceHover = choice;
             updateOverlay();
@@ -230,11 +197,6 @@ void ViewerWindow::mouseReleaseEvent(QMouseEvent *e)
         return;
     }
 #endif
-    if (const int row = std::exchange(m_toolbarMenuPress, -1); row != -1) {
-        if (toolbarMenuAt(e->position()) == row)
-            toolbarButtonClicked(row);
-        return;
-    }
     if (const int row = std::exchange(m_pickerPress, -1); row != -1) {
         if (pickerRowAt(e->position()) == row)
             copyPickerValue(row);
@@ -286,7 +248,6 @@ void ViewerWindow::cancelPress()
     m_pickerPress = -1;
     if (std::exchange(m_pressZone, Zone::None) != Zone::None)
         updateNavigationButtons();
-    m_toolbarMenuPress = -1;
 #ifdef IMAGEVIEWER_COMPARISON
     releaseDivider(); // A/B comparison (D-140)
     m_flipPress = false;
@@ -302,8 +263,8 @@ void ViewerWindow::mouseDoubleClickEvent(QMouseEvent *e)
 {
     // Qt gives a QWindow the second click's press before its double click (QGuiApplication::processMouseEvent()),
     // so each click has done its work already: a double click goes full screen only where both presses fell on
-    // the image, which no control, panel or side took (a row of the "…" panel, run and gone, leaves the second
-    // click on the image: two clicks, never full screen); never while a click picks, nor on a side's strip,
+    // the image, which no control, panel or side took (a row of a menu, the "…"'s, run and gone, leaves the
+    // second click on the image: two clicks, never full screen); never while a click picks, nor on a side's strip,
     // where the first click may have reached the end of a folder that does not loop.
     if (e->button() != Qt::LeftButton || !m_pressOnImage || !m_previousPressOnImage || m_pickerOn
         || inSideStrip(e->position()))
@@ -321,8 +282,7 @@ void ViewerWindow::wheelEvent(QWheelEvent *e)
     // Ctrl+scroll zoom. pixelDelta alone says nothing: macOS sets it for mouse wheels too.
     const bool onGallery = galleryShown() && m_gallery.contains(e->position());
     const bool onBar = slideshowBarAt(e->position()) != -1 || mainToolbarAt(e->position()) != -1
-                       || toolbarMenuRect().contains(e->position() * devicePixelRatio()) || overPicker(e->position())
-                       || histogramMenuAt(e->position()) >= 0;
+                       || overPicker(e->position());
     pointerActive();
     if (onBar)
         return;
@@ -406,8 +366,7 @@ void ViewerWindow::pointerActive()
 void ViewerWindow::updateCursor()
 {
     bool onButton = m_hoverZone != Zone::None || m_slideshowBar.hover() != -1 || m_mainToolbar.hover() != -1
-                    || m_mainToolbar.menuHover() != -1 || m_picker.hover() != -1 || m_histogramChoiceHover
-                    || m_histogramMenuHover != -1;
+                    || m_picker.hover() != -1 || m_histogramChoiceHover;
     // While picking, a cross over the image, its centre the pixel a click picks.
     bool overImage = m_pointerIn && texelAt(m_pointer).has_value();
     bool divider = false;
@@ -440,8 +399,6 @@ bool ViewerWindow::overHistogramChoice(const QPointF &position) const
 }
 
 namespace {
-// The information panel's histogram menu (D-117): a row each, as the toolbar's "…" panel's rows.
-constexpr double kChoiceRow = 30.0, kChoicePadding = 6.0, kChoiceMark = 24.0;
 const HistogramMode kHistogramModes[] = {HistogramMode::Colors, HistogramMode::Luminance, HistogramMode::Off};
 } // namespace
 
@@ -455,106 +412,31 @@ QString ViewerWindow::histogramModeName(HistogramMode mode) const
     return {};
 }
 
-void ViewerWindow::setHistogramMenuOpen(bool open)
+void ViewerWindow::showHistogramMenu()
 {
-    // As a combo box's list, below the choice; drawn by us, in the interface's own look (the owner,
-    // D-117): a menu of the system's took the system's colours.
-    if (open == m_histogramMenuOpen && !open)
+    // As a combo box's list, below the choice, its left edge under the value's (D-117); one of our menus
+    // (the owner, D-148), its choices a choice of one: the one in use with its dot.
+    const QRectF panel = infoPanelRect();
+    if (m_histogramChoice.isEmpty() || panel.isEmpty())
         return;
-    m_histogramMenuOpen = open && !m_histogramChoice.isEmpty() && m_rendererReady;
-    m_histogramMenuHover = -1;
-    updateHistogramMenu();
-    updateCursor();
-}
-
-void ViewerWindow::updateHistogramMenu()
-{
-    if (!m_rendererReady)
-        return;
-    if (!m_histogramMenuOpen || m_histogramChoice.isEmpty()) {
-        m_histogramMenuOpen = false;
-        m_histogramMenuSize = QSize();
-        m_renderer.setOverlay(Renderer::HistogramMenuLayer, QImage());
-        requestUpdate();
-        return;
+    QMenu menu;
+    auto *choices = new QActionGroup(&menu);
+    for (const HistogramMode mode : kHistogramModes) {
+        QAction *action = menu.addAction(histogramModeName(mode));
+        action->setCheckable(true);
+        action->setChecked(mode == m_settings.histogram);
+        choices->addAction(action);
+        connect(action, &QAction::triggered, this, [this, mode] { m_menuChoice = [this, mode] { chooseHistogramMode(mode); }; });
     }
-    const QFont font = QGuiApplication::font();
-    const QFontMetricsF metrics(font);
-    double names = 0;
-    for (const HistogramMode mode : kHistogramModes)
-        names = std::max(names, metrics.horizontalAdvance(histogramModeName(mode)));
-    const QSizeF logical(std::ceil(2 * kChoicePadding + kChoiceMark + 4.0 + names + 16.0),
-                         2 * kChoicePadding + std::size(kHistogramModes) * kChoiceRow);
-    const qreal dpr = devicePixelRatio();
-    QImage panel((logical * dpr).toSize(), QImage::Format_RGBA8888_Premultiplied);
-    panel.setDevicePixelRatio(dpr);
-    panel.fill(Qt::transparent);
-    {
-        QPainter painter(&panel);
-        painter.setRenderHint(QPainter::Antialiasing);
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(m_settings.panelBackground());
-        painter.drawRoundedRect(QRectF(QPointF(0, 0), logical), kPanelRadius, kPanelRadius);
-        const QColor ink = m_settings.panelText(Settings::kPanelValueGrey);
-        painter.setFont(font);
-        for (int i = 0; i < int(std::size(kHistogramModes)); ++i) {
-            const QRectF row(kChoicePadding, kChoicePadding + i * kChoiceRow, logical.width() - 2 * kChoicePadding, kChoiceRow);
-            if (i == m_histogramMenuHover) { // the gallery's hovered tile, as the "…" panel's rows
-                painter.setPen(Qt::NoPen);
-                painter.setBrush(m_settings.highlightTile(true));
-                painter.drawRoundedRect(row.adjusted(0, 1, 0, -1), kPanelRadius / 2, kPanelRadius / 2);
-            }
-            if (kHistogramModes[i] == m_settings.histogram) { // the choice in use: a check
-                const QPointF c(row.left() + kChoiceMark / 2, row.center().y());
-                painter.setPen(QPen(ink, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-                painter.setBrush(Qt::NoBrush);
-                painter.drawPolyline(QPolygonF({c + QPointF(-5, 0), c + QPointF(-1.5, 3.5), c + QPointF(5, -4)}));
-            }
-            painter.setPen(ink);
-            painter.drawText(QRectF(row.left() + kChoiceMark + 4.0, row.top(), names + 1, kChoiceRow),
-                             Qt::AlignLeft | Qt::AlignVCenter, histogramModeName(kHistogramModes[i]));
-        }
-    }
-    m_histogramMenuSize = panel.size();
-    m_renderer.setOverlay(Renderer::HistogramMenuLayer, panel);
-    requestUpdate();
-}
-
-QRectF ViewerWindow::histogramMenuRect() const
-{
-    const QRectF info = infoPanelRect();
-    if (!m_histogramMenuOpen || m_histogramMenuSize.isEmpty() || info.isEmpty())
-        return {};
-    // Below the choice, its left edge under the value's; within the window's margins (D-60). Above it
-    // when there is no room below (the panel sits at the window's bottom).
     const double dpr = devicePixelRatio();
-    const QSizeF size(m_histogramMenuSize);
-    const QRectF choice(info.topLeft() + m_histogramChoice.topLeft() * dpr, m_histogramChoice.size() * dpr);
-    const double margin = kEdgeMargin * dpr;
-    double top = choice.bottom() + 4 * dpr;
-    if (top + size.height() > deviceSize().height() - margin)
-        top = choice.top() - 4 * dpr - size.height();
-    const double left = std::clamp(choice.left(), margin, std::max(margin, deviceSize().width() - margin - size.width()));
-    return QRectF(QPointF(std::round(left), std::round(std::max(margin, top))), size);
+    const QPointF choice = panel.topLeft() / dpr + m_histogramChoice.bottomLeft();
+    // Every menu of ours at the menus' own spacing, MenuStyle::kMenuSpacing, below the choice (the owner,
+    // D-153); QMenu keeps it on the screen.
+    popUpMenu(menu, mapToGlobal(QPointF(choice.x(), choice.y() + MenuStyle::kMenuSpacing)).toPoint());
 }
 
-int ViewerWindow::histogramMenuAt(const QPointF &position) const
+void ViewerWindow::chooseHistogramMode(HistogramMode mode)
 {
-    const QRectF rect = histogramMenuRect();
-    const double dpr = devicePixelRatio();
-    if (!rect.contains(position * dpr))
-        return -1;
-    const double y = (position.y() * dpr - rect.top()) / dpr - kChoicePadding;
-    const int row = int(std::floor(y / kChoiceRow));
-    return y >= 0 && row < int(std::size(kHistogramModes)) ? row : -1;
-}
-
-void ViewerWindow::chooseHistogramMode(int row)
-{
-    if (row < 0 || row >= int(std::size(kHistogramModes)))
-        return;
-    const HistogramMode mode = kHistogramModes[row];
-    setHistogramMenuOpen(false);
     savePreference([mode](Settings &s) { s.histogram = mode; });
     updateOverlay();
 }

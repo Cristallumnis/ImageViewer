@@ -7,9 +7,13 @@ name: build
 # publishing a release from the web UI creates its tag, and that push is the one run; a
 # "release published" trigger as well started a second run on the same tag, which the
 # concurrency group cancelled and left in the history as a failure (D-63).
+#
+# One run a commit (the owner, D-156): main and the release tags build on their push; any other
+# branch through its pull request; a branch without one by hand (workflow_dispatch). A push to a
+# pull request's branch built it a second time beside the pull request's own run.
 on:
   push:
-    branches: [main, "claude/**"]
+    branches: [main]
     tags: ["v[0-9]+.[0-9]+", "v[0-9]+.[0-9]+-*"]
   pull_request:
   workflow_dispatch:

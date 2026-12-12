@@ -116,6 +116,16 @@ check alpha8.png 'pixel\[0,0\]: +0\.577[0-9]* 0\.127[0-9]* 0\.031[0-9]* a=0\.50'
 for f in alpha8.bmp alpha8.sgi; do
     check "$f" 'pixel\[0,0\]: +0\.577[0-9]* 0\.127[0-9]* 0\.031[0-9]* a=0\.50' "straight alpha kept straight"
 done
+# A 32-bit BMP with BI_BITFIELDS in a V5 header is read through its masks (OpenImageIO 3.2.3.0,
+# #5650; tests/longtail_data.py): the same pixel as alpha8.bmp stored in R, G, B, A byte order, and
+# orange with a zero fourth byte and no alpha mask, which is opaque. CI pins that OpenImageIO; the
+# distributions' older ones read B, G, R, A bytes whatever the masks say.
+if [ -n "${CI:-}" ]; then
+    check bitfields32.bmp 'pixel\[0,0\]: +0\.577[0-9]* 0\.127[0-9]* 0\.031[0-9]* a=0\.50' "32-bit BITFIELDS read through its masks"
+    check bitfields32-x.bmp 'pixel\[0,0\]: +1 0\.215[89][0-9]* 0 a=1' "32-bit BITFIELDS without an alpha mask is opaque"
+else
+    echo "skip bitfields32.bmp: its masks are read from OpenImageIO 3.2.3.0 on, which CI pins"
+fi
 # A palette GIF whose colour 0 is transparent (OpenImageIO gives the alpha channel index as 4
 # of 4; it was dropped up to 0.3-dev).
 check transparent.gif 'pixel\[0,0\]: +0 0 0 a=0$' "GIF transparency kept"

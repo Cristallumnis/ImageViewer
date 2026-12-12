@@ -8,7 +8,7 @@ still image. The colour in the middle of the window shows what is on screen:
      and back, Space plays again;
   3. S starts the slideshow (1 s per image, from the settings): the yellow image follows
      by itself; Esc stops it and the image stays.
-  4. The slideshow's toolbar (D-65), 16 px below the information bar (I): stop, then pause, while it
+  4. The slideshow's toolbar (D-65), 8 px below the information bar (I, D-149): stop, then pause, while it
      runs; a click on pause holds the image and turns it into play, play goes on; with auto-hide
      off (the default) it stays; stop ends the slideshow.
   5. With "Start the slideshow in full screen", S fills the screen and Esc gives the window back;
@@ -32,6 +32,8 @@ import numpy as np
 from PIL import Image
 
 import xvfb
+
+SPACING = 8  # kComponentSpacing in src/viewer.h: between every two components (D-149)
 
 DEADLINE_S = 30
 POLL_S = 0.1
@@ -224,7 +226,7 @@ try:
             if stop_x >= bx:
                 fail("the stop button is not the first, on the left")
 
-            # 16 px between the information bar and the toolbar below it (D-60): the rows across the
+            # 8 px between the information bar and the toolbar below it (D-149): the rows across the
             # middle hold the information bar's panel, then the window's background, then the toolbar's.
             xdotool("key", "i")
 
@@ -245,9 +247,9 @@ try:
             start = time.monotonic()
             while (gap := gap_below_info_bar()) is None and time.monotonic() - start < DEADLINE_S:
                 time.sleep(POLL_S)
-            if gap is None or abs(gap - 16) > 1:
-                fail(f"{gap} px between the information bar and the toolbar, not 16 (see {shot_path})")
-            print(f"ok   16 px between the information bar and the toolbar ({gap} px)")
+            if gap is None or abs(gap - SPACING) > 1:
+                fail(f"{gap} px between the information bar and the toolbar, not {SPACING} (see {shot_path})")
+            print(f"ok   {SPACING} px between the information bar and the toolbar ({gap} px)")
             xdotool("key", "i")
             toolbar_is("the information bar hidden again, the toolbar stays", "pause")
             xdotool("mousemove", "--sync", str(bx), str(by))
