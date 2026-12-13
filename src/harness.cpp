@@ -357,13 +357,13 @@ int compareHarness(const QString &pathA, const RenderOptions &opt, QVulkanInstan
             std::vector<std::array<float, 4>> accepted;
             if (layout.difference) {
                 const std::size_t t = (std::size_t(y) * std::size_t(a.width) + std::size_t(x)) * 4;
-                float ca[3], cb[3];
-                for (int c = 0; c < 3; ++c) {
+                float ca[4], cb[4];
+                for (int c = 0; c < 4; ++c) {
                     ca[c] = float((*a.pixels)[t + c]);
                     cb[c] = float((*b.pixels)[t + c]);
                 }
-                const bool same = ca[0] == cb[0] && ca[1] == cb[1] && ca[2] == cb[2];
-                const double deltaE = same ? 0.0 : Comparison::deltaEItp(ca, cb);
+                const bool same = std::equal(ca, ca + 4, cb);
+                const double deltaE = same ? 0.0 : Comparison::difference(ca, cb);
                 differing += same ? 0 : 1;
                 QList<int> bands = {same ? 0 : std::max(1, Comparison::band(deltaE))};
                 for (const double edge : Comparison::kBandEdges)

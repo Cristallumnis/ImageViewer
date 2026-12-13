@@ -7,6 +7,9 @@
 #include <QColor>
 #include <QIcon>
 
+#include <functional>
+#include <initializer_list>
+
 class QPainter;
 
 enum class Glyph {
@@ -46,3 +49,7 @@ void drawGlyph(QPainter &painter, Glyph glyph, const QColor &colour);
 
 // `glyph` as an icon for the widgets (the Settings dialog's list of buttons), at 16 to 32 pixels.
 QIcon glyphIcon(Glyph glyph, const QColor &colour);
+
+// An icon `draw` paints on a grid of `design` pixels (antialiased), at each of `sizes` logical pixels
+// and the usual device pixel ratios: sharp on any screen. The glyphs' icons and appearance.cpp's.
+QIcon drawnIcon(int design, std::initializer_list<int> sizes, const std::function<void(QPainter &)> &draw);

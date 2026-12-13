@@ -1,6 +1,9 @@
 // The A/B comparison (D-138, D-140): see compare.h.
 #include "compare.h"
 
+#include "color.h"  // nitsToPqDouble
+#include "folder.h" // kFileNameCase
+
 #include <QDir>
 #include <QFileInfo>
 
@@ -21,17 +24,8 @@ bool affixAtStart(const QString &affix)
     return !affix.isEmpty() && !affix.back().isLetterOrNumber();
 }
 
-// PQ (SMPTE ST 2084) of a luminance in cd/m², as image.frag's pqEncode().
-double pq(double nits)
-{
-    constexpr double m1 = 2610.0 / 16384.0, m2 = 2523.0 / 4096.0 * 128.0;
-    constexpr double c1 = 3424.0 / 4096.0, c2 = 2413.0 / 4096.0 * 32.0, c3 = 2392.0 / 4096.0 * 32.0;
-    const double y = std::pow(std::clamp(nits / 10000.0, 0.0, 1.0), m1);
-    return std::pow((c1 + c2 * y) / (1.0 + c3 * y), m2);
-}
-
 // ICtCp (ITU-R BT.2100) of a linear scRGB colour in working units: I, then T and P as ITU-R BT.2124
-// scales them (T = Ct / 2).
+// scales them (T = Ct / 2). PQ (SMPTE ST 2084) in double precision, as image.frag's pqEncode().
 std::array<double, 3> itp(const float rgb[3])
 {
     constexpr double kNitsPerUnit = 203.0; // SDR white, ITU-R BT.2408 (color::kSdrReferenceWhiteNits)
@@ -41,9 +35,9 @@ std::array<double, 3> itp(const float rgb[3])
     const double b = 0.0163914 * rgb[0] + 0.0880133 * rgb[1] + 0.8955953 * rgb[2];
     const double R = std::max(r, 0.0) * kNitsPerUnit, G = std::max(g, 0.0) * kNitsPerUnit,
                  B = std::max(b, 0.0) * kNitsPerUnit;
-    const double l = pq((1688.0 * R + 2146.0 * G + 262.0 * B) / 4096.0);
-    const double m = pq((683.0 * R + 2951.0 * G + 462.0 * B) / 4096.0);
-    const double s = pq((99.0 * R + 309.0 * G + 3688.0 * B) / 4096.0);
+    const double l = color::nitsToPqDouble((1688.0 * R + 2146.0 * G + 262.0 * B) / 4096.0);
+    const double m = color::nitsToPqDouble((683.0 * R + 2951.0 * G + 462.0 * B) / 4096.0);
+    const double s = color::nitsToPqDouble((99.0 * R + 309.0 * G + 3688.0 * B) / 4096.0);
     const double i = 0.5 * l + 0.5 * m;
     const double ct = (6610.0 * l - 13613.0 * m + 7003.0 * s) / 4096.0;
     const double cp = (17933.0 * l - 17390.0 * m - 543.0 * s) / 4096.0;
@@ -86,8 +80,9 @@ Comparison::Pairing Comparison::learn(const QString &aPath, const QString &bPath
     p.folder = b.absolutePath();
     p.extension = b.suffix();
     const QString aBase = a.completeBaseName(), bBase = b.completeBaseName();
-    // In A's own folder B is never a batch's: the arrows move B and A stays (the owner, D-142).
-    if (aBase.isEmpty() || bBase.isEmpty() || p.folder == a.absolutePath())
+    // In A's own folder B is never a batch's: the arrows move B and A stays (the owner, D-142). Paths
+    // compare as the file system does: "/Photos" is "/photos" on Windows and macOS.
+    if (aBase.isEmpty() || bBase.isEmpty() || p.folder.compare(a.absolutePath(), kFileNameCase) == 0)
         return p;
     if (aBase == bBase) {
         p.follows = true;
@@ -134,7 +129,7 @@ qsizetype Comparison::stepB(const QStringList &files, qsizetype at, int delta, b
         }
         if (i == at)
             return -1; // round the folder: no other image
-        if (files.at(i) != skip)
+        if (files.at(i).compare(skip, kFileNameCase) != 0) // A as opened may differ in case from its entry
             return i;
     }
     return -1;
@@ -145,7 +140,7 @@ qsizetype Comparison::endB(const QStringList &files, bool last, const QString &s
     const qsizetype n = files.size();
     for (qsizetype k = 0; k < n; ++k) {
         const qsizetype i = last ? n - 1 - k : k;
-        if (files.at(i) != skip)
+        if (files.at(i).compare(skip, kFileNameCase) != 0) // A as opened may differ in case from its entry
             return i;
     }
     return -1;
@@ -175,7 +170,7 @@ QString Comparison::counterpart(const QString &aPath, const QStringList &names) 
             if (candidate.completeBaseName().compare(wanted, cs) != 0)
                 continue;
             const QString path = folder.absoluteFilePath(name);
-            if (path == self)
+            if (path.compare(self, kFileNameCase) == 0)
                 continue; // never A against itself
             if (candidate.suffix().compare(m_pairing.extension, Qt::CaseInsensitive) == 0)
                 return path;
@@ -285,6 +280,17 @@ double Comparison::deltaEItp(const float a[3], const float b[3])
     const std::array<double, 3> x = itp(a), y = itp(b);
     const double di = x[0] - y[0], dt = x[1] - y[1], dp = x[2] - y[2];
     return 720.0 * std::sqrt(di * di + dt * dt + dp * dp);
+}
+
+double Comparison::difference(const float a[4], const float b[4])
+{
+    const double overBlack = deltaEItp(a, b);
+    if (a[3] == 1.0f && b[3] == 1.0f)
+        return overBlack; // the same over white
+    const float clearA = 1.0f - a[3], clearB = 1.0f - b[3];
+    const float whiteA[3] = {a[0] + clearA, a[1] + clearA, a[2] + clearA};
+    const float whiteB[3] = {b[0] + clearB, b[1] + clearB, b[2] + clearB};
+    return std::max(overBlack, deltaEItp(whiteA, whiteB));
 }
 
 int Comparison::band(double deltaE)

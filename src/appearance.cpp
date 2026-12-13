@@ -4,6 +4,8 @@
 // scheme the system itself is in, and where the system gives none, Qt's own (the owner, D-161).
 #include "appearance.h"
 
+#include "glyphs.h" // drawnIcon
+
 #include <QAccessibilityHints>
 #include <QApplication>
 #include <QLoggingCategory>
@@ -24,8 +26,6 @@
 #include <QWidget>
 
 #include <algorithm>
-#include <functional>
-#include <initializer_list>
 #include <utility>
 
 Q_LOGGING_CATEGORY(lcAppearance, "imageviewer.appearance", QtWarningMsg)
@@ -35,27 +35,6 @@ namespace {
 const QColor kAccent(30, 100, 220); // the sapphire of the gallery's presets
 const QColor kWarning(245, 166, 35);
 const QColor kCritical(220, 53, 69);
-
-// Drawn on a grid of `design` pixels, at each of `sizes` logical pixels and the usual device
-// pixel ratios: sharp on any screen.
-QIcon drawnIcon(int design, std::initializer_list<int> sizes, const std::function<void(QPainter &)> &draw)
-{
-    QIcon icon;
-    for (const int size : sizes) {
-        for (const qreal ratio : {1.0, 1.25, 1.5, 2.0, 3.0}) {
-            QPixmap pixmap(QSize(size, size) * ratio);
-            pixmap.setDevicePixelRatio(ratio);
-            pixmap.fill(Qt::transparent);
-            QPainter painter(&pixmap);
-            painter.setRenderHint(QPainter::Antialiasing);
-            painter.scale(qreal(size) / design, qreal(size) / design);
-            draw(painter);
-            painter.end();
-            icon.addPixmap(pixmap);
-        }
-    }
-    return icon;
-}
 
 QPen roundPen(const QColor &colour, qreal width)
 {

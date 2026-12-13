@@ -759,8 +759,15 @@ try:
                 xdotool("key", "Escape")
                 wait_until("the Settings dialog closes", lambda: not xdotool("search", "--onlyvisible", "--name", "^Settings$").stdout.split())
                 focus_viewer()
+            # What L turns on next goes back to Thirds with the rest (D-134; the review before 1.5).
+            for _ in range(3):
+                xdotool("key", "shift+l")  # none, then halves, thirds, quarters (D-135)
+            wait_until("Shift+L three times: quarters, what L turns on next",
+                       lambda: stored(r"(?m)^gridLines=quarters$") and stored(r"(?m)^gridLinesLast=quarters$"))
             restore_defaults()
             wait_until("Restore Defaults, applied, closes the information panel", lambda: stored(r"(?m)^showInfo=false$"))
+            wait_until("... the grid lines off, and Thirds what L turns on next",
+                       lambda: stored(r"(?m)^gridLines=none$") and stored(r"(?m)^gridLinesLast=thirds$"))
             wait_until("... and the color picker", lambda: "picker off" in log_text()[mark:])
             close_settings()
             xdotool("key", "q")

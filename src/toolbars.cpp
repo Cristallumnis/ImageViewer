@@ -290,9 +290,7 @@ void ViewerWindow::showTip(TipSource source, const QString &text, const QRectF &
         const double padX = 8.0, padY = 4.0, line = metrics.height();
         const QSizeF logical(std::ceil(width + 2 * padX), std::ceil(lines.size() * line + 2 * padY));
         const qreal dpr = devicePixelRatio();
-        QImage tip((logical * dpr).toSize(), QImage::Format_RGBA8888_Premultiplied);
-        tip.setDevicePixelRatio(dpr);
-        tip.fill(Qt::transparent);
+        QImage tip = overlayCanvas(logical, dpr);
         {
             QPainter painter(&tip);
             painter.setRenderHint(QPainter::Antialiasing);

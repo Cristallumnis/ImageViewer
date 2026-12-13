@@ -522,9 +522,12 @@ void SettingsDialog::buildUi()
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject); // keeps what Apply applied
     connect(m_apply, &QPushButton::clicked, this, &SettingsDialog::apply);
     connect(defaults, &QPushButton::clicked, this, [this] {
-        // Every option the dialog shows, the language included; settings() keeps the rest.
+        // Every option the dialog shows, the language included; settings() keeps the rest, but for what
+        // L turns on next, which goes with the grid lines' row (Thirds, D-134; the review before 1.5).
+        m_initial.gridLinesLast = Settings().gridLinesLast;
         setValues(Settings());
         m_defaults = true;
+        updateApplyButton(); // also when no row changed
     });
 
     auto *layout = new QVBoxLayout(this);
