@@ -100,6 +100,10 @@ public:
     // ΔE_ITP (ITU-R BT.2124) between two colours in linear scRGB working units, premultiplied (1.0: SDR
     // white, 203 cd/m², BT.2408): the difference the files hold, before exposure and the output stage.
     static double deltaEItp(const float a[3], const float b[3]);
+    // The difference the map shows between two such colours with their alpha (D-140, D-163): the larger of
+    // deltaEItp() over black (the colours as they are) and over SDR white (each plus 1 - its alpha), so
+    // that a difference in alpha shows whatever the colour; for two opaque colours, deltaEItp() itself.
+    static double difference(const float a[4], const float b[4]);
     // Its bands, as the map shows them (D-140): exactly 0; below 1, beneath the threshold of perception;
     // 1, 2, 4, 8 and 16 or more. kBandEdges are the bands' lower ends from the third.
     static constexpr std::array<double, 5> kBandEdges = {1.0, 2.0, 4.0, 8.0, 16.0};

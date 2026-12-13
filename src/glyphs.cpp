@@ -821,15 +821,21 @@ void drawGlyph(QPainter &p, Glyph glyph, const QColor &colour)
 
 QIcon glyphIcon(Glyph glyph, const QColor &colour)
 {
+    return drawnIcon(24, {16, 20, 24, 32}, [glyph, colour](QPainter &p) { drawGlyph(p, glyph, colour); });
+}
+
+QIcon drawnIcon(int design, std::initializer_list<int> sizes, const std::function<void(QPainter &)> &draw)
+{
     QIcon icon;
-    for (const int size : {16, 20, 24, 32}) {
+    for (const int size : sizes) {
         for (const qreal ratio : {1.0, 1.25, 1.5, 2.0, 3.0}) {
             QPixmap pixmap(QSize(size, size) * ratio);
             pixmap.setDevicePixelRatio(ratio);
             pixmap.fill(Qt::transparent);
             QPainter painter(&pixmap);
-            painter.scale(size / 24.0, size / 24.0);
-            drawGlyph(painter, glyph, colour);
+            painter.setRenderHint(QPainter::Antialiasing);
+            painter.scale(qreal(size) / design, qreal(size) / design);
+            draw(painter);
             painter.end();
             icon.addPixmap(pixmap);
         }

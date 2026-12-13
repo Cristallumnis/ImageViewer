@@ -67,9 +67,9 @@ QByteArray gunzip(QByteArrayView in)
 
 QByteArray safeSvg(QByteArrayView svg, int nesting, bool *hasText);
 
-// A data: URL of an SVG's <image> (RFC 2397, "data:[<type>][;base64],<data>"), written again
-// from the bytes decoded here, so that the renderer decodes exactly what was checked: an embedded
-// PNG, JPEG, GIF or WebP, or an SVG made safe in turn; empty for anything else.
+// A data: URL of an SVG's <image> or <feImage> (RFC 2397, "data:[<type>][;base64],<data>"),
+// written again from the bytes decoded here, so that the renderer decodes exactly what was checked:
+// an embedded PNG, JPEG, GIF or WebP, or an SVG made safe in turn; empty for anything else.
 QString safeDataUrl(QStringView url, int nesting, bool *hasText)
 {
     const qsizetype comma = url.indexOf(QLatin1Char(','));
@@ -90,8 +90,9 @@ QString safeDataUrl(QStringView url, int nesting, bool *hasText)
 // make a renderer read outside it, as browsers show an SVG used as an image: no DTD (its entities
 // are expanded by the reader here, and an ATTLIST default would put back an attribute taken out),
 // no processing instruction (xml-stylesheet), and no reference but "#id": an <image> keeps only an
-// embedded image (safeDataUrl). Qt's renderer opened the file an <image> named, beside the SVG,
-// at any path, or on Windows \\server\share, where the system presents the user's credentials
+// embedded image (safeDataUrl), a filter's <feImage> an embedded image or "#id" (the owner, D-163).
+// Qt's renderer opened the file an <image> named, beside the SVG, at any path, or on Windows
+// \\server\share, where the system presents the user's credentials
 // [code: qtsvg v6.12.0 qsvghandler.cpp:1967-1981]; resvg's default resolver does the same
 // [code: usvg v0.48.1 parser/image.rs:85-103], which our shim replaces (D-90): two layers.
 // Style sheets, scripts and event attributes stay: resvg follows no @import and runs nothing
@@ -119,6 +120,7 @@ QByteArray safeSvg(QByteArrayView svg, int nesting, bool *hasText)
             const QStringView name = reader.qualifiedName();
             const QStringView local = name.sliced(name.lastIndexOf(QLatin1Char(':')) + 1);
             const bool image = local == QLatin1String("image");
+            const bool embeds = image || local == QLatin1String("feImage"); // may hold an embedded image (D-163)
             if (local == QLatin1String("text"))
                 *hasText = true;
             writer.writeStartElement(name.toString());
@@ -128,11 +130,9 @@ QByteArray safeSvg(QByteArrayView svg, int nesting, bool *hasText)
                 QString value = attribute.value().toString();
                 if (key == QLatin1String("href") || key.endsWith(QLatin1String(":href"))) {
                     const QStringView reference = QStringView(value).trimmed();
-                    if (image)
-                        value = reference.startsWith(QLatin1String("data:"), Qt::CaseInsensitive)
-                                    ? safeDataUrl(reference, nesting, hasText)
-                                    : QString();
-                    else if (!reference.startsWith(QLatin1Char('#')))
+                    if (embeds && reference.startsWith(QLatin1String("data:"), Qt::CaseInsensitive))
+                        value = safeDataUrl(reference, nesting, hasText);
+                    else if (image || !reference.startsWith(QLatin1Char('#'))) // an feImage may name an element
                         value.clear();
                     if (value.isEmpty())
                         continue;

@@ -323,9 +323,11 @@ vec3 bandColour(float deltaE)
 
 // The colour difference at `p` (D-140): the image's texel there, at its centre and from the full-size
 // level, against the second at the same place (at its texel's centre when both lie on one grid, else
-// interpolated: resampled to the image's grid), as ΔE_ITP (ITU-R BT.2124) on the content, premultiplied
-// (over black), before exposure and the output stage; shown in its band's colour as the interface's colours
-// are, at SDR white: black where the two hold the same values. The background where the second has none.
+// interpolated: resampled to the image's grid), as ΔE_ITP (ITU-R BT.2124) on the content, the larger of
+// the two over black (premultiplied) and over SDR white (plus 1 - alpha; the owner, D-163), before exposure
+// and the output stage: Comparison::difference(), in lockstep; shown in its band's colour as the interface's
+// colours are, at SDR white: black where the two hold the same values. The background where the second has
+// none.
 vec3 differenceAt(vec2 p)
 {
     vec2 d = p - imageRect.xy;
@@ -341,9 +343,13 @@ vec3 differenceAt(vec2 p)
     if (!(all(greaterThanEqual(uvB, vec2(0.0))) && all(lessThan(uvB, vec2(1.0)))))
         return outside.rgb;
     vec3 colour = vec3(0.0);
-    if (any(notEqual(a.rgb, b.rgb))) {
-        vec3 x = itp(a.rgb), y = itp(b.rgb);
-        colour = bandColour(720.0 * length(x - y));
+    if (any(notEqual(a, b))) {
+        float deltaE = length(itp(a.rgb) - itp(b.rgb));
+        if (a.a != 1.0 || b.a != 1.0) {
+            float overWhite = length(itp(a.rgb + (1.0 - a.a)) - itp(b.rgb + (1.0 - b.a)));
+            deltaE = deltaE < overWhite ? overWhite : deltaE; // std::max()'s order
+        }
+        colour = bandColour(720.0 * deltaE);
     }
     return overUi(vec3(0.0), vec4(colour, 1.0), true);
 }

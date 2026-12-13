@@ -278,7 +278,8 @@ try:
         # here; black is what is left (nothing over the black ground).
         # The images an SVG embeds still show, through the renderer's own decoders (D-90; OpenImageIO's
         # under Qt, D-68): orange JPEG, GIF and WebP test files, a blue PNG, also inside an SVG inside the
-        # SVG, and in an svgz file. An svgz that inflates past the limit is refused rather than allocated.
+        # SVG, through a filter's <feImage> (D-163), and in an svgz file. An svgz that inflates past the
+        # limit is refused rather than allocated.
         def png_bytes(rgb):
             rows = b"".join(b"\0" + bytes(rgb) * 8 for _ in range(8))
             chunk = lambda kind, body: struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
@@ -305,6 +306,10 @@ try:
         image = lambda href: f'{svg_open}<image xlink:href="{href}" width="8" height="8" preserveAspectRatio="none"/></svg>'
         data_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
         embedded = lambda name, kind: image(data_url(kind, open(os.path.join(data_dir, name), "rb").read()))
+        # A filter's <feImage> over the whole canvas (D-163): an embedded image shows, a file is not read.
+        fe_image = lambda href: (f'{svg_open}<filter id="f" filterUnits="userSpaceOnUse" x="0" y="0" width="8" height="8">'
+                                 f'<feImage xlink:href="{href}" x="0" y="0" width="8" height="8" preserveAspectRatio="none"/>'
+                                 f'</filter><rect width="8" height="8" filter="url(#f)"/></svg>')
         BLACK, BLUE, ORANGE = (0.0, 0.0, 0.0), (0.0, 0.0, 1.0), (1.0, 0.502, 0.0)
         svg_cases = [
             ("a file beside it", image("red.png"), BLACK),
@@ -321,6 +326,9 @@ try:
             ("an embedded GIF", embedded("palette.gif", "image/gif"), ORANGE),
             ("an embedded WebP", embedded("lossless.webp", "image/webp"), ORANGE),
             ("a PNG in an SVG inside it", image(data_url("image/svg+xml", image(data_url("image/png", png_bytes((0, 0, 255)))).encode())), BLUE),
+            ("a filter's file", fe_image(red_png.replace("\\", "/")), BLACK),
+            ("a filter's embedded PNG", fe_image(data_url("image/png", png_bytes((0, 0, 255)))), BLUE),
+            ("a filter's embedded SVG naming a file", fe_image(data_url("image/svg+xml", image(red_png.replace("\\", "/")).encode())), BLACK),
         ]
         for n, (case, text, expected) in enumerate(svg_cases + [("svgz", None, BLUE)]):
             path = os.path.join(svg_dir, f"case{n}.svg" if text is not None else "case.svgz")
@@ -463,6 +471,21 @@ try:
         write_pfm(first_path, first)
         write_pfm(second_path, second)
         pairs = [(first_path, second_path, ("sdr", ["--output", "sdr"]), ("pq", ["--output", "pq", "--peak", "1000"]))]
+        # Translucent A and B (D-163): the difference over black and over white, the larger. Equal rows; A
+        # opaque black against B transparent (identical over black alone); both transparent in other colours
+        # (the same: nothing shows); then one colour at two opacities. A pixel differs where the alpha does.
+        colours = np.random.default_rng(163).integers(0, 256, (48, 64, 4), dtype=np.uint8)
+        others = colours.copy()
+        colours[8:16] = (0, 0, 0, 255)
+        others[8:16, :, 3] = 0
+        colours[16:24, :, 3] = others[16:24, :, 3] = 0
+        others[16:24, :, :3] = 255 - colours[16:24, :, :3]
+        others[24:, :, 3] = (colours[24:, :, 3].astype(int) + np.random.default_rng(1).integers(1, 256, (24, 64))) % 256
+        translucent_a, translucent_b = os.path.join(work, "compare-alpha-a.png"), os.path.join(work, "compare-alpha-b.png")
+        Image.fromarray(colours, "RGBA").save(translucent_a)
+        Image.fromarray(others, "RGBA").save(translucent_b)
+        pairs.append((translucent_a, translucent_b, ("sdr", ["--output", "sdr"]), ("pq", ["--output", "pq", "--peak", "1000"])))
+        differing = {translucent_b: int(np.count_nonzero(colours[..., 3] != others[..., 3]))}
         # B absolute: a PQ ramp, A the same light as relative values (when this build reads the PNG's cICP).
         pq_png = pngs["pq"]
         info = subprocess.run([exe, "--info", pq_png], env=dict(env, QT_QPA_PLATFORM="offscreen"), capture_output=True,
@@ -490,6 +513,9 @@ try:
                                             f"{run.stderr.strip()[-300:]}")
                         elif "differing 0 px" in run.stdout and mode == "difference":
                             failures.append(f"A/B {label}: no pixel differs")
+                        elif mode == "difference" and b_path in differing and f"differing {differing[b_path]} px" not in run.stdout:
+                            failures.append(f"A/B {label}: expected {differing[b_path]} px differing, "
+                                            f"{run.stdout.strip()[-300:]}")
 
     # The information panels (D-49): their background darkens SDR white as in SDR in every
     # output, their labels keep 4.5:1 against it, and against their outline over the brightest

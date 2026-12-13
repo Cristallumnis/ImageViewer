@@ -245,10 +245,15 @@ float pqToNits(float v)
     return float(10000.0 * y);
 }
 
+double nitsToPqDouble(double nits)
+{
+    const double y = std::pow(std::clamp(nits / 10000.0, 0.0, 1.0), kPqM1);
+    return std::pow((kPqC1 + kPqC2 * y) / (1.0 + kPqC3 * y), kPqM2);
+}
+
 float nitsToPq(float nits)
 {
-    const double y = std::pow(std::clamp(double(nits) / 10000.0, 0.0, 1.0), kPqM1);
-    return float(std::pow((kPqC1 + kPqC2 * y) / (1.0 + kPqC3 * y), kPqM2));
+    return float(nitsToPqDouble(double(nits)));
 }
 
 float eetfBt2390(float nits, float sourcePeakNits, float targetPeakNits)

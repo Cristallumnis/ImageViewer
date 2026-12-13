@@ -73,6 +73,7 @@ float srgbToLinear(float v);  // extended: odd-symmetric for v < 0
 float linearToSrgb(float v);
 float pqToNits(float v);      // returns cd/m2 (0..10000)
 float nitsToPq(float nits);
+double nitsToPqDouble(double nits); // nitsToPq() before its rounding to float (Comparison's ΔE_ITP)
 float bt1886ToLinear(float v);
 
 using Matrix3 = std::array<double, 9>; // row-major

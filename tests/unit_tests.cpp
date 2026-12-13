@@ -1892,6 +1892,28 @@ private Q_SLOTS:
         QCOMPARE(Comparison::bandColour(0), (std::array<float, 3>{0, 0, 0}));
         QCOMPARE(Comparison::bandColour(99), Comparison::bandColour(6));
     }
+
+    // The map's difference with alpha (D-163): the larger of ΔE_ITP over black and over SDR white. Two
+    // opaque colours: ΔE_ITP itself; a transparent pixel against an opaque black one, as white against
+    // black (they were identical over black alone); one premultiplied colour at two opacities, by its
+    // difference over white; where the colours differ most over black, that.
+    void theDifferenceWeighsAlpha()
+    {
+        const float a[4] = {0.5f, 0.2f, 0.1f, 1}, b[4] = {0.5f, 0.21f, 0.1f, 1};
+        QCOMPARE(Comparison::difference(a, b), Comparison::deltaEItp(a, b));
+        const float clear[4] = {0, 0, 0, 0}, opaqueBlack[4] = {0, 0, 0, 1};
+        const float white[3] = {1, 1, 1}, black[3] = {0, 0, 0};
+        QCOMPARE(Comparison::deltaEItp(clear, opaqueBlack), 0.0);
+        QCOMPARE(Comparison::difference(clear, opaqueBlack), Comparison::deltaEItp(white, black));
+        QCOMPARE(Comparison::difference(opaqueBlack, clear), Comparison::difference(clear, opaqueBlack));
+        const float half[4] = {0.1f, 0.1f, 0.1f, 0.5f}, full[4] = {0.1f, 0.1f, 0.1f, 1};
+        const float halfOverWhite[3] = {0.6f, 0.6f, 0.6f};
+        QCOMPARE(Comparison::deltaEItp(half, full), 0.0);
+        QCOMPARE(Comparison::difference(half, full), Comparison::deltaEItp(halfOverWhite, full));
+        const float bright[4] = {2, 2, 2, 0.5f}, bright2[4] = {1.8f, 2, 2, 0.5f};
+        QVERIFY(Comparison::deltaEItp(bright, bright2) > 0.0);
+        QCOMPARE(Comparison::difference(bright, bright2), Comparison::deltaEItp(bright, bright2));
+    }
 };
 #endif
 
