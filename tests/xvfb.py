@@ -42,12 +42,20 @@ def start(screen="640x480x24", timeout_s=30):
 
 
 def grab(display, path):
-    """The screen as an int array (rows, columns, RGB) through `path`, or None if the capture failed."""
+    """The screen as an int array (rows, columns, RGB) through the PNG `path`, or None if the capture failed."""
     import numpy as np  # only the tests that look at the screen need them
     from PIL import Image
-    result = subprocess.run(f"xwd -root -silent -display {display} | convert xwd:- {path}", shell=True,
-                            stderr=subprocess.DEVNULL)
-    if result.returncode != 0 or not os.path.exists(path):
+    # Two processes joined by a pipe, never a shell: a path with a space, a quote or a "$" stays one
+    # argument (it came from SCREEN_TEST_DIR, UI_TEST_DIR or ANIMATION_TEST_DIR); "png:" keeps a
+    # colon in it from naming another format to ImageMagick.
+    xwd = subprocess.Popen(["xwd", "-root", "-silent", "-display", display], stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL)
+    try:
+        converted = subprocess.run(["convert", "xwd:-", "png:" + path], stdin=xwd.stdout, stderr=subprocess.DEVNULL)
+    finally:
+        xwd.stdout.close()
+        captured = xwd.wait()
+    if captured != 0 or converted.returncode != 0 or not os.path.exists(path):
         return None
     return np.asarray(Image.open(path).convert("RGB")).astype(int)
 

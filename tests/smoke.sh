@@ -190,15 +190,17 @@ done
 # APNG (0.5 review): a first frame smaller than the canvas after a default image left out of the
 # animation (legal), and a 70 KB XMP chunk before acTL, past the 64 KiB detection reads. A header
 # of 4294967295 x 4294967295 (D-81): its pixel count overflowed 64 bits and passed every limit, and
-# the first frame, at row 100000, was written far outside a 4-byte canvas (a crash).
+# the first frame, at row 100000, was written far outside a 4-byte canvas (a crash). Frames without
+# alpha (RGB) where the canvas is transparent black, outside a smaller first frame or cleared by a
+# dispose operation: that black is transparent, not opaque (the review before 1.5).
 apngs="$(mktemp -d)"
 python3 - "$data/anim.png" "$apngs" <<'PY'
 import struct, sys, zlib
 def chunk(t, d): return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
 def raw(w, h, rgba): return zlib.compress(b''.join(b'\x00' + bytes(rgba) * w for _ in range(h)))
 seq = [0]
-def frame(w, h, x, y, rgba):
-    fc = chunk(b'fcTL', struct.pack('>IIIIIHHBB', seq[0], w, h, x, y, 1, 10, 0, 0))
+def frame(w, h, x, y, rgba, dispose=0):
+    fc = chunk(b'fcTL', struct.pack('>IIIIIHHBB', seq[0], w, h, x, y, 1, 10, dispose, 0))
     fd = chunk(b'fdAT', struct.pack('>I', seq[0] + 1) + raw(w, h, rgba)); seq[0] += 2
     return fc + fd
 png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 4, 4, 8, 6, 0, 0, 0)) + chunk(b'acTL', struct.pack('>II', 2, 0))
@@ -210,6 +212,15 @@ seq[0] = 0
 png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 0xffffffff, 0xffffffff, 8, 6, 0, 0, 0)) + chunk(b'acTL', struct.pack('>II', 2, 0))
 png += chunk(b'IDAT', raw(1, 1, (0, 0, 255, 255))) + frame(1, 1, 0, 100000, (255, 0, 0, 255)) + frame(1, 1, 0, 0, (0, 255, 0, 255))
 open(sys.argv[2] + '/overflow.png', 'wb').write(png + chunk(b'IEND', b''))
+seq[0] = 0
+rgb = chunk(b'IHDR', struct.pack('>IIBBBBB', 4, 4, 8, 2, 0, 0, 0)) + chunk(b'acTL', struct.pack('>II', 2, 0))
+png = b'\x89PNG\r\n\x1a\n' + rgb + chunk(b'IDAT', raw(4, 4, (0, 0, 255))) + frame(2, 2, 1, 1, (255, 0, 0))
+open(sys.argv[2] + '/rgbsubrect.png', 'wb').write(png + frame(4, 4, 0, 0, (0, 255, 0)) + chunk(b'IEND', b''))
+seq[0] = 0
+first = chunk(b'fcTL', struct.pack('>IIIIIHHBB', 0, 4, 4, 0, 0, 1, 10, 1, 0)) # APNG_DISPOSE_OP_BACKGROUND
+seq[0] = 1
+png = b'\x89PNG\r\n\x1a\n' + rgb + first + chunk(b'IDAT', raw(4, 4, (0, 255, 0))) + frame(2, 2, 1, 1, (255, 0, 0))
+open(sys.argv[2] + '/rgbdispose.png', 'wb').write(png + chunk(b'IEND', b''))
 PY
 while read -r name count; do
     if "$exe" --info "$apngs/$name" 2>/dev/null | grep -Eq "^frames: +$count,"; then
@@ -222,6 +233,22 @@ done <<'CASES'
 subrect.png 2
 xmp70k.png 3
 CASES
+apng_check() { # file in $apngs, extended regex expected in the --info output, description
+    local out
+    out="$("$exe" --info "$apngs/$1" 2>/dev/null || true)"
+    if grep -Eq "$2" <<<"$out"; then
+        echo "ok   $1: $3"
+    else
+        echo "FAIL $1: $3 (expected /$2/)"
+        echo "$out" | sed 's/^/     /'
+        failures=$((failures + 1))
+    fi
+}
+apng_check rgbsubrect.png '^frame px: +0\.000 0\.000 0\.000 a=0\.000 \| 0\.000 1\.000 0\.000$' \
+    "RGB frames: transparent outside a smaller first frame"
+apng_check rgbsubrect.png '^source: +3 ch, 8 bits, alpha$' "RGB frames: the canvas takes an alpha channel"
+apng_check rgbdispose.png '^frame px: +0\.000 1\.000 0\.000 \| 0\.000 0\.000 0\.000 a=0\.000$' \
+    "RGB frames: a region cleared by its dispose operation is transparent"
 code=0
 "$exe" --info "$apngs/overflow.png" >"$apngs/overflow.out" 2>/dev/null || code=$?
 if [ "$code" = 1 ] && grep -q 'invalid dimensions (4294967295' "$apngs/overflow.out"; then

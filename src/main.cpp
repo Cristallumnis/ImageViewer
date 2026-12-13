@@ -176,7 +176,7 @@ int printInfo(const QString &path, int thumbnail)
                 break;
             frames = i;
         }
-        QStringList firstPixels; // straight colour of pixel (0,0) of each frame
+        QStringList firstPixels; // straight colour of pixel (0,0) of each frame, and its alpha below 1
         for (int i = 0; i <= frames && i < 8; ++i) {
             animation->frame(i, &frame, &error);
             durations << QString::number(frame.durationMs);
@@ -185,6 +185,8 @@ int printInfo(const QString &path, int thumbnail)
             QStringList rgb;
             for (int c = 0; c < 3; ++c)
                 rgb << QString::number(a > 0 ? float(p[c]) / a : 0.0f, 'f', 3);
+            if (a < 1.0f)
+                rgb << QStringLiteral("a=") + QString::number(a, 'f', 3);
             firstPixels << rgb.join(QLatin1Char(' '));
         }
         const QString more = frames >= 8 ? QStringLiteral(" ...") : QString();

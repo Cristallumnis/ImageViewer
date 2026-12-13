@@ -1,6 +1,8 @@
 // The A/B comparison (D-138, D-140): see compare.h.
 #include "compare.h"
 
+#include "folder.h" // kFileNameCase
+
 #include <QDir>
 #include <QFileInfo>
 
@@ -86,8 +88,9 @@ Comparison::Pairing Comparison::learn(const QString &aPath, const QString &bPath
     p.folder = b.absolutePath();
     p.extension = b.suffix();
     const QString aBase = a.completeBaseName(), bBase = b.completeBaseName();
-    // In A's own folder B is never a batch's: the arrows move B and A stays (the owner, D-142).
-    if (aBase.isEmpty() || bBase.isEmpty() || p.folder == a.absolutePath())
+    // In A's own folder B is never a batch's: the arrows move B and A stays (the owner, D-142). Paths
+    // compare as the file system does: "/Photos" is "/photos" on Windows and macOS.
+    if (aBase.isEmpty() || bBase.isEmpty() || p.folder.compare(a.absolutePath(), kFileNameCase) == 0)
         return p;
     if (aBase == bBase) {
         p.follows = true;
@@ -134,7 +137,7 @@ qsizetype Comparison::stepB(const QStringList &files, qsizetype at, int delta, b
         }
         if (i == at)
             return -1; // round the folder: no other image
-        if (files.at(i) != skip)
+        if (files.at(i).compare(skip, kFileNameCase) != 0) // A as opened may differ in case from its entry
             return i;
     }
     return -1;
@@ -145,7 +148,7 @@ qsizetype Comparison::endB(const QStringList &files, bool last, const QString &s
     const qsizetype n = files.size();
     for (qsizetype k = 0; k < n; ++k) {
         const qsizetype i = last ? n - 1 - k : k;
-        if (files.at(i) != skip)
+        if (files.at(i).compare(skip, kFileNameCase) != 0) // A as opened may differ in case from its entry
             return i;
     }
     return -1;
@@ -175,7 +178,7 @@ QString Comparison::counterpart(const QString &aPath, const QStringList &names) 
             if (candidate.completeBaseName().compare(wanted, cs) != 0)
                 continue;
             const QString path = folder.absoluteFilePath(name);
-            if (path == self)
+            if (path.compare(self, kFileNameCase) == 0)
                 continue; // never A against itself
             if (candidate.suffix().compare(m_pairing.extension, Qt::CaseInsensitive) == 0)
                 return path;

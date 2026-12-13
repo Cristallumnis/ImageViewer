@@ -10,6 +10,7 @@
 #include "compare.h"
 #endif
 #include "decoders.h"
+#include "folder.h"
 #include "detail.h"
 #include "gallery.h"
 #include "histogram.h"
@@ -32,6 +33,8 @@
 #include <QTest>
 #include <QThread>
 #include <QWaitCondition>
+
+#include <lcms2.h>
 
 #include <atomic>
 #include <cmath>
@@ -1262,6 +1265,62 @@ private Q_SLOTS:
         QVERIFY(!color::Encoder(cmyk, true).valid()); // ink has no inverse here
     }
 
+    void theEncoderUndoesBlackPointCompensation()
+    {
+        // A matrix/TRC profile whose curve starts above zero (a measured display's black): Converter
+        // leaves it to LittleCMS, whose black-point compensation maps that black to 0, and the Encoder
+        // undoes both, or the histogram crowded the shadows into its first bin and shifted the rest (the
+        // review before 1.5). RGB and gray; the curve 0.98·x^2.2 + 0.02, LittleCMS's type 5,
+        // (a·x)^g + e, which it inverts analytically.
+        const double params[7] = {2.2, std::pow(0.98, 1.0 / 2.2), 0.0, 0.0, 0.0, 0.02, 0.02};
+        cmsToneCurve *curve = cmsBuildParametricToneCurve(nullptr, 5, params);
+        QVERIFY(curve);
+        cmsToneCurve *curves[3] = {curve, curve, curve};
+        const cmsCIExyY d65 = {0.3127, 0.3290, 1.0};
+        const cmsCIExyYTRIPLE p3 = {{0.680, 0.320, 1.0}, {0.265, 0.690, 1.0}, {0.150, 0.060, 1.0}};
+        const auto saved = [](cmsHPROFILE profile) {
+            cmsUInt32Number size = 0;
+            QByteArray bytes;
+            if (profile && cmsSaveProfileToMem(profile, nullptr, &size)) {
+                bytes.resize(qsizetype(size));
+                if (!cmsSaveProfileToMem(profile, bytes.data(), &size))
+                    bytes.clear();
+            }
+            if (profile)
+                cmsCloseProfile(profile);
+            return bytes;
+        };
+        const QByteArray rgb = saved(cmsCreateRGBProfile(&d65, &p3, curves));
+        const QByteArray gray = saved(cmsCreateGrayProfile(cmsD50_xyY(), curve));
+        cmsFreeToneCurve(curve);
+        for (const QByteArray *icc : {&rgb, &gray}) {
+            QVERIFY(!icc->isEmpty());
+            const bool grey = icc == &gray;
+            color::Descriptor d;
+            d.source = color::Descriptor::Source::Icc;
+            d.icc = *icc;
+            const color::Converter converter(d, 0);
+            QVERIFY(converter.usesLittleCms()); // the black point keeps LittleCMS (initMatrixShaper())
+            const color::Encoder encoder(d, false);
+            QVERIFY(encoder.valid());
+            // Steep from black, as the power laws above: a float's rounding moves the darkest signals.
+            for (const float r : {0.0f, 0.05f, 0.1f, 0.5f, 0.75f, 1.0f})
+                for (const float g : {0.02f, 0.4f, 0.9f})
+                    for (const float b : {0.0f, 0.3f, 1.0f}) {
+                        const float in[3] = {r, grey ? r : g, grey ? r : b};
+                        float rgba[4] = {in[0], in[1], in[2], 1.0f}; // gray: channel 0, the rest ignored
+                        converter.apply(rgba, 1);
+                        encoder.encode(rgba);
+                        for (int c = 0; c < 3; ++c)
+                            QVERIFY2(std::abs(rgba[c] - in[c]) < 2e-3f,
+                                     qPrintable(QStringLiteral("%1 profile: %2 back as %3")
+                                                    .arg(grey ? QStringLiteral("gray") : QStringLiteral("RGB"))
+                                                    .arg(in[c])
+                                                    .arg(rgba[c])));
+                    }
+        }
+    }
+
     void labIsCssLab()
     {
         // CSS Color 4's lab() of #F79134, of sRGB red and of white.
@@ -1663,6 +1722,12 @@ private Q_SLOTS:
         QCOMPARE(int(Comparison::endB(files, true, a)), 3);
         QCOMPARE(int(Comparison::endB({"/r/1.png", a}, true, a)), 0);
         QCOMPARE(int(Comparison::endB({a}, true, a)), -1);
+        // Paths compare as the file system does (kFileNameCase): A opened as "/r/a.png" is the folder's
+        // "/r/A.png" on Windows and macOS, and passed over; elsewhere another file (the review before 1.5).
+        const bool foldsCase = kFileNameCase == Qt::CaseInsensitive;
+        QCOMPARE(int(Comparison::stepB(files, 1, +1, false, "/r/a.png")), foldsCase ? 3 : 2);
+        QCOMPARE(int(Comparison::endB({a, "/r/1.png"}, false, "/r/a.png")), foldsCase ? 1 : 0);
+        QCOMPARE(Comparison::learn("/R/foo.png", "/r/foo_4x.png").follows, !foldsCase); // A's folder: B stays
 
         Comparison c;
         c.choose(a, "/r/1.png");

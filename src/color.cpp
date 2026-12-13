@@ -642,6 +642,7 @@ Encoder::Encoder(const Descriptor &d, bool cmyk)
         return;
     const cmsColorSpaceSignature space = cmsGetColorSpace(profile);
     std::array<const cmsToneCurve *, 3> curves{};
+    std::array<double, 3> white = {1.0, 1.0, 1.0}; // the connection space's white in the source's linear light
     if (space == cmsSigRgbData) {
         const auto *r = static_cast<const cmsCIEXYZ *>(cmsReadTag(profile, cmsSigRedColorantTag));
         const auto *g = static_cast<const cmsCIEXYZ *>(cmsReadTag(profile, cmsSigGreenColorantTag));
@@ -657,6 +658,9 @@ Encoder::Encoder(const Descriptor &d, bool cmyk)
         for (int i = 0; i < 9; ++i)
             m_matrix[i] = float(m[i]);
         m_convertPrimaries = true;
+        const Matrix3 toSource = inverse(sourceToXyz);
+        for (std::size_t c = 0; c < 3; ++c)
+            white[c] = toSource[3 * c] * kD50[0] + toSource[3 * c + 1] * kD50[1] + toSource[3 * c + 2] * kD50[2];
     } else if (space == cmsSigGrayData) {
         const auto *gray = static_cast<const cmsToneCurve *>(cmsReadTag(profile, cmsSigGrayTRCTag));
         if (!gray)
@@ -665,6 +669,16 @@ Encoder::Encoder(const Descriptor &d, bool cmyk)
         m_gray = true;
     } else {
         return;
+    }
+    // A black point above zero: Converter leaves the profile to LittleCMS (initMatrixShaper()), whose
+    // black-point compensation maps that black to 0 in the connection space, X' = (X - B)·D50 / (D50 - B)
+    // in each component, with B neutral (cmsDetectBlackPoint makes it so: B = Yb·D50). Undone before the
+    // curves: in each channel of the source's linear light, v = Yb·w + (1 - Yb)·v', w the white there.
+    cmsCIEXYZ black{};
+    if (cmsDetectBlackPoint(&black, profile, INTENT_RELATIVE_COLORIMETRIC, 0) && black.Y > 1e-5) {
+        m_blackScale = float(1.0 - black.Y);
+        for (std::size_t c = 0; c < 3; ++c)
+            m_blackOffset[c] = float(black.Y * white[c]);
     }
     for (std::size_t c = 0; c < 3; ++c) {
         m_curves[c] = cmsReverseToneCurve(curves[c]);
@@ -700,7 +714,8 @@ void Encoder::toSourcePrimaries(float *rgb) const
 float Encoder::encodeChannel(int channel, float v) const
 {
     if (const void *curve = m_curves[std::size_t(channel)])
-        return cmsEvalToneCurveFloat(static_cast<const cmsToneCurve *>(curve), v);
+        return cmsEvalToneCurveFloat(static_cast<const cmsToneCurve *>(curve),
+                                     m_blackOffset[std::size_t(channel)] + m_blackScale * v);
     switch (m_transfer) {
     case Transfer::Linear: return v;
     case Transfer::Srgb: return linearToSrgb(v);

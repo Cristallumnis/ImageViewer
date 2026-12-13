@@ -345,12 +345,16 @@ QStringList desktopEntryCommand(const QString &exec, const QString &file, const 
         // ("sh - %f"); an option may take the next argument ("sh -o errexit %f"): each o, O, C,
         // d, f or T in a group of short ones (sh, bash, zsh, fish, mksh) and a long one without
         // '='. Where a shell takes none, a command is refused, never allowed: the file follows
-        // the first operand only as data ($0, $1...).
+        // the first operand only as data ($0, $1...). Nor is the file itself ever taken for an
+        // option: a relative name starting with '-' or '+' ("sh -c %f" given "-x.png") would be
+        // read as options, then as code. The viewer passes absolute paths; this refuses it anyway.
         if (QFileInfo(command.at(s)).fileName() == QLatin1String("busybox") && s + 1 < command.size() && isShell(s + 1))
             ++s;
         static const QString takesArgument = QStringLiteral("oOCdfT");
         qsizetype i = s + 1;
         while (i < command.size()) {
+            if (holdsFile.at(i))
+                break; // the file where an option could stand: the first operand, refused below
             const QString &argument = command.at(i++);
             if (argument == QLatin1String("-") || argument == QLatin1String("--"))
                 break;

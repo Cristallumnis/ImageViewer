@@ -202,6 +202,9 @@ private:
     bool m_convertPrimaries = false;
     float m_matrix[9] = {};             // scRGB to the source's primaries
     std::array<void *, 3> m_curves{};   // cmsToneCurve *: an ICC profile's curves, reversed
+    // An ICC profile's black-point compensation undone, before its curves (linear: offset + scale·v).
+    std::array<float, 3> m_blackOffset{};
+    float m_blackScale = 1.0f;
     float m_lumaWeights[3] = {};        // source-primaries luminance, for the HLG OOTF
 };
 

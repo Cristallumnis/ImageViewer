@@ -54,12 +54,17 @@ public:
         if (!decodeOiioMemory(frameAsPng(frame), "frame.png", &part, error))
             return false;
         if (part.width != int(frame.width) || part.height != int(frame.height)
-            || (m_next > 0 && (part.channels != m_layout.channels || part.sample != m_layout.sample))) {
+            || (m_next > 0 && (part.channels != m_frameChannels || part.sample != m_layout.sample))) {
             *error = damaged("APNG");
             return false;
         }
         if (m_next == 0) { // the canvas takes the first frame's samples and channels
             copyLayout(part, &m_layout);
+            m_frameChannels = part.channels;
+            if (m_layout.alphaIndex < 0 && m_clears) { // transparent black needs an alpha the frames lack
+                m_layout.alphaIndex = m_layout.channels;
+                ++m_layout.channels;
+            }
             m_layout.width = int(m_width);
             m_layout.height = int(m_height);
             m_layout.orientation = 1;
@@ -198,6 +203,16 @@ private:
         // Nothing came before the first frame to restore.
         if (!m_frames.empty() && m_frames.front().dispose == kDisposePrevious)
             m_frames.front().dispose = kDisposeBackground;
+        // Transparent black on the canvas: outside a first frame smaller than it, or where a frame's
+        // dispose operation clears its region before the next one (the last one's is never seen: each
+        // play starts from a new canvas). Frames without alpha (RGB, grey, a palette without tRNS) then
+        // need it on the canvas, or that black would be opaque.
+        if (!m_frames.empty()) {
+            const Frame &first = m_frames.front();
+            m_clears = first.x != 0 || first.y != 0 || first.width != m_width || first.height != m_height;
+            for (std::size_t i = 0; i + 1 < m_frames.size(); ++i)
+                m_clears = m_clears || m_frames[i].dispose == kDisposeBackground;
+        }
         return true;
     }
 
@@ -268,13 +283,32 @@ private:
         }
     }
 
+    // A frame without alpha on a canvas with it (m_clears): its colours, opaque, whatever its blend
+    // operation (an opaque pixel over another is itself). PNG's samples have 8 or 16 bits.
+    void placeOpaque(const unsigned char *src, unsigned char *dst, quint32 count) const
+    {
+        const std::size_t sample = std::size_t(m_layout.sampleBytes());
+        const std::size_t colours = std::size_t(m_frameChannels) * sample;
+        const quint16 full16 = 0xffff;
+        for (quint32 i = 0; i < count; ++i, src += colours, dst += colours + sample) {
+            std::memcpy(dst, src, colours);
+            if (m_layout.sample == Decoded::Sample::U8)
+                dst[colours] = 0xff;
+            else
+                std::memcpy(dst + colours, &full16, sizeof full16);
+        }
+    }
+
     void place(const Frame &frame, const Decoded &part)
     {
         const std::size_t pixel = std::size_t(m_layout.channels * m_layout.sampleBytes());
+        const std::size_t framePixel = std::size_t(m_frameChannels * m_layout.sampleBytes());
         for (quint32 row = 0; row < frame.height; ++row) {
             unsigned char *dst = m_canvas.data() + ((std::size_t(frame.y) + row) * m_width + frame.x) * pixel;
-            const unsigned char *src = part.data.get() + std::size_t(row) * frame.width * pixel;
-            if (frame.blend == kBlendSource || m_layout.alphaIndex < 0)
+            const unsigned char *src = part.data.get() + std::size_t(row) * frame.width * framePixel;
+            if (framePixel != pixel)
+                placeOpaque(src, dst, frame.width);
+            else if (frame.blend == kBlendSource || m_layout.alphaIndex < 0)
                 std::memcpy(dst, src, frame.width * pixel);
             else if (m_layout.sample == Decoded::Sample::U8)
                 blendOver(src, dst, frame.width);
@@ -290,7 +324,9 @@ private:
     int m_plays = 0;
     std::vector<Frame> m_frames;
     bool m_firstFromIdat = false; // the first frame's data is the default image (IDAT)
-    Decoded m_layout;      // the canvas: the first frame's samples, the file's size
+    bool m_clears = false; // some of the canvas is transparent black at some frame
+    Decoded m_layout;      // the canvas: the first frame's samples, the file's size; alpha if m_clears
+    int m_frameChannels = 0; // the frames' own channels: the canvas's, or one fewer where it added alpha
     std::vector<unsigned char> m_canvas;
     std::vector<unsigned char> m_saved; // before a frame whose region is restored afterwards
     int m_next = 0;
