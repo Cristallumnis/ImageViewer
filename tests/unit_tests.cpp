@@ -1982,9 +1982,35 @@ private Q_SLOTS:
 // The application's theme (the owner, D-164), run last: it sets the application's palette and style. The
 // offscreen platform names no scheme and gives a light palette whatever is asked, as a Linux desktop Qt
 // knows no theme of: the light theme takes it as it is ("soft"), the dark one imposes Qt's own dark palette
-// in Fusion ("hardcoded"), and choosing the light one again gives the system's palette back.
+// in Fusion ("hardcoded"), and choosing the light one again gives the system's palette back. Nothing is
+// imposed on macOS, whose own platform gives every scheme asked for: there the palette stays as given, and
+// the menus take the theme's own panel.
 class ThemeTest : public QObject {
     Q_OBJECT
+
+#ifdef Q_OS_MACOS
+    static constexpr bool kImposes = false;
+#else
+    static constexpr bool kImposes = true;
+#endif
+
+    // The dark theme in a palette the system gave light: Qt's own dark one imposed, or on macOS as given.
+    static void inTheDarkTheme()
+    {
+        QCOMPARE(&activeTheme(), &kDarkTheme);
+        const QPalette palette = QApplication::palette();
+        if (kImposes) {
+            QCOMPARE(palette.color(QPalette::Window), QColor(50, 50, 50)); // Qt's own, imposed
+            QVERIFY(QCoreApplication::testAttribute(Qt::AA_SetPalette));
+            QCOMPARE(palette.color(QPalette::Disabled, QPalette::PlaceholderText),
+                     palette.color(QPalette::Disabled, QPalette::Text)); // D-131
+            QCOMPARE(MenuStyle::panelFor(palette, activeTheme()), QColor(0x32, 0x32, 0x32));
+        } else {
+            QCOMPARE(palette.color(QPalette::Window), QColor(239, 239, 239));
+            QVERIFY(!QCoreApplication::testAttribute(Qt::AA_SetPalette));
+            QCOMPARE(MenuStyle::panelFor(palette, activeTheme()), QColor(kDarkTheme.menuPanel));
+        }
+    }
 
 private Q_SLOTS:
     void theThemeChosenAndGivenBack()
@@ -1999,18 +2025,12 @@ private Q_SLOTS:
         QCOMPARE(redrawn, 1);
 
         applyTheme(ThemeMode::Dark);
-        QCOMPARE(&activeTheme(), &kDarkTheme);
-        QCOMPARE(QApplication::palette().color(QPalette::Window), QColor(50, 50, 50)); // Qt's own, imposed
-        QVERIFY(QCoreApplication::testAttribute(Qt::AA_SetPalette));
-        QCOMPARE(QApplication::palette().color(QPalette::Disabled, QPalette::PlaceholderText),
-                 QApplication::palette().color(QPalette::Disabled, QPalette::Text)); // D-131
-        QCOMPARE(MenuStyle::panelFor(QApplication::palette(), activeTheme()), QColor(0x32, 0x32, 0x32));
+        inTheDarkTheme();
         QCOMPARE(redrawn, 2);
 
-        // Follow system, no scheme named: the dark theme, Qt's own dark palette imposed again.
+        // Follow system, no scheme named: the dark theme, as above.
         applyTheme(ThemeMode::System);
-        QCOMPARE(&activeTheme(), &kDarkTheme);
-        QCOMPARE(QApplication::palette().color(QPalette::Window), QColor(50, 50, 50));
+        inTheDarkTheme();
         QCOMPARE(redrawn, 3);
 
         applyTheme(ThemeMode::Light);

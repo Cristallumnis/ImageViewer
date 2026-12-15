@@ -359,7 +359,10 @@ void settle()
     const char *const name = theme.scheme == Qt::ColorScheme::Light ? "light" : "dark";
     qCInfo(lcAppearance).noquote() << "theme:" << name << modes[int(state.mode)];
     qCInfo(lcAppearance).noquote() << QStringLiteral("%1 palette:").arg(QLatin1StringView(name))
-                                   << (given ? "the system's" : state.imposed ? "Qt's own, in Fusion" : "none, high contrast");
+                                   << (given            ? "the system's"
+                                       : state.imposed ? "Qt's own, in Fusion"
+                                       : contrast      ? "none, high contrast"
+                                                       : "none"); // macOS, where its own platform does not give it
     if (state.listener)
         state.listener();
 }
