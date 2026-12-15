@@ -1624,15 +1624,25 @@ try:
                 shot = grab()
                 return shot is not None and all(abs(int(c) - value) <= tolerance for c in shot[py, px][:3])
 
-            def context_menu_on(value, name):
-                """The context menu opened down and right of the pointer on the background, its panel `value`
-                grey: logged so, and on screen above its first row's glyph and name."""
+            def context_menu_on(what, matches):
+                """The context menu opened down and right of the pointer on the background, its panel the
+                colour the viewer logs (the palette's window colour, opaque) when `matches` holds for it, and
+                on screen in that colour, above its first row's glyph and name."""
                 at = (x + w // 3, y + h // 3)
                 xdotool("mousemove", "--sync", str(at[0]), str(at[1]))
                 xdotool("click", "3")
-                wait_until(f"the context menu on the palette's window colour, {name}",
-                           lambda: f"menu panel {name}" in log_text()[before:])
-                wait_until(f"the context menu drawn on {name}", lambda: grey(at[0] + 150, at[1] + 3, value))
+                panel = []
+
+                def logged():
+                    names = re.findall(r"menu panel #([0-9a-f]{6})", log_text()[before:])
+                    panel[:] = [int(names[-1][i:i + 2], 16) for i in (0, 2, 4)] if names else []
+                    return bool(panel) and matches(panel)
+                wait_until(f"the context menu on the palette's window colour, {what}", logged)
+
+                def drawn():
+                    shot = grab()
+                    return shot is not None and all(abs(int(c) - e) <= 2 for c, e in zip(shot[at[1] + 3, at[0] + 150][:3], panel))
+                wait_until(f"the context menu drawn in it, #{''.join(f'{c:02x}' for c in panel)}", drawn)
                 xdotool("key", "Escape")
                 time.sleep(0.5)
                 focus_viewer()
@@ -1648,13 +1658,14 @@ try:
             time.sleep(2)  # the window's first frames
             focus_viewer()
             x, y, w, h = window_geometry()
-            context_menu_on(0x32, "#323232")
+            context_menu_on("#323232", lambda c: c == [0x32] * 3)
             xdotool("key", "q")
             app.wait(15)
 
             # The light theme chosen, the dark one's mirror: under GNOME's theme the light scheme asked for
-            # and given, Qt's light palette, the menus on its window colour, #efefef; the light theme's
-            # background, #d0d0d0, and its white panels: the information bar at 75 % over that background.
+            # and given, the menus on its palette's window colour (Qt's own light one, #efefef, where Qt has
+            # no GTK plugin; GTK's theme's where it has, as CI's Qt), lighter than the fallback #c0c0c0; the
+            # light theme's background, #d0d0d0, and its white panels: the information bar at 75 % over it.
             edit_settings(("window", "theme", "light"), ("window", "showInfoBar", "true"), ("toolbar", "show", "false"))
             before = len(log_text())
             app = launch([os.path.join(gallery_dir, "g01.png")], log, desktop="GNOME")
@@ -1668,18 +1679,27 @@ try:
             white_bar = round(255 * round(75 * 2.55) / 255 + 0xd0 * (1 - round(75 * 2.55) / 255))
             wait_until("the light theme's background, #d0d0d0", lambda: grey(*free, 0xd0))
             wait_until(f"the information bar white at 75 % over it ({white_bar})", lambda: grey(x + w // 2, y + SPACING + 3, white_bar, 3))
-            context_menu_on(0xef, "#efefef")
-            # Restore Defaults, applied, gives Follow system back, at once: no scheme named under GNOME's
-            # theme without its portal, so the dark theme, Qt's own dark palette imposed again and the
-            # dark theme's background; the Settings dialog, rebuilt in the new palette, stays open.
+            context_menu_on("light, not the fallback #c0c0c0", lambda c: min(c) > 0xc0)
+            # Restore Defaults, applied, gives Follow system back, at once, in the scheme GNOME's theme names:
+            # none without its portal and a GTK theme Qt reads (here), so the dark theme, Qt's own dark palette
+            # imposed again; the GTK theme's where Qt has its GTK plugin (CI's Qt: Adwaita's, light), given.
+            # Its background follows; the Settings dialog, rebuilt in the new palette, stays open.
             before = len(log_text())
             restore_defaults()
-            wait_until("Restore Defaults: Follow system, the dark theme at once, Qt's own dark palette imposed",
-                       lambda: "theme: dark following the system" in log_text()[before:]
-                       and "dark palette: Qt's own, in Fusion" in log_text()[before:])
+            followed = []
+
+            def following():
+                found = re.search(r"theme: (light|dark) following the system\n(?:.*\n)*?.*\1 palette: (the system's|Qt's own, in Fusion)",
+                                  log_text()[before:])
+                followed[:] = [found[1], found[2]] if found else []
+                return bool(found)
+            wait_until("Restore Defaults: Follow system at once, in the scheme the system names", following)
+            print(f"ok   ... the {followed[0]} theme, {followed[1]} palette")
             wait_until("... the theme saved as Follow system", lambda: stored(r"(?m)^theme=system$"))
             close_settings()
-            wait_until("... and the dark theme's background, #212121", lambda: grey(*free, 0x21))
+            background = 0xd0 if followed[0] == "light" else 0x21
+            wait_until(f"... and the {followed[0]} theme's background, #{background:02x}{background:02x}{background:02x}",
+                       lambda: grey(*free, background))
             xdotool("key", "q")
             app.wait(15)
         finally:
