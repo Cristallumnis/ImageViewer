@@ -235,7 +235,7 @@ try:
                 if screen is None:
                     return None
                 rows = screen[geometry[1]:geometry[1] + 200, centre[0] - 40:centre[0] + 40]
-                dark = (rows.max(axis=2) < 24).sum(axis=1) > 20  # the panels: black at 70 % over #212121
+                dark = (rows.max(axis=2) < 24).sum(axis=1) > 20  # the panels: black at 75 % over #212121
                 runs, start = [], None
                 for y, d in enumerate(list(dark) + [False]):
                     if d and start is None:

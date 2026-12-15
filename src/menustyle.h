@@ -1,7 +1,7 @@
 // The menus' look (D-148): every menu of ours, the context menu, the toolbar's (its buttons' and its
 // "…"'s) and the information panel's histogram choice, drawn as the panels over the image and the same
 // on Windows, macOS and Linux (the owner, 2026-12-10): rows of a glyph (glyphs.h), a name and a key on
-// an opaque panel, the system's dark scheme's window colour (panelFor(), D-161), with round corners
+// an opaque panel, the window colour of the theme's scheme (panelFor(), D-161, D-164), with round corners
 // (D-160); the row under the pointer, or chosen with the keys, on the
 // gallery's hovered tile; a switch that is on with the disc of the current thumbnail behind its glyph;
 // an exclusive choice's dot while it is the one; a submenu's chevron in the keys' place. QMenu does all
@@ -21,12 +21,14 @@
 
 class QAction;
 class QMenu;
+struct Theme;
 
 class MenuStyle final : public QProxyStyle {
 public:
     struct Look {
         QColor panel; // behind the rows, opaque (panelFor())
-        QColor ink;   // the glyphs and the names (the panels' text, at its opacity)
+        QColor ink;   // the glyphs and the names (the theme's panel text, at its opacity)
+        QColor key;   // the keys (the theme's panel labels, at the text's opacity, D-49)
         QColor on;    // the disc behind a switch that is on (Settings::highlightTile(false))
         QColor hover; // behind the row under the pointer (Settings::highlightTile(true))
         QFont font;   // the rows' (the panels' own, QGuiApplication::font())
@@ -48,11 +50,10 @@ public:
     // Behind the rows: opaque (the owner, D-160). A menu is a window of its own, which the system's
     // compositor blends over the image as it chooses (Windows in linear light where Advanced Color is
     // on, and otherwise under Night light), so a translucent menu cannot match the panels over the
-    // image. Its colour is the window colour of the dark palette the application always has, as the
-    // dialogs' behind it (the owner, D-161); kPanel under high contrast with a light palette, the
-    // rows' light ink kept legible.
-    static constexpr QRgb kPanel = qRgb(0x3f, 0x3f, 0x3f);
-    static QColor panelFor(const QPalette &palette);
+    // image. Its colour is the window colour of the palette of the theme's scheme, as the dialogs' behind
+    // it (the owner, D-161, D-164); the theme's own (Theme::menuPanel) where the palette is of the other
+    // scheme, under high contrast, the rows' ink kept legible.
+    static QColor panelFor(const QPalette &palette, const Theme &theme);
 
     MenuStyle(); // over the system's own style, which still answers how a menu behaves
     void setLook(const Look &look);

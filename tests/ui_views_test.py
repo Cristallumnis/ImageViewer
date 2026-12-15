@@ -111,8 +111,8 @@ try:
                 return shot[top + 5, centre_x] if shot is not None else None
 
             def emerald_at(opacity):
-                """Emerald at `opacity` % over the gallery's bar (black at 70 % over the #212121 background)."""
-                bar = 0x21 * (1 - round(70 * 2.55) / 255)
+                """Emerald at `opacity` % over the gallery's bar (black at 75 % over the #212121 background, D-164)."""
+                bar = 0x21 * (1 - round(75 * 2.55) / 255)
                 a = round(opacity * 2.55) / 255
                 return [c * a + bar * (1 - a) for c in (80, 200, 120)]
 
@@ -121,13 +121,13 @@ try:
             mx, my = slot_centre(0)
             xdotool("mousemove", "--sync", str(x + w // 2), str(y + h // 3))  # off the gallery
             # Waited for, not sampled once: a frame of llvmpipe takes up to 0.9 s on a busy runner.
-            wait_until("the current thumbnail sits on an emerald tile at 70 %",
-                       lambda: near(tile_colour(mx, my - 48), emerald_at(70)))
+            wait_until("the current thumbnail sits on an emerald tile at 75 %",
+                       lambda: near(tile_colour(mx, my - 48), emerald_at(75)))
             hx, hy = slot_centre(2)
             xdotool("mousemove", "--sync", str(hx), str(hy))
             # Not enlarged: the zoom is off by default (D-81); 20 points fainter (D-85).
-            wait_until("the thumbnail under the pointer sits on emerald at 50 %",
-                       lambda: near(tile_colour(hx, hy - 48), emerald_at(50)))
+            wait_until("the thumbnail under the pointer sits on emerald at 55 %",
+                       lambda: near(tile_colour(hx, hy - 48), emerald_at(55)))
 
             def gallery_tip():
                 # Its tooltip (D-116) once the pointer rests on it: above the thumbnail, on the hover's
@@ -424,7 +424,7 @@ try:
             wait_until("T shows the toolbar and saves it", lambda: stored(r"(?ms)^\[toolbar\]\n(?:[^\[]*\n)?show=true$"))
             x, y, w, h = window_geometry()
             left, middle = x + (w - 810) // 2, y + SPACING + 26  # the bar's left edge, its buttons' middle row
-            panel = 0x21 * (1 - round(70 * 2.55) / 255)  # black at 70 % over the background
+            panel = 0x21 * (1 - round(75 * 2.55) / 255)  # black at 75 % over the background (D-164)
 
             def bars_at_top():
                 # The toolbar's panel at the top margin (in the first separator's slot, above its line),
@@ -1612,38 +1612,74 @@ try:
                     fail(f"the interface did not answer for {max(ours)} ms while SVGs were read, outside drawing ({ours})")
                 print(f"ok   the interface answered throughout: no stall but frames drawn ({frames or 'none'} ms)")
 
-            # Always in a dark scheme (the owner, D-161). Without a desktop Qt knows a theme of (every
-            # section above), the system gives none: Qt's own dark palette, imposed, in Fusion. Under
-            # GNOME's theme the system gives it, the same palette: both #323232, the window colour the
-            # menus take from the application's palette, the dialogs' own (the dialogs themselves read
-            # black through xwd under Xvfb here, dark or not).
-            if "dark palette: Qt's own, in Fusion" not in log_text() or "menu panel #323232" not in log_text() \
-                    or "menu panel #3f3f3f" in log_text():
-                fail("without a desktop's theme, Qt's own dark palette was not imposed, the menus not on #323232")
-            print("ok   without a desktop's theme, Qt's own dark palette imposed: the menus on #323232")
+            # The themes (the owner, D-164). Follow system, the default, where the system names no scheme
+            # (no desktop Qt knows a theme of: every section above): the dark theme, and the system giving
+            # no dark palette, Qt's own, imposed, in Fusion, the menus on its window colour, #323232.
+            if "theme: dark following the system" not in log_text() or "dark palette: Qt's own, in Fusion" not in log_text() \
+                    or "menu panel #323232" not in log_text() or "menu panel #3f3f3f" in log_text():
+                fail("without a desktop's theme, the dark theme's palette was not Qt's own, imposed, the menus not on #323232")
+            print("ok   without a desktop's theme, the dark theme: Qt's own dark palette imposed, the menus on #323232")
+
+            def grey(px, py, value, tolerance=2):
+                shot = grab()
+                return shot is not None and all(abs(int(c) - value) <= tolerance for c in shot[py, px][:3])
+
+            def context_menu_on(value, name):
+                """The context menu opened down and right of the pointer on the background, its panel `value`
+                grey: logged so, and on screen above its first row's glyph and name."""
+                at = (x + w // 3, y + h // 3)
+                xdotool("mousemove", "--sync", str(at[0]), str(at[1]))
+                xdotool("click", "3")
+                wait_until(f"the context menu on the palette's window colour, {name}",
+                           lambda: f"menu panel {name}" in log_text()[before:])
+                wait_until(f"the context menu drawn on {name}", lambda: grey(at[0] + 150, at[1] + 3, value))
+                xdotool("key", "Escape")
+                time.sleep(0.5)
+                focus_viewer()
+
+            # The dark theme chosen, under GNOME's theme: the dark scheme asked for and given, the same
+            # palette as Qt's own (the dialogs themselves read black through xwd under Xvfb here, dark or not).
+            edit_settings(("window", "theme", "dark"))
             before = len(log_text())
             app = launch([os.path.join(gallery_dir, "g01.png")], log, desktop="GNOME")
-            wait_until("under GNOME's theme, the dark scheme asked for and given",
-                       lambda: "dark palette: the system's" in log_text()[before:])
+            wait_until("under GNOME's theme, the dark theme chosen: the dark scheme asked for and given",
+                       lambda: "theme: dark chosen" in log_text()[before:] and "dark palette: the system's" in log_text()[before:])
             wait_until("g01.png shown", lambda: "decoded for display: g01.png" in log_text()[before:])
             time.sleep(2)  # the window's first frames
             focus_viewer()
             x, y, w, h = window_geometry()
-            at = (x + w // 3, y + h // 3)
-            xdotool("mousemove", "--sync", str(at[0]), str(at[1]))
-            xdotool("click", "3")
-            wait_until("the context menu on the dark palette's window colour, #323232",
-                       lambda: "menu panel #323232" in log_text()[before:])
+            context_menu_on(0x32, "#323232")
+            xdotool("key", "q")
+            app.wait(15)
 
-            def dark_grey(px, py):
-                shot = grab()
-                return shot is not None and all(abs(int(c) - 0x32) <= 2 for c in shot[py, px][:3])
-            # Its panel: opened down and right of the pointer, its top edge a little below it, above its
-            # first row's glyph and name.
-            wait_until("the context menu drawn on #323232", lambda: dark_grey(at[0] + 150, at[1] + 3))
-            xdotool("key", "Escape")
-            time.sleep(0.5)
+            # The light theme chosen, the dark one's mirror: under GNOME's theme the light scheme asked for
+            # and given, Qt's light palette, the menus on its window colour, #efefef; the light theme's
+            # background, #d0d0d0, and its white panels: the information bar at 75 % over that background.
+            edit_settings(("window", "theme", "light"), ("window", "showInfoBar", "true"), ("toolbar", "show", "false"))
+            before = len(log_text())
+            app = launch([os.path.join(gallery_dir, "g01.png")], log, desktop="GNOME")
+            wait_until("under GNOME's theme, the light theme chosen: the light scheme asked for and given",
+                       lambda: "theme: light chosen" in log_text()[before:] and "light palette: the system's" in log_text()[before:])
+            wait_until("g01.png shown", lambda: "decoded for display: g01.png" in log_text()[before:])
+            time.sleep(2)
             focus_viewer()
+            x, y, w, h = window_geometry()
+            free = (x + w // 4, y + h // 2)  # the background, beside the image, past the side zone
+            white_bar = round(255 * round(75 * 2.55) / 255 + 0xd0 * (1 - round(75 * 2.55) / 255))
+            wait_until("the light theme's background, #d0d0d0", lambda: grey(*free, 0xd0))
+            wait_until(f"the information bar white at 75 % over it ({white_bar})", lambda: grey(x + w // 2, y + SPACING + 3, white_bar, 3))
+            context_menu_on(0xef, "#efefef")
+            # Restore Defaults, applied, gives Follow system back, at once: no scheme named under GNOME's
+            # theme without its portal, so the dark theme, Qt's own dark palette imposed again and the
+            # dark theme's background; the Settings dialog, rebuilt in the new palette, stays open.
+            before = len(log_text())
+            restore_defaults()
+            wait_until("Restore Defaults: Follow system, the dark theme at once, Qt's own dark palette imposed",
+                       lambda: "theme: dark following the system" in log_text()[before:]
+                       and "dark palette: Qt's own, in Fusion" in log_text()[before:])
+            wait_until("... the theme saved as Follow system", lambda: stored(r"(?m)^theme=system$"))
+            close_settings()
+            wait_until("... and the dark theme's background, #212121", lambda: grey(*free, 0x21))
             xdotool("key", "q")
             app.wait(15)
         finally:

@@ -359,7 +359,7 @@
     </message>
     <message>
         <source>Application interface</source>
-        <extracomment>The Settings group of the window&apos;s own options: its size, its position, the grid lines over the image.</extracomment>
+        <extracomment>The Settings group of the window&apos;s own options: its size, its position, the theme, the grid lines over the image.</extracomment>
         <translation>Interfața aplicației</translation>
     </message>
     <message>
@@ -662,6 +662,23 @@
         <source>Show how to switch between A and B when Toggle A/B starts</source>
         <extracomment>&quot;Toggle A/B&quot; is the A/B comparison&apos;s mode, named as in its menu.</extracomment>
         <translation>Arată cum se comută între A și B la pornirea modului Alternare A/B</translation>
+    </message>
+    <message>
+        <source>Follow system</source>
+        <extracomment>The application&apos;s theme: light or dark as the operating system is, following its changes.</extracomment>
+        <translation>Urmează sistemul</translation>
+    </message>
+    <message>
+        <source>Light theme</source>
+        <translation>Temă luminoasă</translation>
+    </message>
+    <message>
+        <source>Dark theme</source>
+        <translation>Temă întunecată</translation>
+    </message>
+    <message>
+        <source>Theme:</source>
+        <translation>Temă:</translation>
     </message>
     <message>
         <source>All supported formats</source>

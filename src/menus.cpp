@@ -224,12 +224,13 @@ QMenu *ViewerWindow::addSubmenu(QMenu *menu, const QString &title, Glyph glyph)
 
 void ViewerWindow::styleMenu(QMenu &menu)
 {
-    // In the panels' look (D-148), as they are now: their text, tiles and font, on the window colour of
-    // the system's dark scheme, opaque, as the dialogs' (D-161), read at every menu so that it follows
-    // the system's changes.
-    const MenuStyle::Look look{MenuStyle::panelFor(QApplication::palette()), m_settings.panelText(Settings::kPanelValueGrey),
-                               m_settings.highlightTile(false), m_settings.highlightTile(true), QGuiApplication::font(),
-                               kPanelRadius};
+    // In the panels' look (D-148), as they are now in the theme the application is in: their text,
+    // tiles and font, on the window colour of the theme's scheme, opaque, as the dialogs' (D-161, D-164),
+    // read at every menu so that it follows the system's changes.
+    const Theme &theme = activeTheme();
+    const MenuStyle::Look look{MenuStyle::panelFor(QApplication::palette(), theme), m_settings.panelText(theme.valueGrey),
+                               m_settings.panelText(theme.labelGrey), m_settings.highlightTile(false),
+                               m_settings.highlightTile(true), QGuiApplication::font(), kPanelRadius};
     if (look.panel != m_menuStyle.look().panel)
         qCInfo(lcCommands).noquote() << "menu panel" << look.panel.name();
     m_menuStyle.setLook(look);

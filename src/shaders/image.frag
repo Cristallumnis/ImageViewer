@@ -40,7 +40,7 @@ layout(std140, binding = 0) uniform Params {
     // The magnifier (D-125), device pixels: lens.xy its centre, lens.z its radius, lens.w how many
     // times larger than the view it shows the image (0: none); lensRing.x the width of the ring at its
     // edge, lensRing.y its grey (sRGB-encoded) and lensRing.z its opacity, lensRing.w the width of the
-    // dark line outside the ring; lensTexture.xy the image texture's size in texels, lensTexture.zw
+    // line outside the ring (edgeOf()); lensTexture.xy the image texture's size in texels, lensTexture.zw
     // the zoom's detail's (D-126).
     vec4 lens;
     vec4 lensRing;
@@ -59,7 +59,7 @@ layout(std140, binding = 0) uniform Params {
     // firstToSecondY.xy: the second's texture coordinates at the image's (u, v); firstToSecondY.z 1: both on
     // one grid, texel for texel. divider.x the divider's centre (device pixels, < 0: none), divider.y its
     // width, divider.z its round handle's radius (0: none), divider.w the handle's centre's y; dividerLook.x
-    // its grey (sRGB-encoded), dividerLook.y its opacity, dividerLook.z the width of the dark line beside it.
+    // its grey (sRGB-encoded), dividerLook.y its opacity, dividerLook.z the width of the line beside it (edgeOf()).
     vec4 compare;
     vec4 secondRect;
     vec4 secondUvMap;
@@ -354,29 +354,37 @@ vec3 differenceAt(vec2 p)
     return overUi(vec3(0.0), vec4(colour, 1.0), true);
 }
 
+// What sets a line in the interface's grey apart from any image, premultiplied at `alpha`: the other end
+// of the greys, black beside the dark theme's light grey, white beside the light theme's dark one (D-164).
+vec4 edgeOf(float grey, float alpha)
+{
+    return vec4(vec3(grey < 0.5 ? alpha : 0.0), alpha);
+}
+
 // The divider between the two images (D-140) over `rgb` at `p` (a pixel centre): a line in the interface's
-// grey with a dark line on either side, and its round handle, the same grey, outlined, with two dark arrows.
+// grey with an edge on either side (edgeOf()), and its round handle, the same grey, outlined, with two
+// arrows in the edge's colour.
 vec3 divided(vec2 p, vec3 rgb)
 {
     if (divider.x < 0.0)
         return rgb;
     float dx = abs(p.x - divider.x), halfWidth = 0.5 * divider.y;
     if (dx < halfWidth + dividerLook.z)
-        rgb = overUi(rgb, dx < halfWidth ? vec4(vec3(dividerLook.x), 1.0) * dividerLook.y : vec4(0.0, 0.0, 0.0, 0.6), true);
+        rgb = overUi(rgb, dx < halfWidth ? vec4(vec3(dividerLook.x), 1.0) * dividerLook.y : edgeOf(dividerLook.x, 0.6), true);
     if (divider.z <= 0.0)
         return rgb;
     vec2 q = p - divider.xw;
     float r = length(q), radius = divider.z;
     if (r > radius + dividerLook.z + 1.0)
         return rgb;
-    rgb = overUi(rgb, vec4(0.0, 0.0, 0.0, 0.6 * band(r, radius, radius + dividerLook.z)), true);
+    rgb = overUi(rgb, edgeOf(dividerLook.x, 0.6 * band(r, radius, radius + dividerLook.z)), true);
     float disc = clamp(radius - r + 0.5, 0.0, 1.0) * dividerLook.y;
     rgb = overUi(rgb, vec4(vec3(dividerLook.x * disc), disc), true);
     // An arrow to each side: a right-angled triangle from 0.2 to 0.6 of the radius out, as tall as long.
     float along = abs(q.x) - 0.2 * radius, reach = 0.4 * radius;
     float inside = min(along, (reach - along - abs(q.y)) * 0.70710678);
     float arrow = clamp(inside + 0.5, 0.0, 1.0);
-    return overUi(rgb, vec4(0.0, 0.0, 0.0, 0.75 * arrow), true);
+    return overUi(rgb, edgeOf(dividerLook.x, 0.75 * arrow), true);
 }
 
 // The two images at `p` (the A/B comparison, D-140): the second where it lies within its clip, else the
@@ -462,8 +470,8 @@ vec3 lensCompared(vec2 q)
 // the view it enlarges, each texel a square (its centre, from the full-size level: these pixels are
 // not the view's neighbours), or the zoom's detail where it covers that point (an SVG drawn again at
 // the scale shown, finer than its texture), each of its texels a square likewise (D-126), through the
-// image's output stage; at its edge a ring in the interface's grey with a dark line outside it, seen
-// over any image.
+// image's output stage; at its edge a ring in the interface's grey with a line outside it in the edge's
+// colour (edgeOf()), seen over any image.
 vec3 lensed(vec2 p, vec3 rgb)
 {
     if (lens.w <= 0.0)
@@ -475,7 +483,7 @@ vec3 lensed(vec2 p, vec3 rgb)
     vec2 q = lens.xy + d / lens.w;
     vec3 inner = compare.x > 0.5 ? lensCompared(q) : lensView(q);
     rgb = mix(rgb, inner, clamp(lens.z - r + 0.5, 0.0, 1.0));
-    rgb = overUi(rgb, vec4(0.0, 0.0, 0.0, 0.6 * band(r, lens.z, lens.z + lensRing.w)), true);
+    rgb = overUi(rgb, edgeOf(lensRing.y, 0.6 * band(r, lens.z, lens.z + lensRing.w)), true);
     float ring = band(r, lens.z - lensRing.x, lens.z) * lensRing.z;
     return overUi(rgb, vec4(vec3(lensRing.y * ring), ring), true);
 }

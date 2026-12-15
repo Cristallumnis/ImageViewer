@@ -359,7 +359,7 @@
     </message>
     <message>
         <source>Application interface</source>
-        <extracomment>The Settings group of the window&apos;s own options: its size, its position, the grid lines over the image.</extracomment>
+        <extracomment>The Settings group of the window&apos;s own options: its size, its position, the theme, the grid lines over the image.</extracomment>
         <translation>Programmets gränssnitt</translation>
     </message>
     <message>
@@ -662,6 +662,23 @@
         <source>Show how to switch between A and B when Toggle A/B starts</source>
         <extracomment>&quot;Toggle A/B&quot; is the A/B comparison&apos;s mode, named as in its menu.</extracomment>
         <translation>Visa hur du växlar mellan A och B när Växla A/B startar</translation>
+    </message>
+    <message>
+        <source>Follow system</source>
+        <extracomment>The application&apos;s theme: light or dark as the operating system is, following its changes.</extracomment>
+        <translation>Följ systemet</translation>
+    </message>
+    <message>
+        <source>Light theme</source>
+        <translation>Ljust tema</translation>
+    </message>
+    <message>
+        <source>Dark theme</source>
+        <translation>Mörkt tema</translation>
+    </message>
+    <message>
+        <source>Theme:</source>
+        <translation>Tema:</translation>
     </message>
     <message>
         <source>All supported formats</source>

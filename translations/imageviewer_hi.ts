@@ -274,6 +274,23 @@
         <translation>सामान्य</translation>
     </message>
     <message>
+        <source>Follow system</source>
+        <extracomment>The application&apos;s theme: light or dark as the operating system is, following its changes.</extracomment>
+        <translation>सिस्टम का अनुसरण करें</translation>
+    </message>
+    <message>
+        <source>Light theme</source>
+        <translation>हल्की थीम</translation>
+    </message>
+    <message>
+        <source>Dark theme</source>
+        <translation>गहरी थीम</translation>
+    </message>
+    <message>
+        <source>Theme:</source>
+        <translation>थीम:</translation>
+    </message>
+    <message>
         <source>Black</source>
         <translation>काला</translation>
     </message>
@@ -682,7 +699,7 @@
     </message>
     <message>
         <source>Application interface</source>
-        <extracomment>The Settings group of the window&apos;s own options: its size, its position, the grid lines over the image.</extracomment>
+        <extracomment>The Settings group of the window&apos;s own options: its size, its position, the theme, the grid lines over the image.</extracomment>
         <translation>एप्लिकेशन इंटरफ़ेस</translation>
     </message>
     <message>

@@ -641,7 +641,7 @@ void ViewerWindow::updateGallery()
 {
     if (!m_rendererReady)
         return;
-    m_gallery.update({QSizeF(width(), height()), devicePixelRatio(), m_index, m_cache.maxPreloadPixels()});
+    m_gallery.update({QSizeF(width(), height()), devicePixelRatio(), m_index, m_cache.maxPreloadPixels(), &activeTheme()});
     // A thumbnail's tooltip names the file under the pointer (D-116), which can change while the
     // pointer rests: the wheel scrolls the thumbnails, the next image recentres them, the folder is
     // listed again (D-124). Every such change lays the gallery out again, here: the tooltip shown

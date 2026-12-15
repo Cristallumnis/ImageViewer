@@ -160,11 +160,23 @@ void SettingsDialog::buildUi()
     // text is with the information it shows, in Information (the owner, D-137).
     auto *window = new QWidget;
     auto *windowLayout = new QVBoxLayout(window);
-    //: The Settings group of the window's own options: its size, its position, the grid lines over the image.
+    //: The Settings group of the window's own options: its size, its position, the theme, the grid lines over the image.
     auto *frameBox = new QGroupBox(tr("Application interface"));
     auto *frameForm = new QFormLayout(frameBox);
     m_rememberGeometry = new QCheckBox(tr("Remember the window size and position"));
     frameForm->addRow(m_rememberGeometry);
+    // The theme, the group's second row (the owner, D-164): the system's, followed as it changes, or
+    // light or dark whatever the system's.
+    m_theme = new QComboBox;
+    //: The application's theme: light or dark as the operating system is, following its changes.
+    m_theme->addItem(tr("Follow system"), int(ThemeMode::System));
+    m_theme->addItem(tr("Light theme"), int(ThemeMode::Light));
+    m_theme->addItem(tr("Dark theme"), int(ThemeMode::Dark));
+    frameForm->addRow(tr("Theme:"), m_theme);
+    connect(m_theme, &QComboBox::currentIndexChanged, this, [this] {
+        if (m_backgroundTheme) // the background row shows the chosen theme's (none while the list is set)
+            showBackgroundOf(backgroundTheme());
+    });
     m_windowFit = new QComboBox;
     m_windowFit->addItem(tr("Keep its size"), int(WindowFit::Never));
     m_windowFit->addItem(tr("Fit it to the first image"), int(WindowFit::FirstImage));
@@ -585,8 +597,11 @@ void SettingsDialog::updateApplyButton()
 void SettingsDialog::changeEvent(QEvent *event)
 {
     // Applying another language retranslates everything else at once; this dialog is rebuilt
-    // after the click that applied it has returned (its button is among what gets replaced).
-    if (event->type() == QEvent::LanguageChange && m_tabs && !m_rebuildQueued) {
+    // after the click that applied it has returned (its button is among what gets replaced). So too in
+    // another theme's palette (D-164): what it drew in the palette's colours (About's grey, the
+    // formats' search glyph, the toolbar's glyphs) and the background row, which shows the theme's.
+    if ((event->type() == QEvent::LanguageChange || event->type() == QEvent::PaletteChange) && m_tabs
+        && !m_rebuildQueued) {
         m_rebuildQueued = true;
         QMetaObject::invokeMethod(this, &SettingsDialog::rebuildUi, Qt::QueuedConnection);
     }
@@ -651,7 +666,10 @@ void SettingsDialog::setValues(const Settings &settings)
     m_welcomeScreen->setChecked(settings.welcomeScreen);
     m_autoHide->setValue(settings.autoHideMs / 1000.0);
     setColor(m_highlight, settings.highlight);
-    setColor(m_background, settings.background);
+    m_backgroundTheme = nullptr; // the theme's list first, then the background of the theme it gives
+    m_backgrounds = {settings.darkBackground, settings.lightBackground};
+    m_theme->setCurrentIndex(std::max(0, m_theme->findData(int(settings.theme))));
+    showBackgroundOf(backgroundTheme());
     m_checkerboard->setChecked(settings.checkerboard);
     m_rememberGeometry->setChecked(settings.rememberGeometry);
     m_fitMode->setCurrentIndex(std::max(0, m_fitMode->findData(int(settings.fitMode))));
@@ -775,6 +793,26 @@ void SettingsDialog::setColor(ColorChoice &choice, const QColor &color)
     updateApplyButton(); // a new custom colour toggles no button
 }
 
+const Theme &SettingsDialog::backgroundTheme() const
+{
+    switch (ThemeMode(m_theme->currentData().toInt())) {
+    case ThemeMode::Light: return kLightTheme;
+    case ThemeMode::Dark: return kDarkTheme;
+    case ThemeMode::System: break;
+    }
+    return activeTheme(); // what the system gives now, as the application shows it
+}
+
+void SettingsDialog::showBackgroundOf(const Theme &theme)
+{
+    if (m_backgroundTheme == &theme)
+        return;
+    if (m_backgroundTheme) // what the row shows stays with its theme
+        m_backgrounds[m_backgroundTheme->scheme == Qt::ColorScheme::Light] = m_background.color;
+    m_backgroundTheme = &theme;
+    setColor(m_background, m_backgrounds[theme.scheme == Qt::ColorScheme::Light]);
+}
+
 void SettingsDialog::moveInfoBarField(int delta)
 {
     const int row = m_infoBarFields->currentRow();
@@ -799,7 +837,12 @@ Settings SettingsDialog::settings() const
     s.welcomeScreen = m_welcomeScreen->isChecked();
     s.autoHideMs = int(std::lround(m_autoHide->value() * 1000.0));
     s.highlight = m_highlight.color;
-    s.background = m_background.color;
+    s.theme = ThemeMode(m_theme->currentData().toInt());
+    std::array<QColor, 2> backgrounds = m_backgrounds; // with the one the row shows, as it shows it
+    if (m_backgroundTheme)
+        backgrounds[m_backgroundTheme->scheme == Qt::ColorScheme::Light] = m_background.color;
+    s.darkBackground = backgrounds[0];
+    s.lightBackground = backgrounds[1];
     s.checkerboard = m_checkerboard->isChecked();
     s.rememberGeometry = m_rememberGeometry->isChecked();
     s.fitMode = FitMode(m_fitMode->currentData().toInt());

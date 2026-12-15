@@ -65,9 +65,9 @@ ColorPicker::Look ViewerWindow::pickerLook() const
 {
     ColorPicker::Look look;
     look.devicePixelRatio = devicePixelRatio();
-    look.panel = m_settings.panelBackground();
-    look.ink = m_settings.panelText(Settings::kPanelValueGrey);
-    look.label = m_settings.panelText(Settings::kPanelLabelGrey);
+    look.panel = m_settings.panelBackground(activeTheme());
+    look.ink = m_settings.panelText(activeTheme().valueGrey);
+    look.label = m_settings.panelText(activeTheme().labelGrey);
     look.hover = m_settings.highlightTile(true); // the gallery's hovered tile (D-114)
     look.font = QGuiApplication::font();
     look.radius = kPanelRadius;
@@ -336,7 +336,7 @@ void ViewerWindow::placeMagnifier(Renderer::Frame *frame) const
     frame->lensMagnification = Magnifier::magnification(m_settings.magnifierZoom, shownZoom());
     frame->lensRing = float(std::round(2.0 * dpr));
     frame->lensLine = float(std::max(1.0, std::round(dpr)));
-    frame->lensRingGrey = float(Settings::kPanelValueGrey) / 255.0f; // the panels' text grey (D-49)
+    frame->lensRingGrey = float(activeTheme().valueGrey) / 255.0f; // the panels' text grey (D-49)
     frame->lensRingOpacity = float(m_settings.textOpacity) / 100.0f;
 }
 

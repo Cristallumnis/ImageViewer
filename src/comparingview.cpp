@@ -105,7 +105,7 @@ void ViewerWindow::placeComparison(Renderer::Frame *frame) const
     if (divider >= 0.0) {
         frame->dividerX = divider;
         frame->dividerWidth = float(std::round(2.0 * dpr));
-        frame->dividerGrey = float(Settings::kPanelValueGrey) / 255.0f; // the panels' text grey (D-49)
+        frame->dividerGrey = float(activeTheme().valueGrey) / 255.0f; // the panels' text grey (D-49)
         frame->dividerOpacity = float(m_settings.textOpacity) / 100.0f;
         frame->dividerLine = float(std::max(1.0, std::round(dpr)));
         frame->dividerHandle = layout.dividerX >= 0.0 ? float(std::round(kHandleRadius * dpr)) : 0.0f;
@@ -189,7 +189,8 @@ void ViewerWindow::updateComparisonLabels()
     const QFont font = QGuiApplication::font();
     const QString key = left.isEmpty() ? QString()
                                        : QStringList{left, right, legend ? QStringLiteral("legend") : QString()}.join(QChar(0x1f))
-                                             + QStringLiteral("|%1|%2|%3|%4|%5|%6|%7")
+                                             + QStringLiteral("|%1|%2|%3|%4|%5|%6|%7|%8")
+                                                   .arg(int(activeTheme().scheme)) // the theme's colours (D-164)
                                                    .arg(m_settings.backgroundOpacity)
                                                    .arg(m_settings.textOpacity)
                                                    .arg(m_settings.overlayOutline)
@@ -237,10 +238,10 @@ void ViewerWindow::updateComparisonLabels()
     QPainter painter(&image);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setFont(font);
-    const QColor ink = m_settings.panelText(Settings::kPanelValueGrey);
+    const QColor ink = m_settings.panelText(activeTheme().valueGrey);
     const auto panel = [&](const QRectF &rect) {
         painter.setPen(Qt::NoPen);
-        painter.setBrush(m_settings.panelBackground());
+        painter.setBrush(m_settings.panelBackground(activeTheme()));
         painter.drawRoundedRect(rect, kPanelRadius, kPanelRadius);
     };
     const auto label = [&](const QString &text, bool atRight) {
@@ -470,7 +471,8 @@ bool ViewerWindow::updateToggleHint()
     const QString check = tr("Don't show again");
     const qreal dpr = devicePixelRatio();
     const QFont font = QGuiApplication::font();
-    const QString cacheKey = QStringLiteral("toggle hint|%1|%2|%3|%4|%5|%6|%7|%8|")
+    const QString cacheKey = QStringLiteral("toggle hint|%1|%2|%3|%4|%5|%6|%7|%8|%9|")
+                                 .arg(int(activeTheme().scheme)) // the theme's colours (D-164)
                                  .arg(width())
                                  .arg(dpr)
                                  .arg(m_settings.backgroundOpacity)
@@ -501,10 +503,10 @@ bool ViewerWindow::updateToggleHint()
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setLayoutDirection(QGuiApplication::layoutDirection());
     painter.setPen(Qt::NoPen);
-    painter.setBrush(m_settings.panelBackground());
+    painter.setBrush(m_settings.panelBackground(activeTheme()));
     painter.drawRoundedRect(QRectF(QPointF(), logical), kPanelRadius, kPanelRadius);
     painter.setFont(font);
-    const QColor ink = m_settings.panelText(Settings::kPanelValueGrey);
+    const QColor ink = m_settings.panelText(activeTheme().valueGrey);
     drawPanelText(painter, QRectF(kHintPadding, kHintPadding, inner, std::ceil(textSize.height())), flags, text, ink,
                   m_settings.overlayOutline);
     // The check box and its label centred under the text; right to left, the box at the right.

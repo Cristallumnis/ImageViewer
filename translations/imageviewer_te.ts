@@ -274,6 +274,23 @@
         <translation>సాధారణం</translation>
     </message>
     <message>
+        <source>Follow system</source>
+        <extracomment>The application&apos;s theme: light or dark as the operating system is, following its changes.</extracomment>
+        <translation>సిస్టమ్‌ను అనుసరించు</translation>
+    </message>
+    <message>
+        <source>Light theme</source>
+        <translation>లేత థీమ్</translation>
+    </message>
+    <message>
+        <source>Dark theme</source>
+        <translation>ముదురు థీమ్</translation>
+    </message>
+    <message>
+        <source>Theme:</source>
+        <translation>థీమ్:</translation>
+    </message>
+    <message>
         <source>Black</source>
         <translation>నలుపు</translation>
     </message>
@@ -682,7 +699,7 @@
     </message>
     <message>
         <source>Application interface</source>
-        <extracomment>The Settings group of the window&apos;s own options: its size, its position, the grid lines over the image.</extracomment>
+        <extracomment>The Settings group of the window&apos;s own options: its size, its position, the theme, the grid lines over the image.</extracomment>
         <translation>అనువర్తన ఇంటర్‌ఫేస్</translation>
     </message>
     <message>

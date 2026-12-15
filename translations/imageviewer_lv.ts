@@ -359,7 +359,7 @@
     </message>
     <message>
         <source>Application interface</source>
-        <extracomment>The Settings group of the window&apos;s own options: its size, its position, the grid lines over the image.</extracomment>
+        <extracomment>The Settings group of the window&apos;s own options: its size, its position, the theme, the grid lines over the image.</extracomment>
         <translation>Lietotnes saskarne</translation>
     </message>
     <message>
@@ -662,6 +662,23 @@
         <source>Show how to switch between A and B when Toggle A/B starts</source>
         <extracomment>&quot;Toggle A/B&quot; is the A/B comparison&apos;s mode, named as in its menu.</extracomment>
         <translation>Sākot A/B pārslēgšanu, rādīt, kā pārslēgties starp A un B</translation>
+    </message>
+    <message>
+        <source>Follow system</source>
+        <extracomment>The application&apos;s theme: light or dark as the operating system is, following its changes.</extracomment>
+        <translation>Sekot sistēmai</translation>
+    </message>
+    <message>
+        <source>Light theme</source>
+        <translation>Gaišais motīvs</translation>
+    </message>
+    <message>
+        <source>Dark theme</source>
+        <translation>Tumšais motīvs</translation>
+    </message>
+    <message>
+        <source>Theme:</source>
+        <translation>Motīvs:</translation>
     </message>
     <message>
         <source>All supported formats</source>

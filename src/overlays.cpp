@@ -37,13 +37,15 @@ QString isolated(const QString &text)
     return QGuiApplication::layoutDirection() == Qt::RightToLeft ? QChar(0x2068) + text + QChar(0x2069) : text;
 }
 
-// Both information panels share one look (D-49, Settings::panelBackground()): the optional dark
-// ring around the glyphs keeps the text readable over anything, HDR highlights included.
+// Both information panels share one look (D-49, Settings::panelBackground()): the optional ring
+// around the glyphs, the panel's own black or white (D-164), keeps the text readable over anything, HDR
+// highlights included.
 void drawPanelText(QPainter &painter, const QRectF &rect, int flags, const QString &text, const QColor &colour,
                    bool outline)
 {
     if (outline) {
-        painter.setPen(QColor(0, 0, 0, colour.alpha()));
+        const int edge = qGray(colour.rgb()) < 128 ? 255 : 0; // light text in a black ring, dark in a white one
+        painter.setPen(QColor(edge, edge, edge, colour.alpha()));
         for (const QPointF offset : {QPointF(-1, -1), QPointF(0, -1), QPointF(1, -1), QPointF(-1, 0), QPointF(1, 0),
                                      QPointF(-1, 1), QPointF(0, 1), QPointF(1, 1)})
             painter.drawText(rect.translated(offset), flags, text);
@@ -391,7 +393,8 @@ void ViewerWindow::updateOverlay()
                   .arg(dpr)
                   .arg(int(QGuiApplication::layoutDirection()))
                   .arg(font.key())
-              + QStringLiteral("|%1|%2|%3|%4|%5")
+              + QStringLiteral("|%1|%2|%3|%4|%5|%6")
+                    .arg(int(activeTheme().scheme)) // the theme's colours (D-164)
                     .arg(histogram ? int(m_settings.histogram) : -1)
                     .arg(histogram ? quintptr(counted.get()) : 0)
                     .arg(pickerSize.width())
@@ -492,8 +495,8 @@ void ViewerWindow::updateOverlay()
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setLayoutDirection(QGuiApplication::layoutDirection());
     painter.setFont(font);
-    const QColor valueColour = m_settings.panelText(Settings::kPanelValueGrey);
-    const QColor labelColour = m_settings.panelText(Settings::kPanelLabelGrey);
+    const QColor valueColour = m_settings.panelText(activeTheme().valueGrey);
+    const QColor labelColour = m_settings.panelText(activeTheme().labelGrey);
     const bool outline = m_settings.overlayOutline;
     // Columns are laid out left to right and mirrored for right-to-left languages; within a
     // cell, AlignLeft is the start of the line (Qt mirrors it in right-to-left layouts). Both
@@ -501,7 +504,7 @@ void ViewerWindow::updateOverlay()
     const bool rtl = QGuiApplication::layoutDirection() == Qt::RightToLeft;
     const auto paint = [&](const QList<Row> &list, const Layout &layout, const QRectF &panel, bool withHistogram) {
         painter.setPen(Qt::NoPen);
-        painter.setBrush(m_settings.panelBackground());
+        painter.setBrush(m_settings.panelBackground(activeTheme()));
         painter.drawRoundedRect(panel, kPanelRadius, kPanelRadius);
         const qreal inner = panel.width() - 2 * padding;
         const qreal labelColumn = std::min(layout.labelWidth, inner / 2.0);
@@ -536,8 +539,27 @@ void ViewerWindow::updateOverlay()
                 y += lineHeight;
                 if (withHistogram) { // the plot, the panel's width (the owner's reference, D-115)
                     y += histogramGap / 2;
-                    drawHistogram(painter, QRectF(panel.left() + padding, y, inner, histogramHeight), *counted,
-                                  m_settings.histogram == HistogramMode::Colors, valueColour, QColor(0, 0, 0, 90));
+                    const QRectF plot(panel.left() + padding, y, inner, histogramHeight);
+                    const bool colors = m_settings.histogram == HistogramMode::Colors;
+                    const QColor well(0, 0, 0, 90); // a shade deeper than the dark panel
+                    if (activeTheme().scheme == kDarkTheme.scheme) {
+                        drawHistogram(painter, plot, *counted, colors, valueColour, well);
+                    } else {
+                        // In the light theme, the dark theme's well, its panel and that shade in one, so that
+                        // the three colours still add up to yellow, cyan, magenta and grey as in every RGB
+                        // histogram, and its curve of luminance in the dark theme's ink (the owner, D-164).
+                        const QColor under = m_settings.panelBackground(kDarkTheme);
+                        QColor dark(kDarkTheme.panel);
+                        dark.setAlphaF(under.alphaF() + well.alphaF() * (1.0f - under.alphaF()));
+                        painter.save();
+                        painter.setPen(Qt::NoPen);
+                        painter.setBrush(dark);
+                        painter.setCompositionMode(QPainter::CompositionMode_Source); // in place of the white panel
+                        painter.drawRoundedRect(plot, kHistogramRadius, kHistogramRadius);
+                        painter.restore();
+                        drawHistogram(painter, plot, *counted, colors, m_settings.panelText(kDarkTheme.valueGrey),
+                                      Qt::transparent);
+                    }
                     y += histogramHeight + histogramGap / 2;
                 }
                 continue;
@@ -582,7 +604,8 @@ void ViewerWindow::updateMessage()
     const qreal dpr = devicePixelRatio();
     const QFont font = QGuiApplication::font();
     const QString key = m_error.isEmpty() ? QString()
-                                          : QStringLiteral("%1|%2|%3|%4|%5|%6|%7|")
+                                          : QStringLiteral("%1|%2|%3|%4|%5|%6|%7|%8|")
+                                                    .arg(int(activeTheme().scheme)) // the theme's colours (D-164)
                                                     .arg(width())
                                                     .arg(dpr)
                                                     .arg(m_settings.backgroundOpacity)
@@ -615,11 +638,11 @@ void ViewerWindow::updateMessage()
     drawWarningSign(painter, QRectF((logical.width() - kWarningSign) / 2.0, 0, kWarningSign, kWarningSign));
     const QRectF panelRect((logical.width() - panel.width()) / 2.0, kWarningSign + kWarningGap, panel.width(), panel.height());
     painter.setPen(Qt::NoPen);
-    painter.setBrush(m_settings.panelBackground());
+    painter.setBrush(m_settings.panelBackground(activeTheme()));
     painter.drawRoundedRect(panelRect, kPanelRadius, kPanelRadius);
     painter.setFont(font);
     drawPanelText(painter, panelRect.adjusted(padding, padding, -padding, -padding), flags, text,
-                  m_settings.panelText(Settings::kPanelValueGrey), m_settings.overlayOutline);
+                  m_settings.panelText(activeTheme().valueGrey), m_settings.overlayOutline);
     painter.end();
     m_messageSize = image.size();
     m_renderer.setOverlay(Renderer::MessageLayer, image);
@@ -729,7 +752,8 @@ void ViewerWindow::updateInfoBar()
         parts = infoBarParts(m_settings.infoBarFields, &nameIndex);
     const qreal dpr = devicePixelRatio();
     const QString key = parts.isEmpty() ? QString() // hidden, whatever the window's size
-                                        : parts.join(QChar(0x1f)) + QStringLiteral("|%1|%2|%3|%4|%5|%6|%7")
+                                        : parts.join(QChar(0x1f)) + QStringLiteral("|%1|%2|%3|%4|%5|%6|%7|%8")
+                                                                         .arg(int(activeTheme().scheme)) // the theme's colours (D-164)
                                                                          .arg(m_settings.backgroundOpacity)
                                                                          .arg(m_settings.textOpacity)
                                                                          .arg(m_settings.overlayOutline)
@@ -770,11 +794,11 @@ void ViewerWindow::updateInfoBar()
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setLayoutDirection(QGuiApplication::layoutDirection());
     painter.setPen(Qt::NoPen);
-    painter.setBrush(m_settings.panelBackground());
+    painter.setBrush(m_settings.panelBackground(activeTheme()));
     painter.drawRoundedRect(QRectF(QPointF(0, 0), logical), kPanelRadius, kPanelRadius);
     painter.setFont(font);
     const QRectF textRect(paddingX, paddingY, logical.width() - 2 * paddingX, metrics.height());
-    drawPanelText(painter, textRect, Qt::AlignCenter, text, m_settings.panelText(Settings::kPanelValueGrey),
+    drawPanelText(painter, textRect, Qt::AlignCenter, text, m_settings.panelText(activeTheme().valueGrey),
                   m_settings.overlayOutline);
     painter.end();
 
@@ -847,8 +871,8 @@ void ViewerWindow::updateNavigationButtons()
         return;
     const int pixels = int(std::lround(kNavigationButtonSize * devicePixelRatio()));
     const bool pressed = m_pressZone != Zone::None && m_pressZone == m_hoverZone && !m_pressMoved;
-    const QColor disc = pressed ? m_settings.highlightTile(false) : m_settings.panelBackground();
-    const QColor ink = m_settings.panelText(Settings::kPanelValueGrey);
+    const QColor disc = pressed ? m_settings.highlightTile(false) : m_settings.panelBackground(activeTheme());
+    const QColor ink = m_settings.panelText(activeTheme().valueGrey);
     m_renderer.setOverlay(Renderer::NavigationButtonLayer,
                           m_hoverZone == Zone::Previous || m_hoverZone == Zone::Next
                               ? navigationButton(m_hoverZone == Zone::Next, pixels, disc, ink)

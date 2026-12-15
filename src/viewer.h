@@ -24,6 +24,7 @@
 // Comparison (compare.h).
 #pragma once
 
+#include "appearance.h" // activeTheme(), the theme over the image and of the menus (D-164)
 #include "cache.h"
 #include "colorpicker.h"
 #ifdef IMAGEVIEWER_COMPARISON
@@ -424,7 +425,7 @@ private:
     static std::optional<Glyph> menuGlyphFor(Command command);
     QAction *addCommand(QMenu *menu, Command command);
     QMenu *addSubmenu(QMenu *menu, const QString &title, Glyph glyph); // a submenu's row, with its glyph
-    void styleMenu(QMenu &menu); // the menus' look (MenuStyle::panelFor(), D-161), on the menu and its submenus
+    void styleMenu(QMenu &menu); // the menus' look (MenuStyle::panelFor(), D-161, D-164), on the menu and its submenus
     void popUpMenu(QMenu &menu, const QPoint &globalPos); // shows a menu of ours, then runs its choice
     void showContextMenu(const QPoint &globalPos);
     void fillViewMenu(QMenu *view, bool menuBar); // the menu bar's has Full Screen in its Window menu

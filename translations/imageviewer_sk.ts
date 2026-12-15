@@ -359,7 +359,7 @@
     </message>
     <message>
         <source>Application interface</source>
-        <extracomment>The Settings group of the window&apos;s own options: its size, its position, the grid lines over the image.</extracomment>
+        <extracomment>The Settings group of the window&apos;s own options: its size, its position, the theme, the grid lines over the image.</extracomment>
         <translation>Rozhranie aplikácie</translation>
     </message>
     <message>
@@ -662,6 +662,23 @@
         <source>Show how to switch between A and B when Toggle A/B starts</source>
         <extracomment>&quot;Toggle A/B&quot; is the A/B comparison&apos;s mode, named as in its menu.</extracomment>
         <translation>Pri spustení režimu Striedanie A/B ukázať, ako prepínať medzi A a B</translation>
+    </message>
+    <message>
+        <source>Follow system</source>
+        <extracomment>The application&apos;s theme: light or dark as the operating system is, following its changes.</extracomment>
+        <translation>Podľa systému</translation>
+    </message>
+    <message>
+        <source>Light theme</source>
+        <translation>Svetlý motív</translation>
+    </message>
+    <message>
+        <source>Dark theme</source>
+        <translation>Tmavý motív</translation>
+    </message>
+    <message>
+        <source>Theme:</source>
+        <translation>Motív:</translation>
     </message>
     <message>
         <source>All supported formats</source>

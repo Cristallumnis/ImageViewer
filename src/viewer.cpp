@@ -183,6 +183,13 @@ ViewerWindow::ViewerWindow(QVulkanInstance *vulkan)
         updateOverlay();
         updateNavigationButtons();
     });
+    // What is drawn over the image, the menus and the background in the theme the application is in
+    // (D-164): drawn again when it follows the system's scheme or another theme is chosen.
+    setThemeListener([this] {
+        updateOverlay();
+        updateNavigationButtons();
+        requestUpdate();
+    });
     // The macOS application menu quits without closing the window first.
     connect(qGuiApp, &QCoreApplication::aboutToQuit, this, &ViewerWindow::saveSession);
 }
@@ -193,6 +200,7 @@ ViewerWindow::~ViewerWindow()
     // application menu quits that way) and emits visibilityChanged, when this object's
     // members are already destroyed: none of the handlers below may run from here on.
     disconnect(this, nullptr, this, nullptr);
+    setThemeListener(nullptr);
     // Every task of the window's pools ends here, before any member goes, whatever the order of
     // their declarations: thumbnails not started yet are not decoded, the running ones are
     // waited for, as is the decode, the copy, the next frame and a stopped animation's trim.
@@ -589,9 +597,10 @@ Renderer::Frame ViewerWindow::imageFrame() const
     frame.contentPeak = m_image.maxComponent;
     frame.contentLuminancePeak = m_image.maxLuminance;
     frame.absoluteLuminance = m_image.colour.isAbsolute();
-    frame.background[0] = float(m_settings.background.redF());
-    frame.background[1] = float(m_settings.background.greenF());
-    frame.background[2] = float(m_settings.background.blueF());
+    const QColor background = m_settings.background(activeTheme()); // the theme's own (D-164)
+    frame.background[0] = float(background.redF());
+    frame.background[1] = float(background.greenF());
+    frame.background[2] = float(background.blueF());
     frame.checkerboard = m_settings.checkerboard && m_image.hasAlpha;
     // The second colour is the background made lighter (dark backgrounds) or darker; the color
     // picker's checks use it whether the checkerboard is on or not (D-115).
@@ -743,6 +752,8 @@ void ViewerWindow::applySettings(const Settings &settings)
     }
     if (settings.fontSize != previous.fontSize)
         applyFontSize(settings.fontSize); // the panels follow below: their keys hold the font
+    if (settings.theme != previous.theme)
+        applyTheme(settings.theme); // the panels, the menus and the background follow below (D-164)
     if (settings.pointerAutoHide != previous.pointerAutoHide || settings.autoHideMs != previous.autoHideMs)
         pointerActive();
     if (settings.slideshowSeconds != previous.slideshowSeconds)

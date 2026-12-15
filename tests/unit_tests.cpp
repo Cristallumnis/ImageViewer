@@ -15,6 +15,7 @@
 #include "gallery.h"
 #include "histogram.h"
 #include "magnifier.h"
+#include "appearance.h" // isPaletteOf(), the themes (D-164)
 #include "menustyle.h"
 #include "slideshow.h"
 #include "toolbar.h"
@@ -485,6 +486,27 @@ private Q_SLOTS:
         QVERIFY(m_gallery->contains(QPointF(311 + middle, rect.top() + 4))); // the pointer stays over it
         // Its neighbours unmoved upward: their bottom on the same line.
         QVERIFY(red(hovered, 9, 148) && !red(hovered, 9, 151) && !red(hovered, 9, 51));
+    }
+
+    // The bar in the theme the window gives (the owner, D-164): black at the overlay layers' opacity in
+    // the dark theme, white in the light one, drawn again when the theme changes.
+    void theBarIsTheThemes()
+    {
+        QSignalSpy texture(m_gallery.get(), &Gallery::textureChanged);
+        m_gallery->update(scene());
+        QTRY_VERIFY(m_gallery->idle());
+        m_gallery->update(scene());
+        const auto bar = [&texture] {
+            const QImage image = texture.last().first().value<QImage>();
+            return image.pixelColor(3, image.height() / 2); // between the bar's end and the first thumbnail
+        };
+        QCOMPARE(bar(), QColor(0, 0, 0, 191));
+        Gallery::Scene light = scene();
+        light.theme = &kLightTheme;
+        const qsizetype drawn = texture.size();
+        m_gallery->update(light);
+        QCOMPARE(texture.size(), drawn + 1);
+        QCOMPARE(bar(), QColor(255, 255, 255, 191));
     }
 
 private:
@@ -1040,8 +1062,9 @@ class MenuStyleTest : public QObject {
     static MenuStyle::Look look()
     {
         MenuStyle::Look l;
-        l.panel = QColor(MenuStyle::kPanel);
+        l.panel = QColor(kDarkTheme.menuPanel);
         l.ink = QColor(240, 240, 240, 255);
+        l.key = QColor(190, 190, 190, 255);
         l.on = QColor(0, 200, 0, 179);
         l.hover = QColor(0, 0, 220, 128);
         l.font = QGuiApplication::font();
@@ -1060,24 +1083,63 @@ class MenuStyleTest : public QObject {
     }
 
 private Q_SLOTS:
-    void panelIsTheDarkSchemesWindow()
+    void panelIsTheThemesWindow()
     {
-        // The menus on the window colour of the system's dark scheme, as the dialogs (the owner,
-        // D-161), opaque; kPanel where the palette is not dark, the rows' light ink kept legible.
+        // The menus on the window colour of the theme's scheme, as the dialogs (the owner, D-161, D-164),
+        // opaque; the theme's own grey where the palette is of the other scheme (high contrast), the rows'
+        // ink kept legible: #3f3f3f in the dark theme, its reverse #c0c0c0 in the light one.
         QPalette dark;
         dark.setColor(QPalette::Window, QColor(0x1e, 0x1e, 0x1e));
         dark.setColor(QPalette::WindowText, Qt::white);
-        QCOMPARE(MenuStyle::panelFor(dark), QColor(0x1e, 0x1e, 0x1e));
+        QCOMPARE(MenuStyle::panelFor(dark, kDarkTheme), QColor(0x1e, 0x1e, 0x1e));
+        QCOMPARE(MenuStyle::panelFor(dark, kLightTheme), QColor(0xc0, 0xc0, 0xc0));
         dark.setColor(QPalette::Window, QColor(0x32, 0x32, 0x32, 200));
-        QCOMPARE(MenuStyle::panelFor(dark), QColor(0x32, 0x32, 0x32)); // opaque whatever its alpha
+        QCOMPARE(MenuStyle::panelFor(dark, kDarkTheme), QColor(0x32, 0x32, 0x32)); // opaque whatever its alpha
         QPalette light; // Windows 10's style keeps a light palette under the dark scheme
         light.setColor(QPalette::Window, QColor(0xf0, 0xf0, 0xf0));
         light.setColor(QPalette::WindowText, Qt::black);
-        QCOMPARE(MenuStyle::panelFor(light), QColor(MenuStyle::kPanel));
-        QPalette inverted; // dark, but under darker text: not a dark scheme's
+        QCOMPARE(MenuStyle::panelFor(light, kDarkTheme), QColor(0x3f, 0x3f, 0x3f));
+        QCOMPARE(MenuStyle::panelFor(light, kLightTheme), QColor(0xf0, 0xf0, 0xf0));
+        QPalette inverted; // dark, but under darker text: neither scheme's
         inverted.setColor(QPalette::Window, QColor(0x40, 0x40, 0x40));
         inverted.setColor(QPalette::WindowText, Qt::black);
-        QCOMPARE(MenuStyle::panelFor(inverted), QColor(MenuStyle::kPanel));
+        QCOMPARE(MenuStyle::panelFor(inverted, kDarkTheme), QColor(0x3f, 0x3f, 0x3f));
+        QCOMPARE(MenuStyle::panelFor(inverted, kLightTheme), QColor(0xc0, 0xc0, 0xc0));
+    }
+    void lightThemeIsTheDarksReverse()
+    {
+        // The two themes, each one block (the owner, D-164): the light one asks for the light scheme,
+        // and every grey of ours is the dark one's reverse but the background, #212121 and #d0d0d0.
+        QCOMPARE(kDarkTheme.scheme, Qt::ColorScheme::Dark);
+        QCOMPARE(kLightTheme.scheme, Qt::ColorScheme::Light);
+        QCOMPARE(kDarkTheme.panel, qRgb(0, 0, 0));
+        QCOMPARE(kLightTheme.panel, qRgb(255, 255, 255));
+        QCOMPARE(kLightTheme.valueGrey, 255 - kDarkTheme.valueGrey);
+        QCOMPARE(kLightTheme.labelGrey, 255 - kDarkTheme.labelGrey);
+        QCOMPARE(kLightTheme.mark, qRgb(0, 0, 0));
+        QCOMPARE(kDarkTheme.mark, qRgb(255, 255, 255));
+        QCOMPARE(qGray(kLightTheme.menuPanel), 255 - qGray(kDarkTheme.menuPanel));
+        QCOMPARE(kDarkTheme.background, qRgb(0x21, 0x21, 0x21));
+        QCOMPARE(kLightTheme.background, qRgb(0xd0, 0xd0, 0xd0));
+        // A theme's panels at the overlay layers' opacity, 75 % at first in both; a background each.
+        Settings settings;
+        QCOMPARE(settings.backgroundOpacity, 75);
+        QCOMPARE(settings.theme, ThemeMode::System);
+        QCOMPARE(settings.panelBackground(kDarkTheme), QColor(0, 0, 0, 191));
+        QCOMPARE(settings.panelBackground(kLightTheme), QColor(255, 255, 255, 191));
+        settings.lightBackground = Qt::white;
+        QCOMPARE(settings.background(kLightTheme), QColor(Qt::white));
+        QCOMPARE(settings.background(kDarkTheme), QColor(0x21, 0x21, 0x21));
+        // A palette of each scheme, and one of neither.
+        QPalette palette;
+        palette.setColor(QPalette::Window, QColor(239, 239, 239));
+        palette.setColor(QPalette::WindowText, Qt::black);
+        QVERIFY(isPaletteOf(palette, kLightTheme) && !isPaletteOf(palette, kDarkTheme));
+        palette.setColor(QPalette::Window, QColor(50, 50, 50));
+        palette.setColor(QPalette::WindowText, QColor(240, 240, 240));
+        QVERIFY(isPaletteOf(palette, kDarkTheme) && !isPaletteOf(palette, kLightTheme));
+        palette.setColor(QPalette::WindowText, Qt::black);
+        QVERIFY(!isPaletteOf(palette, kDarkTheme) && !isPaletteOf(palette, kLightTheme));
     }
     void rowsAreTheMorePanelsRows()
     {
@@ -1917,6 +1979,51 @@ private Q_SLOTS:
 };
 #endif
 
+// The application's theme (the owner, D-164), run last: it sets the application's palette and style. The
+// offscreen platform names no scheme and gives a light palette whatever is asked, as a Linux desktop Qt
+// knows no theme of: the light theme takes it as it is ("soft"), the dark one imposes Qt's own dark palette
+// in Fusion ("hardcoded"), and choosing the light one again gives the system's palette back.
+class ThemeTest : public QObject {
+    Q_OBJECT
+
+private Q_SLOTS:
+    void theThemeChosenAndGivenBack()
+    {
+        int redrawn = 0;
+        setThemeListener([&redrawn] { ++redrawn; });
+        applyAppearance(FontSize::Small, ThemeMode::Light);
+        QCOMPARE(&activeTheme(), &kLightTheme);
+        QCOMPARE(QApplication::palette().color(QPalette::Window), QColor(239, 239, 239));
+        QVERIFY(!QCoreApplication::testAttribute(Qt::AA_SetPalette)); // the system's own
+        QCOMPARE(MenuStyle::panelFor(QApplication::palette(), activeTheme()), QColor(0xef, 0xef, 0xef));
+        QCOMPARE(redrawn, 1);
+
+        applyTheme(ThemeMode::Dark);
+        QCOMPARE(&activeTheme(), &kDarkTheme);
+        QCOMPARE(QApplication::palette().color(QPalette::Window), QColor(50, 50, 50)); // Qt's own, imposed
+        QVERIFY(QCoreApplication::testAttribute(Qt::AA_SetPalette));
+        QCOMPARE(QApplication::palette().color(QPalette::Disabled, QPalette::PlaceholderText),
+                 QApplication::palette().color(QPalette::Disabled, QPalette::Text)); // D-131
+        QCOMPARE(MenuStyle::panelFor(QApplication::palette(), activeTheme()), QColor(0x32, 0x32, 0x32));
+        QCOMPARE(redrawn, 2);
+
+        // Follow system, no scheme named: the dark theme, Qt's own dark palette imposed again.
+        applyTheme(ThemeMode::System);
+        QCOMPARE(&activeTheme(), &kDarkTheme);
+        QCOMPARE(QApplication::palette().color(QPalette::Window), QColor(50, 50, 50));
+        QCOMPARE(redrawn, 3);
+
+        applyTheme(ThemeMode::Light);
+        QCOMPARE(&activeTheme(), &kLightTheme);
+        QCOMPARE(QApplication::palette().color(QPalette::Window), QColor(239, 239, 239));
+        QVERIFY(!QCoreApplication::testAttribute(Qt::AA_SetPalette)); // given back, nothing of ours left
+        QCOMPARE(redrawn, 4);
+        applyTheme(ThemeMode::Light); // the same theme: nothing to do
+        QCOMPARE(redrawn, 4);
+        setThemeListener(nullptr);
+    }
+};
+
 int main(int argc, char **argv)
 {
     if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM"))
@@ -1963,6 +2070,10 @@ int main(int argc, char **argv)
         status |= QTest::qExec(&test, argc, argv);
     }
 #endif
+    {
+        ThemeTest test; // last: it sets the application's palette and style
+        status |= QTest::qExec(&test, argc, argv);
+    }
     return status;
 }
 

@@ -178,7 +178,8 @@ void Gallery::update(const Scene &scene)
     QString key = QStringLiteral("%1|%2|%3|%4|%5|%6|%7|%8|")
                       .arg(m_first).arg(shown).arg(m_hover).arg(scene.current).arg(dpr)
                       .arg(m_settings.backgroundOpacity).arg(zoom).arg(side)
-                  + m_settings.highlight.name(QColor::HexRgb) + (upward ? QStringLiteral("|above|") : QStringLiteral("|center|"));
+                  + m_settings.highlight.name(QColor::HexRgb) + QColor(scene.theme->panel).name(QColor::HexRgb)
+                  + (upward ? QStringLiteral("|above|") : QStringLiteral("|center|"));
     for (int i = 0; i < shown; ++i) { // which file, and its thumbnail's sharpness, if it is there yet
         const QString &path = m_files.at(fileAt(i));
         const auto thumbnail = m_thumbnails.constFind(path);
@@ -251,12 +252,13 @@ void Gallery::update(const Scene &scene)
     QPainterPath background;
     background.addRoundedRect(QRectF(0, above, rowWidth, barHeight), kPanelRadius, kPanelRadius);
     painter.setPen(Qt::NoPen);
-    painter.fillPath(background, m_settings.panelBackground()); // the one opacity over the image (D-114)
+    const Theme &theme = *scene.theme;
+    painter.fillPath(background, m_settings.panelBackground(theme)); // the one opacity over the image (D-114)
     if (m_hover >= 0) {
         QPainterPath tile;
         tile.addRoundedRect(tileOf(places.at(m_hover)), kPanelRadius / 2, kPanelRadius / 2);
         painter.setCompositionMode(QPainter::CompositionMode_Source);
-        painter.fillPath(tile, m_settings.panelBackground());
+        painter.fillPath(tile, m_settings.panelBackground(theme));
         painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
         background = background.united(tile);
     }
@@ -288,7 +290,9 @@ void Gallery::update(const Scene &scene)
         }
         const QImage thumbnail = m_thumbnails.value(path).image;
         if (thumbnail.isNull()) {
-            painter.setBrush(QColor(255, 255, 255, 28)); // still being decoded, or unreadable
+            QColor unread(theme.mark); // still being decoded, or unreadable: a faint tile
+            unread.setAlpha(28);
+            painter.setBrush(unread);
             painter.drawRoundedRect(place, kPanelRadius / 2, kPanelRadius / 2);
         } else {
             const QSizeF fitted = QSizeF(thumbnail.size()).scaled(place.size(), Qt::KeepAspectRatio);

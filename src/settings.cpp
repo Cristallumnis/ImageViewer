@@ -54,6 +54,8 @@ constexpr std::pair<GridLineSize, const char *> kGridLineSizes[] = {
     {GridLineSize::Small, "small"}, {GridLineSize::Medium, "medium"}, {GridLineSize::Large, "large"}};
 constexpr std::pair<GalleryZoomPosition, const char *> kGalleryZoomPositions[] = {
     {GalleryZoomPosition::Above, "above"}, {GalleryZoomPosition::Center, "center"}};
+constexpr std::pair<ThemeMode, const char *> kThemes[] = {
+    {ThemeMode::System, "system"}, {ThemeMode::Light, "light"}, {ThemeMode::Dark, "dark"}};
 constexpr std::pair<FontSize, const char *> kFontSizes[] = {
     {FontSize::Small, "small"}, {FontSize::Medium, "medium"}, {FontSize::Large, "large"}};
 
@@ -231,7 +233,9 @@ Settings Settings::load()
     s.welcomeScreen = boolValue(store, QStringLiteral("app/welcomeScreen"), defaults.welcomeScreen);
     s.autoHideMs = timeValue(store, QStringLiteral("app/autoHideMs"), defaults.autoHideMs, kMinAutoHideMs, kMaxAutoHideMs);
 
-    s.background = colorValue(store, QStringLiteral("window/background"), defaults.background);
+    s.theme = fromKey(kThemes, store.value(QStringLiteral("window/theme")).toString(), defaults.theme);
+    s.darkBackground = colorValue(store, QStringLiteral("window/darkBackground"), defaults.darkBackground);
+    s.lightBackground = colorValue(store, QStringLiteral("window/lightBackground"), defaults.lightBackground);
     s.checkerboard = boolValue(store, QStringLiteral("window/checkerboard"), defaults.checkerboard);
     s.rememberGeometry = boolValue(store, QStringLiteral("window/rememberGeometry"), defaults.rememberGeometry);
     s.fitMode = fromKey(kFitModes, store.value(QStringLiteral("view/fitMode")).toString(), defaults.fitMode);
@@ -389,7 +393,9 @@ void Settings::save() const
     store.setValue(QStringLiteral("app/reopenLastImage"), reopenLastImage);
     store.setValue(QStringLiteral("app/welcomeScreen"), welcomeScreen);
     store.setValue(QStringLiteral("app/autoHideMs"), autoHideMs);
-    store.setValue(QStringLiteral("window/background"), background.name(QColor::HexRgb));
+    store.setValue(QStringLiteral("window/theme"), QString::fromLatin1(keyOf(kThemes, theme)));
+    store.setValue(QStringLiteral("window/darkBackground"), darkBackground.name(QColor::HexRgb));
+    store.setValue(QStringLiteral("window/lightBackground"), lightBackground.name(QColor::HexRgb));
     store.setValue(QStringLiteral("window/checkerboard"), checkerboard);
     store.setValue(QStringLiteral("window/rememberGeometry"), rememberGeometry);
     store.setValue(QStringLiteral("view/fitMode"), QString::fromLatin1(keyOf(kFitModes, fitMode)));

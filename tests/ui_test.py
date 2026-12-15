@@ -269,7 +269,7 @@ try:
 
             # A notice is a panel of its own, 8 px above the information panel (D-81, D-149): down
             # the window's left margin, just inside both panels' padding, the rows of their dark
-            # background (black at 70 % over #212121) come in two runs, 8 px apart.
+            # background (black at 75 % over #212121, D-164) come in two runs, 8 px apart.
             def panel_runs():
                 shot = grab()
                 if shot is None:

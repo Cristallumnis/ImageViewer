@@ -152,7 +152,7 @@ void drawHistogram(QPainter &painter, const QRectF &rect, const Histogram &histo
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setPen(Qt::NoPen);
     painter.setBrush(plot);
-    painter.drawRoundedRect(rect, 4, 4);
+    painter.drawRoundedRect(rect, kHistogramRadius, kHistogramRadius);
     if (histogram.isEmpty()) {
         painter.restore();
         return;
