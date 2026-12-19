@@ -68,7 +68,7 @@ ColorPicker::Look ViewerWindow::pickerLook() const
     look.panel = m_settings.panelBackground(activeTheme());
     look.ink = m_settings.panelText(activeTheme().valueGrey);
     look.label = m_settings.panelText(activeTheme().labelGrey);
-    look.hover = m_settings.highlightTile(true); // the gallery's hovered tile (D-114)
+    look.hover = m_settings.highlightTile(activeTheme(), true); // the gallery's hovered tile (D-114)
     look.font = QGuiApplication::font();
     look.radius = kPanelRadius;
     return look;

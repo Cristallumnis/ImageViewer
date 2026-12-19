@@ -100,7 +100,8 @@ void ViewerWindow::placeComparison(Renderer::Frame *frame) const
         frame->secondCheckerCells[0] = float(m_second.width * bScale / cell);
         frame->secondCheckerCells[1] = float(m_second.height * bScale / cell);
     }
-    // The wipe's divider with its handle at the window's middle; side by side, a line where the halves meet.
+    // The wipe's divider over the two images with its handle at its middle (D-165); side by side, a line
+    // where the halves meet.
     const double divider = layout.dividerX >= 0.0 ? layout.dividerX : layout.border;
     if (divider >= 0.0) {
         frame->dividerX = divider;
@@ -109,7 +110,9 @@ void ViewerWindow::placeComparison(Renderer::Frame *frame) const
         frame->dividerOpacity = float(m_settings.textOpacity) / 100.0f;
         frame->dividerLine = float(std::max(1.0, std::round(dpr)));
         frame->dividerHandle = layout.dividerX >= 0.0 ? float(std::round(kHandleRadius * dpr)) : 0.0f;
-        frame->dividerHandleY = float(std::round(deviceSize().height() / 2.0));
+        frame->dividerTop = float(layout.dividerSpan.top());
+        frame->dividerBottom = float(layout.dividerSpan.bottom());
+        frame->dividerHandleY = float(std::round(layout.dividerSpan.center().y()));
     }
     // The color picker's loupe reads the image whose side holds the pointer, beyond its edge too, as A's
     // alone (placePicker(), D-140); where neither shows, nothing: never the image hidden there.
@@ -285,11 +288,16 @@ bool ViewerWindow::overDivider(const QPointF &position) const
 {
     if (!secondShown() || m_comparison.mode() != Comparison::Mode::Wipe || !m_pointerIn)
         return false;
-    const double dpr = devicePixelRatio();
-    const double x = std::round(m_comparison.divider() * deviceSize().width()) / dpr;
-    const QPointF handle(x, std::round(deviceSize().height() / 2.0) / dpr);
+    // Its line, as tall as the images (D-165), and its handle at the line's middle, as placeComparison().
+    const Comparison::Layout layout = comparisonLayout(imageRect());
+    if (layout.dividerX < 0.0)
+        return false;
+    const double dpr = devicePixelRatio(), x = layout.dividerX / dpr;
+    const double top = layout.dividerSpan.top() / dpr, bottom = layout.dividerSpan.bottom() / dpr;
+    const QPointF handle(x, std::round(layout.dividerSpan.center().y()) / dpr);
     const QPointF d = position - handle;
-    return std::abs(position.x() - x) <= kDividerReach
+    return (std::abs(position.x() - x) <= kDividerReach && position.y() >= top - kDividerReach
+            && position.y() <= bottom + kDividerReach)
            || std::hypot(d.x(), d.y()) <= kHandleRadius + kDividerReach;
 }
 
@@ -306,9 +314,10 @@ bool ViewerWindow::dragDivider(const QPointF &position)
 {
     if (!m_dividerDrag)
         return false;
-    const double width = deviceSize().width();
-    if (width > 0.0)
-        m_comparison.setDivider(position.x() * devicePixelRatio() / width);
+    // Across the two images alone (D-165): 0 at the left end of its reach, 1 at its right.
+    const QRectF span = comparisonLayout(imageRect()).dividerSpan;
+    if (span.width() > 0.0)
+        m_comparison.setDivider((position.x() * devicePixelRatio() - span.left()) / span.width());
     requestUpdate();
     return true;
 }

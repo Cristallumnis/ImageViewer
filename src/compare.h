@@ -34,8 +34,8 @@ public:
     void swap();
     bool swapped() const { return m_swapped; }
     bool showsSecond() const { return m_showsSecond; }
-    // The wipe's divider across the window, 0 to 1 of its width (the middle at first): it stays where it
-    // was left, in proportion, as the window changes size.
+    // The wipe's divider across the two images, 0 to 1 of their width in the window (the middle at first,
+    // the owner, D-165): it stays where it was left, in proportion, as the window or the zoom changes it.
     double divider() const { return m_divider; }
     void setDivider(double fraction);
 
@@ -85,6 +85,9 @@ public:
         bool difference = false; // ΔE_ITP where both land
         double dividerX = -1.0;  // the wipe's divider; < 0: none
         double border = -1.0;    // side by side: where the halves meet; < 0: none
+        // Where the divider's line runs, top to bottom: the wipe's within the two images' place in the
+        // window, which its reach spans across (the owner, D-165); side by side's, the window's height.
+        QRectF dividerSpan;
     };
     Layout layout(const QRectF &aRect, const QSizeF &bSize, const QSizeF &window) const;
     // The view the image is laid out in: half the window in side by side, the window otherwise.

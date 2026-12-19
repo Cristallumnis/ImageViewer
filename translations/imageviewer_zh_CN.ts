@@ -541,7 +541,7 @@
     </message>
     <message>
         <source>Control the magnifier&apos;s zoom with the mouse wheel, and its radius with %1 + mouse wheel.</source>
-        <extracomment>A note under the magnifier&apos;s settings. %1 is the modifier key as the system names it, &quot;Ctrl&quot; or &quot;⌘&quot;.</extracomment>
+        <extracomment>The tooltip of the magnifier&apos;s settings. %1 is the modifier key as the system names it, &quot;Ctrl&quot; or &quot;⌘&quot;.</extracomment>
         <translation>用鼠标滚轮控制放大镜的缩放，用 %1 + 鼠标滚轮控制其半径。</translation>
     </message>
     <message>

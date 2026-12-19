@@ -1127,6 +1127,17 @@ private Q_SLOTS:
         QCOMPARE(settings.theme, ThemeMode::System);
         QCOMPARE(settings.panelBackground(kDarkTheme), QColor(0, 0, 0, 191));
         QCOMPARE(settings.panelBackground(kLightTheme), QColor(255, 255, 255, 191));
+        // The highlight's tiles and our tooltips, made for the dark theme, 10 % darker in the light one
+        // (the owner, D-165): each component times 0.9, the opacity kept.
+        QCOMPARE(kDarkTheme.shade, 1.0);
+        QCOMPARE(kLightTheme.shade, 0.9);
+        QCOMPARE(settings.highlight, QColor(80, 200, 120));
+        QCOMPARE(settings.highlightTile(kDarkTheme, false), QColor(80, 200, 120, 191));
+        QCOMPARE(settings.highlightTile(kDarkTheme, true), QColor(80, 200, 120, 140));
+        QCOMPARE(settings.highlightTile(kLightTheme, false), QColor(72, 180, 108, 191));
+        QCOMPARE(settings.highlightTile(kLightTheme, true), QColor(72, 180, 108, 140));
+        QCOMPARE(settings.tooltipBackground(kDarkTheme), QColor(0, 0, 0, 191));
+        QCOMPARE(settings.tooltipBackground(kLightTheme), QColor(230, 230, 230, 191));
         settings.lightBackground = Qt::white;
         QCOMPARE(settings.background(kLightTheme), QColor(Qt::white));
         QCOMPARE(settings.background(kDarkTheme), QColor(0x21, 0x21, 0x21));
@@ -1815,7 +1826,8 @@ private Q_SLOTS:
     }
 
     // Each mode's places for A and B: the wipe cuts the window at the divider, A at its left until
-    // Shift+A; the toggle shows one; side by side lays A out in one half and B in the other at the
+    // Shift+A, the divider across the images and as tall as they are, as far as the window shows them
+    // (D-165); the toggle shows one; side by side lays A out in one half and B in the other at the
     // same place; the difference covers A's rectangle.
     void eachModeHasItsPlaces()
     {
@@ -1827,6 +1839,7 @@ private Q_SLOTS:
         Comparison::Layout l = c.layout(a, QSizeF(1600, 1000), window);
         QCOMPARE(l.b, a);
         QCOMPARE(l.dividerX, 500.0);
+        QCOMPARE(l.dividerSpan, a);
         QCOMPARE(l.clipA, QRectF(0, 0, 500, 600));
         QCOMPARE(l.clipB, QRectF(500, 0, 500, 600));
         QCOMPARE(Comparison::imageAt(l, QPointF(499.5, 300)), 'A');
@@ -1837,9 +1850,23 @@ private Q_SLOTS:
         c.setDivider(0.25);
         c.swap();
         l = c.layout(a, QSizeF(1600, 1000), window);
-        QCOMPARE(l.dividerX, 250.0);
-        QCOMPARE(l.clipB, QRectF(0, 0, 250, 600));
+        QCOMPARE(l.dividerX, 300.0); // a quarter of the images' width, from their left edge
+        QCOMPARE(l.clipB, QRectF(0, 0, 300, 600));
         QCOMPARE(Comparison::imageAt(l, QPointF(200, 300)), 'B');
+        QCOMPARE(Comparison::sideAt(l, QPointF(50, 300)), 'B'); // beside the images, the side's background
+        // B narrower than A, inside it: the divider spans A, the taller and the wider.
+        l = c.layout(a, QSizeF(400, 500), window);
+        QCOMPARE(l.b, QRectF(300, 50, 400, 500));
+        QCOMPARE(l.dividerSpan, a);
+        // Larger than the window: the window's part of them.
+        const QRectF zoomed(-500, -300, 2000, 1200);
+        l = c.layout(zoomed, QSizeF(1600, 1000), window);
+        QCOMPARE(l.dividerSpan, QRectF(QPointF(), window));
+        QCOMPARE(l.dividerX, 250.0);
+        // Half of them in it: across that half alone.
+        l = c.layout(zoomed.translated(1000, 0), QSizeF(1600, 1000), window);
+        QCOMPARE(l.dividerSpan, QRectF(500, 0, 500, 600));
+        QCOMPARE(l.dividerX, 625.0);
         c.setDivider(7.0);
         QCOMPARE(c.divider(), 1.0);
         c.setDivider(std::numeric_limits<double>::quiet_NaN());
@@ -1872,6 +1899,7 @@ private Q_SLOTS:
         QCOMPARE(l.clipA, QRectF(0, 0, 500, 600));
         QCOMPARE(l.clipB, QRectF(500, 0, 500, 600));
         QCOMPARE(l.border, 500.0);
+        QCOMPARE(l.dividerSpan, QRectF(QPointF(), window)); // the line between the halves, the window's height
         c.swap(); // A in the right half, laid out there by the window (viewOrigin())
         QCOMPARE(c.viewOrigin(QSizeF(1001, 600)), QPointF(501, 0));
         l = c.layout(half.translated(500, 0), QSizeF(800, 800), window);

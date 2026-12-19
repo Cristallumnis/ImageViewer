@@ -541,7 +541,7 @@
     </message>
     <message>
         <source>Control the magnifier&apos;s zoom with the mouse wheel, and its radius with %1 + mouse wheel.</source>
-        <extracomment>A note under the magnifier&apos;s settings. %1 is the modifier key as the system names it, &quot;Ctrl&quot; or &quot;⌘&quot;.</extracomment>
+        <extracomment>The tooltip of the magnifier&apos;s settings. %1 is the modifier key as the system names it, &quot;Ctrl&quot; or &quot;⌘&quot;.</extracomment>
         <translation>মাউস হুইল দিয়ে বিবর্ধকের জুম এবং %1 + মাউস হুইল দিয়ে এর ব্যাসার্ধ নিয়ন্ত্রণ করুন।</translation>
     </message>
     <message>

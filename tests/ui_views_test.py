@@ -871,8 +871,9 @@ try:
             # 8. The A/B comparison (D-138, D-140, D-142), where this build has it (IMAGEVIEWER_COMPARISON):
             # A with no B opens B's dialog; B, upscaled 2x beside A's folder, follows A by name ("_up") and
             # 100 % becomes B's pixels (A 320 px wide); the wipe's divider at the middle with its handle,
-            # dragged; Shift+A swaps the sides; the toggle shows one image, Shift+A the other, and its hint
-            # how (D-145); the toolbar button's tooltip names A, its key, and side by side from its menu,
+            # as tall as the images, dragged, stopping at their edge (D-165); Shift+A swaps the sides; the
+            # toggle shows one image, Shift+A the other, and its hint how (D-145); the toolbar button's
+            # tooltip names A, its key, and side by side from its menu,
             # each in its half; Show Comparison from it turns it off and on; the
             # difference in ΔE_ITP's band; the mode shown, chosen again, turns it off; the color picker
             # reads B; Right shows the next pair, and an A with no B alone with the label, until its B is
@@ -937,14 +938,29 @@ try:
                 wait_until("the labels name A and B", lambda: "labels: A · a1.png | B · a1_up.png" in log_text()[before:])
                 handle = colour_at((cx, cy))
                 if handle is None or min(handle[0]) < 200:
-                    fail(f"no divider's handle in the panels' grey at the window's middle: {handle}")
+                    fail(f"no divider's handle in the panels' grey at the images' middle: {handle}")
+
+                def divider_near(px, *ys):
+                    """On each row, the lightest pixel within 3 px of x = px, by its darkest component."""
+                    shot = grab()
+                    return None if shot is None else [int(shot[py, px - 3:px + 4, :3].min(axis=1).max()) for py in ys]
+                # The divider as tall as the images (240 px), not the window (the owner, D-165).
+                rows = divider_near(cx, cy - 100, cy - 140)
+                if rows is None or rows[0] < 200 or rows[1] > 100:
+                    fail(f"the divider not as tall as the images: within them, above them {rows}")
                 xdotool("mousemove", "--sync", str(cx), str(cy))
                 xdotool("mousedown", "1")
                 for step in range(1, 11):
-                    xdotool("mousemove", "--sync", str(cx + 10 * step), str(cy))
+                    xdotool("mousemove", "--sync", str(cx + 30 * step), str(cy))
+                # Dragged past the images, it stops at their right edge (D-165): A up to it, then the background.
+                wait_until("the divider dragged past the images: at their edge",
+                           lambda: shows((cx + 150, cy + 60, "a1"), (cx + 170, cy + 60, None)))
+                for step in range(1, 21):
+                    xdotool("mousemove", "--sync", str(cx + 300 - 10 * step), str(cy))
                 xdotool("mouseup", "1")
-                wait_until("the divider dragged 100 px to the right: A up to it",
-                           lambda: re.search(r"divider 0\.5[0-9]", log_text()[before:]) is not None
+                # 100 px right of the middle: 260 of the images' 320 px from their left edge.
+                wait_until("the divider dragged back to 100 px right of the middle: A up to it",
+                           lambda: re.search(r"divider 0\.81", log_text()[before:]) is not None
                            and shows((cx + 60, cy, "a1"), (cx + 130, cy, "a1_up")))
                 mark = len(log_text())
                 xdotool("mousemove", "--sync", str(cx - 200), str(cy - 150))  # off the divider

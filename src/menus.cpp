@@ -229,8 +229,8 @@ void ViewerWindow::styleMenu(QMenu &menu)
     // read at every menu so that it follows the system's changes.
     const Theme &theme = activeTheme();
     const MenuStyle::Look look{MenuStyle::panelFor(QApplication::palette(), theme), m_settings.panelText(theme.valueGrey),
-                               m_settings.panelText(theme.labelGrey), m_settings.highlightTile(false),
-                               m_settings.highlightTile(true), QGuiApplication::font(), kPanelRadius};
+                               m_settings.panelText(theme.labelGrey), m_settings.highlightTile(theme, false),
+                               m_settings.highlightTile(theme, true), QGuiApplication::font(), kPanelRadius};
     if (look.panel != m_menuStyle.look().panel)
         qCInfo(lcCommands).noquote() << "menu panel" << look.panel.name();
     m_menuStyle.setLook(look);

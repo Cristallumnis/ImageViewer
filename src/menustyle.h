@@ -29,8 +29,8 @@ public:
         QColor panel; // behind the rows, opaque (panelFor())
         QColor ink;   // the glyphs and the names (the theme's panel text, at its opacity)
         QColor key;   // the keys (the theme's panel labels, at the text's opacity, D-49)
-        QColor on;    // the disc behind a switch that is on (Settings::highlightTile(false))
-        QColor hover; // behind the row under the pointer (Settings::highlightTile(true))
+        QColor on;    // the disc behind a switch that is on (Settings::highlightTile(theme, false))
+        QColor hover; // behind the row under the pointer (Settings::highlightTile(theme, true))
         QFont font;   // the rows' (the panels' own, QGuiApplication::font())
         double radius = 8.0; // the panel's corners (kPanelRadius)
         bool operator==(const Look &) const = default;

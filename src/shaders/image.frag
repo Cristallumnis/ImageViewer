@@ -59,7 +59,8 @@ layout(std140, binding = 0) uniform Params {
     // firstToSecondY.xy: the second's texture coordinates at the image's (u, v); firstToSecondY.z 1: both on
     // one grid, texel for texel. divider.x the divider's centre (device pixels, < 0: none), divider.y its
     // width, divider.z its round handle's radius (0: none), divider.w the handle's centre's y; dividerLook.x
-    // its grey (sRGB-encoded), dividerLook.y its opacity, dividerLook.z the width of the line beside it (edgeOf()).
+    // its grey (sRGB-encoded), dividerLook.y its opacity, dividerLook.z the width of the line beside it (edgeOf());
+    // dividerSpan.x the top of its line, dividerSpan.y its bottom (device pixels; rows as within()'s).
     vec4 compare;
     vec4 secondRect;
     vec4 secondUvMap;
@@ -71,6 +72,7 @@ layout(std140, binding = 0) uniform Params {
     vec4 firstToSecondY;
     vec4 divider;
     vec4 dividerLook;
+    vec4 dividerSpan;
 };
 
 layout(binding = 1) uniform sampler2D tex; // the image
@@ -369,7 +371,7 @@ vec3 divided(vec2 p, vec3 rgb)
     if (divider.x < 0.0)
         return rgb;
     float dx = abs(p.x - divider.x), halfWidth = 0.5 * divider.y;
-    if (dx < halfWidth + dividerLook.z)
+    if (dx < halfWidth + dividerLook.z && p.y >= dividerSpan.x && p.y < dividerSpan.y)
         rgb = overUi(rgb, dx < halfWidth ? vec4(vec3(dividerLook.x), 1.0) * dividerLook.y : edgeOf(dividerLook.x, 0.6), true);
     if (divider.z <= 0.0)
         return rgb;

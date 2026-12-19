@@ -285,7 +285,7 @@ void Gallery::update(const Scene &scene)
         // One colour behind the current thumbnail and the hovered one, at the background's opacity;
         // the hovered one a little fainter, unless it is the current one (the toolbars' discs alike).
         if (fileAt(i) == scene.current || i == m_hover) {
-            painter.setBrush(m_settings.highlightTile(fileAt(i) != scene.current));
+            painter.setBrush(m_settings.highlightTile(*scene.theme, fileAt(i) != scene.current));
             painter.drawRoundedRect(tileOf(place), kPanelRadius / 2, kPanelRadius / 2);
         }
         const QImage thumbnail = m_thumbnails.value(path).image;

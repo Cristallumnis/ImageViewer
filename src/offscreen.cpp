@@ -54,6 +54,7 @@ struct Uniforms {
     float firstToSecondY[4]; // ... + v * xy; z: 1 = one grid
     float divider[4];        // x: its centre (< 0: none), y: its width, z: the handle's radius, w: its centre's y
     float dividerLook[4];    // x: its grey (sRGB-encoded), y: its opacity, z: the dark line's width
+    float dividerSpan[4];    // x: its line's top, y: its bottom, device pixels; zw: unused
 };
 
 void putRect(const QRectF &r, float *out)
@@ -123,6 +124,8 @@ void setSecond(Uniforms *u, const Renderer::Frame &frame, const Renderer::Output
     u->dividerLook[0] = frame.dividerGrey;
     u->dividerLook[1] = frame.dividerOpacity;
     u->dividerLook[2] = std::max(0.0f, frame.dividerLine);
+    u->dividerSpan[0] = frame.dividerTop;
+    u->dividerSpan[1] = frame.dividerBottom;
 }
 
 // Mirrors color::applyOutputStage(); the PQ terms of the EETF are precomputed here.

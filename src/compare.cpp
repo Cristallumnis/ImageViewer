@@ -224,11 +224,17 @@ Comparison::Layout Comparison::layout(const QRectF &aRect, const QSizeF &bSize, 
     switch (m_mode) {
     case Mode::Wipe: {
         l.b = placeInside(aRect, bSize);
-        const double x = std::round(m_divider * window.width());
+        // The divider as tall as the taller image and across the two alone, as far as the window shows
+        // them, never beside them (the owner, D-165); the window where it shows neither.
+        QRectF span = l.a.united(l.b).intersected(whole);
+        if (span.isEmpty())
+            span = whole;
+        const double x = std::round(span.left() + m_divider * span.width());
         const QRectF left(0.0, 0.0, x, window.height()), right(x, 0.0, window.width() - x, window.height());
         l.clipA = m_swapped ? right : left;
         l.clipB = m_swapped ? left : right;
         l.dividerX = x;
+        l.dividerSpan = span;
         break;
     }
     case Mode::Toggle:
@@ -243,6 +249,7 @@ Comparison::Layout Comparison::layout(const QRectF &aRect, const QSizeF &bSize, 
         l.clipA = m_swapped ? rightHalf : leftHalf;
         l.clipB = m_swapped ? leftHalf : rightHalf;
         l.border = window.width() / 2.0;
+        l.dividerSpan = whole;
         break;
     }
     case Mode::Difference:

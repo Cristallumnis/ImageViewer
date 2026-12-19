@@ -129,8 +129,8 @@ Toolbar::Look ViewerWindow::toolbarLook() const
     look.names = m_settings.toolbarNames;
     look.panel = m_settings.panelBackground(activeTheme());
     look.ink = m_settings.panelText(activeTheme().valueGrey);
-    look.on = m_settings.highlightTile(false); // as the gallery's current thumbnail and hovered one (D-114)
-    look.hover = m_settings.highlightTile(true);
+    look.on = m_settings.highlightTile(activeTheme(), false); // as the gallery's current thumbnail and hovered one (D-114)
+    look.hover = m_settings.highlightTile(activeTheme(), true);
     look.font = QGuiApplication::font(); // the panels' own, the names a little smaller
     if (look.font.pointSizeF() > 0)
         look.font.setPointSizeF(look.font.pointSizeF() * 0.85);
@@ -297,9 +297,9 @@ void ViewerWindow::showTip(TipSource source, const QString &text, const QRectF &
             painter.setPen(Qt::NoPen);
             const QRectF box(QPointF(0, 0), logical);
             const double radius = std::min(kPanelRadius, logical.height() / 2);
-            painter.setBrush(m_settings.panelBackground(activeTheme()));
+            painter.setBrush(m_settings.tooltipBackground(activeTheme()));
             painter.drawRoundedRect(box, radius, radius);
-            painter.setBrush(m_settings.highlightTile(true));
+            painter.setBrush(m_settings.highlightTile(activeTheme(), true));
             painter.drawRoundedRect(box, radius, radius);
             painter.setFont(font);
             painter.setPen(m_settings.panelText(activeTheme().valueGrey));

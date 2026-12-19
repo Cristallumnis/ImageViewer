@@ -526,7 +526,7 @@ void ViewerWindow::updateOverlay()
                 m_histogramChoice = value.adjusted(-4.0, -1.0, 4.0, 1.0);
                 if (m_histogramChoiceHover) { // as a hovered button
                     painter.setPen(Qt::NoPen);
-                    painter.setBrush(m_settings.highlightTile(true));
+                    painter.setBrush(m_settings.highlightTile(activeTheme(), true));
                     painter.drawRoundedRect(m_histogramChoice, kPanelRadius / 2, kPanelRadius / 2);
                 }
                 const QRectF text = rtl ? value.adjusted(14.0, 0, 0, 0) : value.adjusted(0, 0, -14.0, 0);
@@ -871,7 +871,7 @@ void ViewerWindow::updateNavigationButtons()
         return;
     const int pixels = int(std::lround(kNavigationButtonSize * devicePixelRatio()));
     const bool pressed = m_pressZone != Zone::None && m_pressZone == m_hoverZone && !m_pressMoved;
-    const QColor disc = pressed ? m_settings.highlightTile(false) : m_settings.panelBackground(activeTheme());
+    const QColor disc = pressed ? m_settings.highlightTile(activeTheme(), false) : m_settings.panelBackground(activeTheme());
     const QColor ink = m_settings.panelText(activeTheme().valueGrey);
     m_renderer.setOverlay(Renderer::NavigationButtonLayer,
                           m_hoverZone == Zone::Previous || m_hoverZone == Zone::Next

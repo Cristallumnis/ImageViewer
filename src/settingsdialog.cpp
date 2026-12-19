@@ -163,9 +163,7 @@ void SettingsDialog::buildUi()
     //: The Settings group of the window's own options: its size, its position, the theme, the grid lines over the image.
     auto *frameBox = new QGroupBox(tr("Application interface"));
     auto *frameForm = new QFormLayout(frameBox);
-    m_rememberGeometry = new QCheckBox(tr("Remember the window size and position"));
-    frameForm->addRow(m_rememberGeometry);
-    // The theme, the group's second row (the owner, D-164): the system's, followed as it changes, or
+    // The theme, the group's first row (the owner, D-164, D-165): the system's, followed as it changes, or
     // light or dark whatever the system's.
     m_theme = new QComboBox;
     //: The application's theme: light or dark as the operating system is, following its changes.
@@ -197,6 +195,9 @@ void SettingsDialog::buildUi()
     windowFitRow->addWidget(m_windowFitPercent);
     windowFitRow->addStretch();
     frameForm->addRow(windowFitLabel, windowFitRow);
+    // Remembering the window's size and place, the group's third row (the owner, D-165).
+    m_rememberGeometry = new QCheckBox(tr("Remember the window size and position"));
+    frameForm->addRow(m_rememberGeometry);
     connect(m_windowFit, &QComboBox::currentIndexChanged, this,
             [this] { m_windowFitPercent->setEnabled(WindowFit(m_windowFit->currentData().toInt()) != WindowFit::Never); });
     // The grid lines over the image, the group's last row (the owner, D-132): how many parts, and beside
@@ -253,8 +254,8 @@ void SettingsDialog::buildUi()
     zoomForm->addRow(m_enlargeSmall);
     m_lockZoom = new QCheckBox; // its text names the command's shortcut (refreshShortcutTexts)
     zoomForm->addRow(m_lockZoom);
-    // The magnifier, the group's last rows: its zoom, then its radius, and a note on the wheel,
-    // which changes both over the lens (the owner, D-125 to D-127).
+    // The magnifier, the group's last rows: its zoom, then its radius, each with a tooltip on the wheel,
+    // which changes both over the lens (the owner, D-125 to D-127; a tooltip, not a row, D-165).
     m_magnifierZoom = new QComboBox;
     for (const int factor : Magnifier::kFactors)
         m_magnifierZoom->addItem(magnifierZoomText(factor), factor);
@@ -266,12 +267,14 @@ void SettingsDialog::buildUi()
     QString ctrl = QKeySequence(Qt::CTRL | Qt::Key_A).toString(QKeySequence::NativeText).chopped(1);
     if (ctrl.endsWith(u'+'))
         ctrl.chop(1);
-    //: A note under the magnifier's settings. %1 is the modifier key as the system names it, "Ctrl" or "⌘".
-    auto *magnifierNote = new QLabel(tr("Control the magnifier's zoom with the mouse wheel, and its radius with "
-                                        "%1 + mouse wheel.").arg(ctrl));
-    magnifierNote->setWordWrap(true);
-    magnifierNote->setForegroundRole(QPalette::PlaceholderText); // secondary, but still read by screen readers
-    zoomForm->addRow(magnifierNote);
+    //: The tooltip of the magnifier's settings. %1 is the modifier key as the system names it, "Ctrl" or "⌘".
+    const QString magnifierTip = tr("Control the magnifier's zoom with the mouse wheel, and its radius with "
+                                    "%1 + mouse wheel.").arg(ctrl);
+    for (QWidget *field : {static_cast<QWidget *>(m_magnifierZoom), static_cast<QWidget *>(m_magnifierRadius)}) {
+        field->setToolTip(magnifierTip);
+        if (QWidget *label = zoomForm->labelForField(field))
+            label->setToolTip(magnifierTip);
+    }
     windowLayout->addWidget(zoomBox);
     // One opacity for every background and one for every text and icon over the image, and one
     // delay for everything that hides while the pointer is still (D-113, D-114).
