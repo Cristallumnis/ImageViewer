@@ -82,7 +82,7 @@ struct Theme {
     QRgb mark;              // what stands out of a panel, faintly: an unread thumbnail's tile
     QRgb background;        // the window's background at first (Settings::background(), one per theme)
     QRgb menuPanel;         // the menus' panel where the palette is not of this scheme (high contrast)
-    double shade;           // what the highlight's tiles and our tooltips are darkened by (D-165)
+    int highlightOpacity;   // points of opacity the highlight's tiles and our tooltips take over the panels' (D-165)
     bool operator==(const Theme &) const = default;
 };
 // What the application looked like until 1.5: black panels, light text, the system's dark scheme
@@ -94,9 +94,10 @@ inline constexpr Theme kDarkTheme{.scheme = Qt::ColorScheme::Dark,
                                   .mark = qRgb(0xff, 0xff, 0xff),
                                   .background = qRgb(0x21, 0x21, 0x21),
                                   .menuPanel = qRgb(0x3f, 0x3f, 0x3f),
-                                  .shade = 1.0};
+                                  .highlightOpacity = 0};
 // Its reverse: white panels, dark text (255 less each grey), the system's light scheme; the highlight's
-// tiles and our tooltips, made for the dark theme, 10 % darker (the owner, D-165).
+// tiles and our tooltips, made for the dark theme, 10 points more opaque, so darker over white (the
+// owner, D-165).
 inline constexpr Theme kLightTheme{.scheme = Qt::ColorScheme::Light,
                                    .panel = qRgb(0xff, 0xff, 0xff),
                                    .valueGrey = 15,
@@ -104,7 +105,7 @@ inline constexpr Theme kLightTheme{.scheme = Qt::ColorScheme::Light,
                                    .mark = qRgb(0x00, 0x00, 0x00),
                                    .background = qRgb(0xd0, 0xd0, 0xd0),
                                    .menuPanel = qRgb(0xc0, 0xc0, 0xc0),
-                                   .shade = 0.9};
+                                   .highlightOpacity = 10};
 
 // Preferences the user sets (Settings dialog and a few toggles that persist).
 struct Settings {
@@ -228,21 +229,14 @@ struct Settings {
         return theme.scheme == Qt::ColorScheme::Light ? lightBackground : darkBackground;
     }
     // The highlight colour at the background's opacity (what is current, a switch that is on), or
-    // kHoverFade fainter (what is under the pointer): the gallery's tiles, the toolbars' discs and the
-    // menus' rows alike; darker by the theme's shade (D-165).
+    // kHoverFade fainter (what is under the pointer): the gallery's tiles, the toolbars' discs, the
+    // menus' rows and our tooltips alike; the theme's highlightOpacity more opaque (D-165).
     QColor highlightTile(const Theme &theme, bool hovered) const
     {
-        QColor tile = shaded(highlight, theme);
-        tile.setAlpha(int(std::lround(std::max(0, backgroundOpacity - (hovered ? kHoverFade : 0)) * 2.55)));
+        QColor tile = highlight;
+        const int opacity = backgroundOpacity - (hovered ? kHoverFade : 0) + theme.highlightOpacity;
+        tile.setAlpha(int(std::lround(std::clamp(opacity, 0, 100) * 2.55)));
         return tile;
-    }
-    // Our tooltips' panel, under the hovered tile: the panels' darker by the theme's shade (D-165).
-    QColor tooltipBackground(const Theme &theme) const { return shaded(panelBackground(theme), theme); }
-    // `colour` darker by the theme's shade: each of its sRGB components times it, its alpha kept (D-165).
-    static QColor shaded(const QColor &colour, const Theme &theme)
-    {
-        const auto shade = [&](int component) { return int(std::lround(component * theme.shade)); };
-        return QColor(shade(colour.red()), shade(colour.green()), shade(colour.blue()), colour.alpha());
     }
     // The grid lines' parts across the image (0: none), and a line's width and a dash's length in
     // logical pixels (D-132).

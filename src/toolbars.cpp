@@ -297,7 +297,7 @@ void ViewerWindow::showTip(TipSource source, const QString &text, const QRectF &
             painter.setPen(Qt::NoPen);
             const QRectF box(QPointF(0, 0), logical);
             const double radius = std::min(kPanelRadius, logical.height() / 2);
-            painter.setBrush(m_settings.tooltipBackground(activeTheme()));
+            painter.setBrush(m_settings.panelBackground(activeTheme()));
             painter.drawRoundedRect(box, radius, radius);
             painter.setBrush(m_settings.highlightTile(activeTheme(), true));
             painter.drawRoundedRect(box, radius, radius);

@@ -1127,17 +1127,19 @@ private Q_SLOTS:
         QCOMPARE(settings.theme, ThemeMode::System);
         QCOMPARE(settings.panelBackground(kDarkTheme), QColor(0, 0, 0, 191));
         QCOMPARE(settings.panelBackground(kLightTheme), QColor(255, 255, 255, 191));
-        // The highlight's tiles and our tooltips, made for the dark theme, 10 % darker in the light one
-        // (the owner, D-165): each component times 0.9, the opacity kept.
-        QCOMPARE(kDarkTheme.shade, 1.0);
-        QCOMPARE(kLightTheme.shade, 0.9);
+        // The highlight's tiles and our tooltips, made for the dark theme, darker over the light one's
+        // white (the owner, D-165): their colour as it is, 10 points more opaque, within 100 %.
+        QCOMPARE(kDarkTheme.highlightOpacity, 0);
+        QCOMPARE(kLightTheme.highlightOpacity, 10);
         QCOMPARE(settings.highlight, QColor(80, 200, 120));
-        QCOMPARE(settings.highlightTile(kDarkTheme, false), QColor(80, 200, 120, 191));
-        QCOMPARE(settings.highlightTile(kDarkTheme, true), QColor(80, 200, 120, 140));
-        QCOMPARE(settings.highlightTile(kLightTheme, false), QColor(72, 180, 108, 191));
-        QCOMPARE(settings.highlightTile(kLightTheme, true), QColor(72, 180, 108, 140));
-        QCOMPARE(settings.tooltipBackground(kDarkTheme), QColor(0, 0, 0, 191));
-        QCOMPARE(settings.tooltipBackground(kLightTheme), QColor(230, 230, 230, 191));
+        QCOMPARE(settings.highlightTile(kDarkTheme, false), QColor(80, 200, 120, 191));  // 75 %
+        QCOMPARE(settings.highlightTile(kDarkTheme, true), QColor(80, 200, 120, 140));   // 55 %
+        QCOMPARE(settings.highlightTile(kLightTheme, false), QColor(80, 200, 120, 217)); // 85 %
+        QCOMPARE(settings.highlightTile(kLightTheme, true), QColor(80, 200, 120, 166));  // 65 %
+        Settings opaque;
+        opaque.backgroundOpacity = 100;
+        QCOMPARE(opaque.highlightTile(kLightTheme, false).alpha(), 255);
+        QCOMPARE(opaque.highlightTile(kLightTheme, true).alpha(), int(std::lround(90 * 2.55))); // 90 %
         settings.lightBackground = Qt::white;
         QCOMPARE(settings.background(kLightTheme), QColor(Qt::white));
         QCOMPARE(settings.background(kDarkTheme), QColor(0x21, 0x21, 0x21));
@@ -1828,7 +1830,7 @@ private Q_SLOTS:
     // Each mode's places for A and B: the wipe cuts the window at the divider, A at its left until
     // Shift+A, the divider across the images and as tall as they are, as far as the window shows them
     // (D-165); the toggle shows one; side by side lays A out in one half and B in the other at the
-    // same place; the difference covers A's rectangle.
+    // same place, the line between them as tall as they are (D-165); the difference covers A's rectangle.
     void eachModeHasItsPlaces()
     {
         const QSizeF window(1000, 600);
@@ -1899,7 +1901,7 @@ private Q_SLOTS:
         QCOMPARE(l.clipA, QRectF(0, 0, 500, 600));
         QCOMPARE(l.clipB, QRectF(500, 0, 500, 600));
         QCOMPARE(l.border, 500.0);
-        QCOMPARE(l.dividerSpan, QRectF(QPointF(), window)); // the line between the halves, the window's height
+        QCOMPARE(l.dividerSpan, QRectF(50, 100, 900, 400)); // the line between the halves as tall as the images
         c.swap(); // A in the right half, laid out there by the window (viewOrigin())
         QCOMPARE(c.viewOrigin(QSizeF(1001, 600)), QPointF(501, 0));
         l = c.layout(half.translated(500, 0), QSizeF(800, 800), window);

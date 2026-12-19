@@ -100,8 +100,8 @@ void ViewerWindow::placeComparison(Renderer::Frame *frame) const
         frame->secondCheckerCells[0] = float(m_second.width * bScale / cell);
         frame->secondCheckerCells[1] = float(m_second.height * bScale / cell);
     }
-    // The wipe's divider over the two images with its handle at its middle (D-165); side by side, a line
-    // where the halves meet.
+    // The wipe's divider over the two images with its handle at its middle; side by side, a line where the
+    // halves meet; each as tall as the images (D-165).
     const double divider = layout.dividerX >= 0.0 ? layout.dividerX : layout.border;
     if (divider >= 0.0) {
         frame->dividerX = divider;

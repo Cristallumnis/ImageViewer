@@ -873,7 +873,7 @@ try:
             # 100 % becomes B's pixels (A 320 px wide); the wipe's divider at the middle with its handle,
             # as tall as the images, dragged, stopping at their edge (D-165); Shift+A swaps the sides; the
             # toggle shows one image, Shift+A the other, and its hint how (D-145); the toolbar button's
-            # tooltip names A, its key, and side by side from its menu,
+            # tooltip names A, its key, and side by side from its menu, its line as tall as the images,
             # each in its half; Show Comparison from it turns it off and on; the
             # difference in ΔE_ITP's band; the mode shown, chosen again, turns it off; the color picker
             # reads B; Right shows the next pair, and an A with no B alone with the label, until its B is
@@ -1099,6 +1099,10 @@ try:
                 wait_until("Side by Side from the toolbar button's menu: A in the left half, B in the right",
                            lambda: "mode side by side" in log_text()[mark:]
                            and shows((x + w // 4, cy, "a1"), (x + 3 * w // 4, cy, "a1_up"), (cx - 2, cy + 130, None)))
+                # The line between the halves as tall as the images (240 px), as the wipe's (the owner, D-165).
+                rows = divider_near(cx, cy - 100, cy - 140)
+                if rows is None or rows[0] < 200 or rows[1] > 100:
+                    fail(f"side by side's line not as tall as the images: within them, above them {rows}")
                 focus_viewer()
                 # Side by side: the panel describes the half under the pointer, B with its place (D-160).
                 mark = len(log_text())

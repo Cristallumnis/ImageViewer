@@ -85,8 +85,8 @@ public:
         bool difference = false; // ΔE_ITP where both land
         double dividerX = -1.0;  // the wipe's divider; < 0: none
         double border = -1.0;    // side by side: where the halves meet; < 0: none
-        // Where the divider's line runs, top to bottom: the wipe's within the two images' place in the
-        // window, which its reach spans across (the owner, D-165); side by side's, the window's height.
+        // Where the divider's line runs, top to bottom: within the two images' place in the window, in the
+        // wipe and side by side alike, and across it the wipe's reach (the owner, D-165).
         QRectF dividerSpan;
     };
     Layout layout(const QRectF &aRect, const QSizeF &bSize, const QSizeF &window) const;
