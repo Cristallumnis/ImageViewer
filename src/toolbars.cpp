@@ -333,6 +333,17 @@ void ViewerWindow::hideTip(TipSource source)
     requestUpdate();
 }
 
+void ViewerWindow::redrawTip()
+{
+    // Its colours are the theme's (D-164): a tooltip shown while the application changes theme (Follow
+    // system, the system switching scheme) is drawn again, where it is and for the time it has left.
+    if (m_tipSource == TipSource::None)
+        return;
+    m_tipSize = QSize();
+    const QString text = m_tipText;
+    showTip(m_tipSource, text, m_tipAnchor, m_tipPlace);
+}
+
 void ViewerWindow::tipExpired()
 {
     // Hidden after kTooltipTimeoutMs, as every tooltip of the application (the owner, D-154), and not
