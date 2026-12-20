@@ -1827,8 +1827,8 @@ private Q_SLOTS:
         QCOMPARE(Comparison::unitFactor(QSizeF(), QSizeF(10, 10)), 1.0);
     }
 
-    // Side by side's line (the owner, D-165): as tall as the images, growing as they grow (zoom in) and
-    // staying as they shrink (zoom out), for one pair in one window; anew for another, or when side by
+    // Side by side's line (the owner, D-165, D-167): as tall as the images, following them as they grow
+    // (zoom in) and shrink again, never shorter than as first drawn, for one pair in one window; anew for another, or when side by
     // side or the comparison starts again.
     void sideBySidesLineNeverShrinks()
     {
@@ -1839,7 +1839,9 @@ private Q_SLOTS:
         QCOMPARE(c.holdLine(drawn, "a|b|1000x600"), drawn);
         QCOMPARE(c.holdLine(smaller, "a|b|1000x600"), drawn); // zoomed out: the line stays
         QCOMPARE(c.holdLine(larger, "a|b|1000x600"), larger); // zoomed in: it grows
-        QCOMPARE(c.holdLine(smaller, "a|b|1000x600"), larger);
+        QCOMPARE(c.holdLine(drawn.united(smaller.adjusted(-60, -60, 60, 60)), "a|b|1000x600"),
+                 drawn.united(smaller.adjusted(-60, -60, 60, 60))); // zoomed out again: it follows
+        QCOMPARE(c.holdLine(smaller, "a|b|1000x600"), drawn); // down to the line as first drawn
         QCOMPARE(c.holdLine(smaller, "a|c|1000x600"), smaller); // another pair
         QCOMPARE(c.holdLine(drawn, "a|c|1000x600"), drawn);
         QCOMPARE(c.holdLine(smaller, "a|c|1200x600"), smaller); // another window

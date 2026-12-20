@@ -1105,7 +1105,8 @@ try:
                 if rows is None or rows[0] < 200 or rows[1] > 100:
                     fail(f"side by side's line not as tall as the images: within them, above them {rows}")
                 # Zoomed out, the images shrink and the line stays as drawn; zoomed in past it, the line
-                # grows with them; out again, it stays (the owner, D-165).
+                # grows with them; out again, it follows them back down to its first height (the owner,
+                # D-165, D-167).
                 focus_viewer()
                 xdotool("key", "minus")  # 80 %: the images 192 px tall
                 wait_until("side by side zoomed out: the images shorter, the line as it was",
@@ -1117,9 +1118,10 @@ try:
                            lambda: shows((x + w // 4, cy - 145, "a1"))
                            and (divider_near(cx, cy - 145) or [0])[0] >= 200)
                 xdotool("key", "minus")  # 100 % again
-                wait_until("side by side back to 100 %: the line stays as tall",
+                wait_until("side by side back to 100 %: the line back to the images' height",
                            lambda: shows((x + w // 4, cy - 125, None), (x + w // 4, cy - 110, "a1"))
-                           and (divider_near(cx, cy - 145) or [0])[0] >= 200)
+                           and (lambda r: r is not None and r[0] >= 200 and r[1] <= 100)(
+                               divider_near(cx, cy - 100, cy - 140)))
                 # Side by side: the panel describes the half under the pointer, B with its place (D-160).
                 mark = len(log_text())
                 xdotool("key", "p")
