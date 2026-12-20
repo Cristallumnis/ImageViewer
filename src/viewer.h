@@ -344,6 +344,7 @@ private:
     void showTip(TipSource source, const QString &text, const QRectF &anchor, TipPlace place); // anchor: logical pixels
     void hideTip(TipSource source = TipSource::None); // None: whichever shows
     void tipExpired(); // kTooltipTimeoutMs after it showed (D-154)
+    void redrawTip(); // the tooltip shown, drawn again in the theme now in effect (D-164)
     QRectF tipRect() const;         // device pixels; empty: none
     void showPendingTip();          // the pointer rests on a toolbar's button or a thumbnail
     void showToolbarTooltip();      // the hovered button's name and key

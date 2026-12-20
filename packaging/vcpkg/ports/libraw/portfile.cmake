@@ -1,13 +1,16 @@
 # ImageViewer overlay (D-46, D-67, D-74): vcpkg's port (baseline 0699a19d), LibRaw fetched by git at
 # the tag's commit, so the commit hash pins the source and scripts/update_dependencies.py moves it to
 # each release once it is past the cooldown. It exists to build LibRaw without JasPer (vcpkg's port
-# builds and ships it, D-74) at its latest release; our CVE-2026-111272 patch went with 0.22.3 (D-108).
+# builds and ships it, D-74) at its latest release, and for upstream's CR3 fixes that no release holds
+# yet (imageviewer-*, docs/PLAN.md section 15); our CVE-2026-111272 patch went with 0.22.3 (D-108).
 vcpkg_from_git(
     OUT_SOURCE_PATH SOURCE_PATH
     URL https://github.com/LibRaw/LibRaw
     REF cf02d66eb5c19d4e46df7aee0582e47a4918509a # 0.22.3
     FETCH_REF "${VERSION}"
     HEAD_REF master
+    PATCHES
+        imageviewer-cr3-bounds.patch # upstream 86c4d21, 42f89c1, 491ad23 (CVE-2026-150694, CVE-2026-150718), in no release yet
 )
 
 vcpkg_from_github(

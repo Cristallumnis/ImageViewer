@@ -188,6 +188,7 @@ ViewerWindow::ViewerWindow(QVulkanInstance *vulkan)
     setThemeListener([this] {
         updateOverlay();
         updateNavigationButtons();
+        redrawTip();
         requestUpdate();
     });
     // The macOS application menu quits without closing the window first.
