@@ -672,7 +672,7 @@ private:
     double comparisonUnit() const;            // A's zoom at 100 %: the larger image one pixel per device pixel
     QSizeF orientedSecondSize() const;        // B's texture as the view turns it
     Comparison::Layout comparisonLayout(const QRectF &aRect) const; // device pixels, A at `aRect`
-    void placeComparison(Renderer::Frame *frame) const;
+    void placeComparison(Renderer::Frame *frame); // holds side by side's line (D-165)
     void fillSecondStage(Renderer::Frame *frame) const; // B's peaks, for the output stage the panel describes
     void updateComparisonLabels();
     QRectF comparisonLabelsRect() const;      // device pixels; empty: none

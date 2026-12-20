@@ -50,13 +50,17 @@ void Comparison::setOn(bool on)
 {
     if (on && !m_on)
         m_showsSecond = false;
+    if (on != m_on)
+        m_line = QRectF(); // side by side's line drawn anew (D-165)
     m_on = on;
 }
 
 void Comparison::setMode(Mode mode)
 {
-    if (mode != m_mode)
+    if (mode != m_mode) {
         m_showsSecond = false;
+        m_line = QRectF(); // side by side's line drawn anew (D-165)
+    }
     m_mode = mode;
 }
 
@@ -282,6 +286,17 @@ char Comparison::sideAt(const Layout &layout, const QPointF &p)
     // The clips never overlap: the wipe and side by side cut the window in two, the toggle and the
     // difference give it to one.
     return holds(layout.clipB, p) ? 'B' : holds(layout.clipA, p) ? 'A' : 0;
+}
+
+QRectF Comparison::holdLine(const QRectF &span, const QString &key)
+{
+    if (key != m_lineKey || m_line.isEmpty()) {
+        m_lineKey = key;
+        m_line = span;
+    } else {
+        m_line = m_line.united(span);
+    }
+    return m_line;
 }
 
 char Comparison::imageAt(const Layout &layout, const QPointF &p)

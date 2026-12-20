@@ -874,6 +874,7 @@ try:
             # as tall as the images, dragged, stopping at their edge (D-165); Shift+A swaps the sides; the
             # toggle shows one image, Shift+A the other, and its hint how (D-145); the toolbar button's
             # tooltip names A, its key, and side by side from its menu, its line as tall as the images,
+            # never shorter when they shrink (D-165),
             # each in its half; Show Comparison from it turns it off and on; the
             # difference in ΔE_ITP's band; the mode shown, chosen again, turns it off; the color picker
             # reads B; Right shows the next pair, and an A with no B alone with the label, until its B is
@@ -1103,7 +1104,22 @@ try:
                 rows = divider_near(cx, cy - 100, cy - 140)
                 if rows is None or rows[0] < 200 or rows[1] > 100:
                     fail(f"side by side's line not as tall as the images: within them, above them {rows}")
+                # Zoomed out, the images shrink and the line stays as drawn; zoomed in past it, the line
+                # grows with them; out again, it stays (the owner, D-165).
                 focus_viewer()
+                xdotool("key", "minus")  # 80 %: the images 192 px tall
+                wait_until("side by side zoomed out: the images shorter, the line as it was",
+                           lambda: shows((x + w // 4, cy - 105, None), (x + w // 4, cy - 90, "a1"))
+                           and (divider_near(cx, cy - 110) or [0])[0] >= 200)
+                xdotool("key", "plus")
+                xdotool("key", "plus")  # 125 %: 300 px tall
+                wait_until("side by side zoomed in: the line as tall as the taller images",
+                           lambda: shows((x + w // 4, cy - 145, "a1"))
+                           and (divider_near(cx, cy - 145) or [0])[0] >= 200)
+                xdotool("key", "minus")  # 100 % again
+                wait_until("side by side back to 100 %: the line stays as tall",
+                           lambda: shows((x + w // 4, cy - 125, None), (x + w // 4, cy - 110, "a1"))
+                           and (divider_near(cx, cy - 145) or [0])[0] >= 200)
                 # Side by side: the panel describes the half under the pointer, B with its place (D-160).
                 mark = len(log_text())
                 xdotool("key", "p")

@@ -79,7 +79,7 @@ Comparison::Layout ViewerWindow::comparisonLayout(const QRectF &aRect) const
     return layout;
 }
 
-void ViewerWindow::placeComparison(Renderer::Frame *frame) const
+void ViewerWindow::placeComparison(Renderer::Frame *frame)
 {
     if (m_comparison.on())
         frame->overlayRects[Renderer::ComparisonLayer] = comparisonLabelsRect();
@@ -101,8 +101,17 @@ void ViewerWindow::placeComparison(Renderer::Frame *frame) const
         frame->secondCheckerCells[1] = float(m_second.height * bScale / cell);
     }
     // The wipe's divider over the two images with its handle at its middle; side by side, a line where the
-    // halves meet; each as tall as the images (D-165).
+    // halves meet; each as tall as the images, side by side's never shorter than it was drawn for this
+    // pair in this window, so that zooming out shrinks the images alone (the owner, D-165). Held where
+    // the images settle, not where they glide (D-114).
     const double divider = layout.dividerX >= 0.0 ? layout.dividerX : layout.border;
+    QRectF span = layout.dividerSpan;
+    if (layout.border >= 0.0) {
+        const QSizeF window = deviceSize();
+        const QString key = m_image.path + QLatin1Char('\n') + m_second.path + QLatin1Char('\n')
+                            + QString::number(window.width()) + QLatin1Char('x') + QString::number(window.height());
+        span = m_comparison.holdLine(comparisonLayout(imageRect()).dividerSpan, key);
+    }
     if (divider >= 0.0) {
         frame->dividerX = divider;
         frame->dividerWidth = float(std::round(2.0 * dpr));
@@ -110,9 +119,9 @@ void ViewerWindow::placeComparison(Renderer::Frame *frame) const
         frame->dividerOpacity = float(m_settings.textOpacity) / 100.0f;
         frame->dividerLine = float(std::max(1.0, std::round(dpr)));
         frame->dividerHandle = layout.dividerX >= 0.0 ? float(std::round(kHandleRadius * dpr)) : 0.0f;
-        frame->dividerTop = float(layout.dividerSpan.top());
-        frame->dividerBottom = float(layout.dividerSpan.bottom());
-        frame->dividerHandleY = float(std::round(layout.dividerSpan.center().y()));
+        frame->dividerTop = float(span.top());
+        frame->dividerBottom = float(span.bottom());
+        frame->dividerHandleY = float(std::round(span.center().y()));
     }
     // The color picker's loupe reads the image whose side holds the pointer, beyond its edge too, as A's
     // alone (placePicker(), D-140); where neither shows, nothing: never the image hidden there.

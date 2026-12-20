@@ -96,8 +96,8 @@ inline constexpr Theme kDarkTheme{.scheme = Qt::ColorScheme::Dark,
                                   .menuPanel = qRgb(0x3f, 0x3f, 0x3f),
                                   .highlightOpacity = 0};
 // Its reverse: white panels, dark text (255 less each grey), the system's light scheme; the highlight's
-// tiles and our tooltips, made for the dark theme, 10 points more opaque, so darker over white (the
-// owner, D-165).
+// tiles and our tooltips, made for the dark theme, 20 points more opaque, so darker over white (the
+// owner, D-165: 10, then 10 more).
 inline constexpr Theme kLightTheme{.scheme = Qt::ColorScheme::Light,
                                    .panel = qRgb(0xff, 0xff, 0xff),
                                    .valueGrey = 15,
@@ -105,7 +105,7 @@ inline constexpr Theme kLightTheme{.scheme = Qt::ColorScheme::Light,
                                    .mark = qRgb(0x00, 0x00, 0x00),
                                    .background = qRgb(0xd0, 0xd0, 0xd0),
                                    .menuPanel = qRgb(0xc0, 0xc0, 0xc0),
-                                   .highlightOpacity = 10};
+                                   .highlightOpacity = 20};
 
 // Preferences the user sets (Settings dialog and a few toggles that persist).
 struct Settings {

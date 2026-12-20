@@ -1128,18 +1128,18 @@ private Q_SLOTS:
         QCOMPARE(settings.panelBackground(kDarkTheme), QColor(0, 0, 0, 191));
         QCOMPARE(settings.panelBackground(kLightTheme), QColor(255, 255, 255, 191));
         // The highlight's tiles and our tooltips, made for the dark theme, darker over the light one's
-        // white (the owner, D-165): their colour as it is, 10 points more opaque, within 100 %.
+        // white (the owner, D-165): their colour as it is, 20 points more opaque, within 100 %.
         QCOMPARE(kDarkTheme.highlightOpacity, 0);
-        QCOMPARE(kLightTheme.highlightOpacity, 10);
+        QCOMPARE(kLightTheme.highlightOpacity, 20);
         QCOMPARE(settings.highlight, QColor(80, 200, 120));
         QCOMPARE(settings.highlightTile(kDarkTheme, false), QColor(80, 200, 120, 191));  // 75 %
         QCOMPARE(settings.highlightTile(kDarkTheme, true), QColor(80, 200, 120, 140));   // 55 %
-        QCOMPARE(settings.highlightTile(kLightTheme, false), QColor(80, 200, 120, 217)); // 85 %
-        QCOMPARE(settings.highlightTile(kLightTheme, true), QColor(80, 200, 120, 166));  // 65 %
+        QCOMPARE(settings.highlightTile(kLightTheme, false), QColor(80, 200, 120, 242)); // 95 %
+        QCOMPARE(settings.highlightTile(kLightTheme, true), QColor(80, 200, 120, 191));  // 75 %
         Settings opaque;
         opaque.backgroundOpacity = 100;
         QCOMPARE(opaque.highlightTile(kLightTheme, false).alpha(), 255);
-        QCOMPARE(opaque.highlightTile(kLightTheme, true).alpha(), int(std::lround(90 * 2.55))); // 90 %
+        QCOMPARE(opaque.highlightTile(kLightTheme, true).alpha(), 255); // 80 + 20 %
         settings.lightBackground = Qt::white;
         QCOMPARE(settings.background(kLightTheme), QColor(Qt::white));
         QCOMPARE(settings.background(kDarkTheme), QColor(0x21, 0x21, 0x21));
@@ -1825,6 +1825,32 @@ private Q_SLOTS:
         QCOMPARE(Comparison::unitFactor(QSizeF(1000, 500), QSizeF(500, 250)), 1.0);   // B smaller: A's own
         QCOMPARE(Comparison::unitFactor(QSizeF(1000, 500), QSizeF(1000, 1000)), 2.0); // B taller: by its height
         QCOMPARE(Comparison::unitFactor(QSizeF(), QSizeF(10, 10)), 1.0);
+    }
+
+    // Side by side's line (the owner, D-165): as tall as the images, growing as they grow (zoom in) and
+    // staying as they shrink (zoom out), for one pair in one window; anew for another, or when side by
+    // side or the comparison starts again.
+    void sideBySidesLineNeverShrinks()
+    {
+        Comparison c;
+        c.setOn(true);
+        c.setMode(Comparison::Mode::SideBySide);
+        const QRectF drawn(50, 100, 900, 400), smaller(150, 150, 700, 300), larger(0, 50, 1000, 500);
+        QCOMPARE(c.holdLine(drawn, "a|b|1000x600"), drawn);
+        QCOMPARE(c.holdLine(smaller, "a|b|1000x600"), drawn); // zoomed out: the line stays
+        QCOMPARE(c.holdLine(larger, "a|b|1000x600"), larger); // zoomed in: it grows
+        QCOMPARE(c.holdLine(smaller, "a|b|1000x600"), larger);
+        QCOMPARE(c.holdLine(smaller, "a|c|1000x600"), smaller); // another pair
+        QCOMPARE(c.holdLine(drawn, "a|c|1000x600"), drawn);
+        QCOMPARE(c.holdLine(smaller, "a|c|1200x600"), smaller); // another window
+        QCOMPARE(c.holdLine(drawn, "a|c|1200x600"), drawn);
+        c.setMode(Comparison::Mode::Wipe);
+        c.setMode(Comparison::Mode::SideBySide);
+        QCOMPARE(c.holdLine(smaller, "a|c|1200x600"), smaller); // side by side again
+        QCOMPARE(c.holdLine(drawn, "a|c|1200x600"), drawn);
+        c.setOn(false);
+        c.setOn(true);
+        QCOMPARE(c.holdLine(smaller, "a|c|1200x600"), smaller); // the comparison again
     }
 
     // Each mode's places for A and B: the wipe cuts the window at the divider, A at its left until
