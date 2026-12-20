@@ -99,10 +99,10 @@ public:
     static char sideAt(const Layout &layout, const QPointF &p);
     // Which image shows at `p`: 'A', 'B', or 0 for none.
     static char imageAt(const Layout &layout, const QPointF &p);
-    // Side by side's line as drawn (the owner, D-165): `span`, where the images lie this frame, joined to
-    // what the line already covered, so that it grows as they grow and stays as they shrink; started
-    // anew for another `key` (another pair, another window) and whenever the mode or the comparison
-    // starts again.
+    // Side by side's line as drawn (the owner, D-165, D-167): `span`, where the images lie this frame,
+    // joined to the line as first drawn, so that it follows them as they grow and shrink but never gets
+    // shorter than at its start; started anew for another `key` (another pair, another window) and
+    // whenever the mode or the comparison starts again.
     QRectF holdLine(const QRectF &span, const QString &key);
 
     // ΔE_ITP (ITU-R BT.2124) between two colours in linear scRGB working units, premultiplied (1.0: SDR
@@ -126,7 +126,7 @@ private:
     bool m_swapped = false;     // A and B change sides (wipe, side by side)
     bool m_showsSecond = false; // the toggle shows B
     double m_divider = 0.5;
-    QRectF m_line;     // side by side's line as drawn (holdLine())
+    QRectF m_line;     // side by side's line as first drawn (holdLine())
     QString m_lineKey; // ...for this pair in this window
     QString m_chosen;
     Pairing m_pairing;

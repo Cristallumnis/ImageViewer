@@ -293,10 +293,8 @@ QRectF Comparison::holdLine(const QRectF &span, const QString &key)
     if (key != m_lineKey || m_line.isEmpty()) {
         m_lineKey = key;
         m_line = span;
-    } else {
-        m_line = m_line.united(span);
     }
-    return m_line;
+    return m_line.united(span);
 }
 
 char Comparison::imageAt(const Layout &layout, const QPointF &p)
