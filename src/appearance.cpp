@@ -1,7 +1,8 @@
-// The interface's icons (decision D-86) and the user's font size (D-85). Our icons are the same on
-// Windows, macOS and Linux; everything else keeps each system's own look: its widget style, its
-// palette, its windows and dialogs, its typeface; always in the system's dark scheme, whatever
-// scheme the system itself is in, and where the system gives none, Qt's own (the owner, D-161).
+// The interface's icons (decision D-86), the application's theme (D-164) and the user's font size
+// (D-85). Our icons are the same on Windows, macOS and Linux; everything else keeps each system's own
+// look: its widget style, its palette, its windows and dialogs, its typeface; in the scheme of the theme
+// chosen, light or dark, the system's own when the two agree, and Qt's own palette where the system
+// refuses the scheme asked for (the owner, D-161, D-164).
 #include "appearance.h"
 
 #include "glyphs.h" // drawnIcon
@@ -21,11 +22,14 @@
 #include <QPalette>
 #include <QPixmap>
 #include <QProxyStyle>
+#include <qpa/qwindowsysteminterface.h>
 #include <QScreen>
 #include <QStyle>
 #include <QWidget>
 
 #include <algorithm>
+#include <optional>
+#include <tuple>
 #include <utility>
 
 Q_LOGGING_CATEGORY(lcAppearance, "imageviewer.appearance", QtWarningMsg)
@@ -221,20 +225,26 @@ const SystemFonts &systemFonts()
 }
 
 #ifndef Q_OS_MACOS
-// Qt's own dark palette, Fusion's, as Qt gives it where the system's theme has none of its own
-// (the GNOME family's light themes) `[code: qplatformtheme.cpp qt_fusionPalette()]`; and disabled
-// text's placeholder in disabled text's colour (D-131), which a palette set here keeps.
-QPalette darkPalette()
+// Qt's own palette in `scheme`, Fusion's, as Qt gives it where the system's theme has none of its own
+// (the GNOME family's themes of the other scheme) `[code: qplatformtheme.cpp qt_fusionPalette()]`; and
+// disabled text's placeholder in disabled text's colour (D-131), which a palette set here keeps.
+QPalette fusionPalette(Qt::ColorScheme scheme)
 {
-    const QColor windowText(240, 240, 240), window(50, 50, 50), disabledText(130, 130, 130);
+    const bool dark = scheme == Qt::ColorScheme::Dark;
+    const QColor windowText = dark ? QColor(240, 240, 240) : QColor(Qt::black);
+    const QColor window = dark ? QColor(50, 50, 50) : QColor(239, 239, 239);
+    const QColor base = dark ? window.darker(140) : QColor(Qt::white);
+    const QColor highlightedText = dark ? windowText : QColor(Qt::white);
+    const QColor disabledText = dark ? QColor(130, 130, 130) : QColor(190, 190, 190);
     const QColor highlight(48, 140, 198), disabledHighlight(145, 145, 145);
-    const QColor dark = window.darker(150), mid = window.darker(130), shadow = dark.darker(135);
-    QPalette palette(windowText, window, window.lighter(150), dark, mid, windowText, window.darker(140));
+    const QColor shade = window.darker(150), mid = window.darker(130), shadow = shade.darker(135);
+    QPalette palette(windowText, window, window.lighter(150), shade, mid, windowText, base);
     palette.setBrush(QPalette::Midlight, mid.lighter(110));
     palette.setBrush(QPalette::Button, window);
     palette.setBrush(QPalette::Shadow, shadow);
-    palette.setBrush(QPalette::HighlightedText, windowText);
-    palette.setBrush(QPalette::Link, highlight);
+    palette.setBrush(QPalette::HighlightedText, highlightedText);
+    if (dark) // a lighter blue than Qt::blue on a dark window, as Qt's
+        palette.setBrush(QPalette::Link, highlight);
     for (const QPalette::ColorGroup group : {QPalette::Active, QPalette::Inactive}) {
         palette.setBrush(group, QPalette::Highlight, highlight);
         palette.setBrush(group, QPalette::Accent, highlight);
@@ -254,54 +264,182 @@ QPalette darkPalette()
 }
 #endif
 
+bool highContrast()
+{
+    return QGuiApplication::styleHints()->accessibility()->contrastPreference() == Qt::ContrastPreference::HighContrast;
+}
+
+// The theme in effect, and what made it so.
+struct ThemeState {
+    ThemeMode mode = ThemeMode::System;
+    const Theme *active = &kDarkTheme;
+    FontSize fontSize = FontSize::Small;
+    bool imposed = false; // Qt's own palette, in Fusion, set by settle()
+    bool pending = false; // a settle() is queued
+    std::optional<std::tuple<ThemeMode, Qt::ColorScheme, bool>> settled; // what the last settle() saw
+    std::function<void()> listener;
+};
+
+ThemeState &themeState()
+{
+    static ThemeState state;
+    return state;
+}
+
+// The scheme asked of Qt for a theme chosen: none under ThemeMode::System, which follows the system's
+// (Qt 6.8+: Unknown removes the request) `[code: qstylehints.cpp setColorScheme()]`.
+Qt::ColorScheme requestedScheme(ThemeMode mode)
+{
+    switch (mode) {
+    case ThemeMode::Light: return Qt::ColorScheme::Light;
+    case ThemeMode::Dark: return Qt::ColorScheme::Dark;
+    case ThemeMode::System: break;
+    }
+    return Qt::ColorScheme::Unknown;
+}
+
+// The theme `mode` gives now: the one chosen, or the system's scheme as Qt reports it. Where the system
+// names none: under high contrast its own colours tell (Windows reports none then); elsewhere (a Linux
+// desktop Qt knows no theme of) the dark theme, the application's look until 1.5.
+const Theme &themeFor(ThemeMode mode)
+{
+    switch (mode) {
+    case ThemeMode::Light: return kLightTheme;
+    case ThemeMode::Dark: return kDarkTheme;
+    case ThemeMode::System: break;
+    }
+    switch (QGuiApplication::styleHints()->colorScheme()) {
+    case Qt::ColorScheme::Light: return kLightTheme;
+    case Qt::ColorScheme::Dark: return kDarkTheme;
+    case Qt::ColorScheme::Unknown: break;
+    }
+    return highContrast() && isLightPalette(QApplication::palette()) ? kLightTheme : kDarkTheme;
+}
+
+void applyFonts(FontSize size); // below
+
+// Puts the application in the theme its mode gives now, once Qt has given what it was asked for: the
+// system's own palette and style where they are of the theme's scheme ("soft", the owner); otherwise
+// Qt's own palette of that scheme, in Fusion, which takes it ("hardcoded", the owner): Windows 10's
+// style puts the light palette back under the dark scheme, a Linux desktop Qt knows no theme of ignores
+// the request. Never on macOS, which gives every scheme asked for, nor under high contrast, the user's
+// own colours. Done again whenever the system's scheme changes.
+void settle()
+{
+    ThemeState &state = themeState();
+    state.pending = false;
+    const bool contrast = highContrast();
+    const auto seen = std::make_tuple(state.mode, QGuiApplication::styleHints()->colorScheme(), contrast);
+    if (state.settled == seen)
+        return;
+    state.settled = seen;
+    bool restyled = false;
+#ifndef Q_OS_MACOS
+    if (state.imposed) { // the system's own palette and style again, to see what they give now
+        QApplication::setPalette(QPalette()); // no role of ours: the theme's palette, as Qt keeps it
+        QApplication::setStyle(new AppStyle);
+        state.imposed = false;
+        restyled = true;
+    }
+#endif
+    const Theme &theme = themeFor(state.mode);
+    const bool given = isPaletteOf(QApplication::palette(), theme);
+#ifndef Q_OS_MACOS
+    if (!given && !contrast) {
+        QApplication::setPalette(fusionPalette(theme.scheme));
+        QApplication::setStyle(new AppStyle(QStyleFactory::create(QStringLiteral("Fusion"))));
+        state.imposed = true;
+        restyled = true;
+    }
+#endif
+    if (restyled && state.fontSize != FontSize::Small) // a style set gives back the system's fonts of the widget classes
+        applyFonts(state.fontSize);
+    state.active = &theme;
+    static const char *const modes[] = {"following the system", "chosen", "chosen"};
+    const char *const name = theme.scheme == Qt::ColorScheme::Light ? "light" : "dark";
+    qCInfo(lcAppearance).noquote() << "theme:" << name << modes[int(state.mode)];
+    qCInfo(lcAppearance).noquote() << QStringLiteral("%1 palette:").arg(QLatin1StringView(name))
+                                   << (given            ? "the system's"
+                                       : state.imposed ? "Qt's own, in Fusion"
+                                       : contrast      ? "none, high contrast"
+                                                       : "none"); // macOS, where its own platform does not give it
+    if (state.listener)
+        state.listener();
+}
+
 } // namespace
 
-void applyAppearance(FontSize size)
+void applyAppearance(FontSize size, ThemeMode theme)
 {
-    // The system's dark scheme, whatever scheme the system is in (the owner, D-161): Qt's request,
-    // which macOS gives to every window, its menus and its file dialog, Windows 11 and Linux's
+    // The scheme of the theme chosen (the owner, D-164; always the dark one until then, D-161): Qt's
+    // request, which macOS gives to every window, its menus and its file dialog, Windows 11 and Linux's
     // GNOME family and KDE to every window Qt draws; a file dialog Windows or Linux draws keeps the
-    // system's own scheme. Logged as Qt gives it, at once and at each change.
+    // system's own scheme. Logged as Qt gives it, at once and at each change, and the theme settled
+    // again at each change, once Qt has done its part.
+    ThemeState &state = themeState();
+    state.mode = theme;
     QStyleHints *hints = QGuiApplication::styleHints();
-    const auto report = [hints] {
+    QObject::connect(hints, &QStyleHints::colorSchemeChanged, qApp, [](Qt::ColorScheme scheme) {
         static const char *const names[] = {"unknown", "light", "dark"};
-        qCInfo(lcAppearance).noquote() << "color scheme:" << names[int(hints->colorScheme())];
-    };
-    QObject::connect(hints, &QStyleHints::colorSchemeChanged, qApp, report);
-    hints->setColorScheme(Qt::ColorScheme::Dark);
+        qCInfo(lcAppearance).noquote() << "color scheme:" << names[int(scheme)];
+        if (!std::exchange(themeState().pending, true))
+            QMetaObject::invokeMethod(qApp, &settle, Qt::QueuedConnection);
+    });
+    hints->setColorScheme(requestedScheme(theme));
 #ifndef Q_OS_MACOS
-    // The theme's change delivered before the palette is read. Not on macOS, which always gives the
-    // dark scheme, and where an event delivered now (a file to open) would find no window yet.
-    QCoreApplication::processEvents();
+    // The theme's change delivered before the palette is read. Not on macOS, which gives every scheme
+    // asked for, and where an event delivered now (a file to open) would find no window yet.
+    QWindowSystemInterface::flushWindowSystemEvents(QEventLoop::ExcludeUserInputEvents);
 #endif
     QApplication::setStyle(new AppStyle); // the application owns it
-#ifndef Q_OS_MACOS
-    // Where the system gives no dark palette (Windows 10's style puts the light one back, a Linux
-    // desktop Qt knows no theme of ignores the request): Qt's own, in Fusion, which takes it, as Qt
-    // gives the GNOME family's light themes. Never under high contrast, the user's own colours.
-    const bool dark = isDarkPalette(QApplication::palette());
-    const bool highContrast = hints->accessibility()->contrastPreference() == Qt::ContrastPreference::HighContrast;
-    if (!dark && !highContrast) {
-        QApplication::setPalette(darkPalette());
-        QApplication::setStyle(new AppStyle(QStyleFactory::create(QStringLiteral("Fusion"))));
-    }
-    qCInfo(lcAppearance).noquote() << "dark palette:" << (dark ? "the system's" : highContrast ? "none, high contrast" : "Qt's own, in Fusion");
-#endif
-    report();
+    static const char *const names[] = {"unknown", "light", "dark"};
+    qCInfo(lcAppearance).noquote() << "color scheme:" << names[int(hints->colorScheme())];
+    settle();
     // After the style: setting one gives back the system's fonts of the widget classes, which
     // the font size reads first.
     applyFontSize(size);
 }
 
+void applyTheme(ThemeMode theme)
+{
+    ThemeState &state = themeState();
+    if (theme == state.mode)
+        return;
+    state.mode = theme;
+    QGuiApplication::styleHints()->setColorScheme(requestedScheme(theme));
+#ifndef Q_OS_MACOS
+    QWindowSystemInterface::flushWindowSystemEvents(QEventLoop::ExcludeUserInputEvents);
+#endif
+    settle(); // and again if the system gives its scheme later (colorSchemeChanged)
+}
+
+const Theme &activeTheme()
+{
+    return *themeState().active;
+}
+
+void setThemeListener(std::function<void()> listener)
+{
+    themeState().listener = std::move(listener);
+}
+
 void applyFontSize(FontSize size)
+{
+    systemFonts(); // read before the first change
+    ThemeState &state = themeState();
+    if (size == state.fontSize)
+        return;
+    state.fontSize = size;
+    applyFonts(size);
+}
+
+namespace {
+
+void applyFonts(FontSize size)
 {
     // Small is the system's own fonts, untouched; Medium and Large add 2 and 4 pixels (the
     // owner's choice, D-85) to each of them, on whatever unit the system gave it in.
     const SystemFonts &system = systemFonts();
-    static FontSize applied = FontSize::Small;
-    if (size == applied)
-        return;
-    applied = size;
     const int extra = size == FontSize::Large ? 4 : size == FontSize::Medium ? 2 : 0;
     const QScreen *screen = QGuiApplication::primaryScreen();
     const qreal dpi = screen ? screen->logicalDotsPerInchY() : 96.0;
@@ -318,6 +456,8 @@ void applyFontSize(FontSize size)
     for (const auto &[name, font] : system.classes)
         QApplication::setFont(grown(font), name.constData());
 }
+
+} // namespace
 
 qreal fontScale()
 {

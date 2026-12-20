@@ -274,6 +274,23 @@
         <translation>सामान्य</translation>
     </message>
     <message>
+        <source>Follow system</source>
+        <extracomment>The application&apos;s theme: light or dark as the operating system is, following its changes.</extracomment>
+        <translation>सिस्टमनुसार</translation>
+    </message>
+    <message>
+        <source>Light theme</source>
+        <translation>फिकट थीम</translation>
+    </message>
+    <message>
+        <source>Dark theme</source>
+        <translation>गडद थीम</translation>
+    </message>
+    <message>
+        <source>Theme:</source>
+        <translation>थीम:</translation>
+    </message>
+    <message>
         <source>Black</source>
         <translation>काळा</translation>
     </message>
@@ -524,7 +541,7 @@
     </message>
     <message>
         <source>Control the magnifier&apos;s zoom with the mouse wheel, and its radius with %1 + mouse wheel.</source>
-        <extracomment>A note under the magnifier&apos;s settings. %1 is the modifier key as the system names it, &quot;Ctrl&quot; or &quot;⌘&quot;.</extracomment>
+        <extracomment>The tooltip of the magnifier&apos;s settings. %1 is the modifier key as the system names it, &quot;Ctrl&quot; or &quot;⌘&quot;.</extracomment>
         <translation>माउस व्हीलने भिंगाचा झूम आणि %1 + माउस व्हीलने त्याची त्रिज्या नियंत्रित करा.</translation>
     </message>
     <message>
@@ -682,7 +699,7 @@
     </message>
     <message>
         <source>Application interface</source>
-        <extracomment>The Settings group of the window&apos;s own options: its size, its position, the grid lines over the image.</extracomment>
+        <extracomment>The Settings group of the window&apos;s own options: its size, its position, the theme, the grid lines over the image.</extracomment>
         <translation>अ‍ॅप्लिकेशन इंटरफेस</translation>
     </message>
     <message>

@@ -274,6 +274,23 @@
         <translation>General</translation>
     </message>
     <message>
+        <source>Follow system</source>
+        <extracomment>The application&apos;s theme: light or dark as the operating system is, following its changes.</extracomment>
+        <translation>Seguir al sistema</translation>
+    </message>
+    <message>
+        <source>Light theme</source>
+        <translation>Tema claro</translation>
+    </message>
+    <message>
+        <source>Dark theme</source>
+        <translation>Tema oscuro</translation>
+    </message>
+    <message>
+        <source>Theme:</source>
+        <translation>Tema:</translation>
+    </message>
+    <message>
         <source>Black</source>
         <translation>Negro</translation>
     </message>
@@ -524,7 +541,7 @@
     </message>
     <message>
         <source>Control the magnifier&apos;s zoom with the mouse wheel, and its radius with %1 + mouse wheel.</source>
-        <extracomment>A note under the magnifier&apos;s settings. %1 is the modifier key as the system names it, &quot;Ctrl&quot; or &quot;⌘&quot;.</extracomment>
+        <extracomment>The tooltip of the magnifier&apos;s settings. %1 is the modifier key as the system names it, &quot;Ctrl&quot; or &quot;⌘&quot;.</extracomment>
         <translation>Controlar el zoom de la lupa con la rueda del ratón y su radio con %1 + rueda del ratón.</translation>
     </message>
     <message>
@@ -682,7 +699,7 @@
     </message>
     <message>
         <source>Application interface</source>
-        <extracomment>The Settings group of the window&apos;s own options: its size, its position, the grid lines over the image.</extracomment>
+        <extracomment>The Settings group of the window&apos;s own options: its size, its position, the theme, the grid lines over the image.</extracomment>
         <translation>Interfaz de la aplicación</translation>
     </message>
     <message>

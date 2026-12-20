@@ -66,6 +66,8 @@ private:
     QString m_axis;
 };
 
+// The plot's corners, logical pixels.
+inline constexpr double kHistogramRadius = 4.0;
 // Draws `histogram` in `rect` on `plot`: with `colors`, the red, green and blue areas added (where
 // all three meet they add up to grey) with an outline each; otherwise the luminance's in `ink`. The
 // tallest bin inside the axis fills the height; a taller one at either end (clipped shadows or

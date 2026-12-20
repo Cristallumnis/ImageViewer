@@ -44,12 +44,13 @@ public:
     using Decode = std::function<QImage(const QString &path, int pixels, qint64 maxPixels)>;
 
     // What the window shows: its logical size and pixel ratio, the current file, the preload's
-    // pixel limit (a huge image is decoded whole before it is reduced).
+    // pixel limit (a huge image is decoded whole before it is reduced), the theme it is drawn in.
     struct Scene {
         QSizeF window;
         qreal devicePixelRatio = 1.0;
         int current = -1; // index in the files; -1: none
         qint64 maxPixels = 0;
+        const Theme *theme = &kDarkTheme; // the application's (D-164)
     };
 
     // `settings` and `files` are the window's, read at every update; they outlive the gallery.

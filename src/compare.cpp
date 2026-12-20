@@ -50,13 +50,17 @@ void Comparison::setOn(bool on)
 {
     if (on && !m_on)
         m_showsSecond = false;
+    if (on != m_on)
+        m_line = QRectF(); // side by side's line drawn anew (D-165)
     m_on = on;
 }
 
 void Comparison::setMode(Mode mode)
 {
-    if (mode != m_mode)
+    if (mode != m_mode) {
         m_showsSecond = false;
+        m_line = QRectF(); // side by side's line drawn anew (D-165)
+    }
     m_mode = mode;
 }
 
@@ -216,6 +220,16 @@ QPointF Comparison::viewOrigin(const QSizeF &window) const
     return QPointF(window.width() - std::floor(window.width() / 2.0), 0.0);
 }
 
+namespace {
+// Where the two images lie in the window, A's and B's rectangles together, as far as the window shows them;
+// the window where it shows neither.
+QRectF imagesSpan(const Comparison::Layout &l, const QRectF &whole)
+{
+    const QRectF span = l.a.united(l.b).intersected(whole);
+    return span.isEmpty() ? whole : span;
+}
+} // namespace
+
 Comparison::Layout Comparison::layout(const QRectF &aRect, const QSizeF &bSize, const QSizeF &window) const
 {
     Layout l;
@@ -224,11 +238,15 @@ Comparison::Layout Comparison::layout(const QRectF &aRect, const QSizeF &bSize, 
     switch (m_mode) {
     case Mode::Wipe: {
         l.b = placeInside(aRect, bSize);
-        const double x = std::round(m_divider * window.width());
+        // The divider as tall as the taller image and across the two alone, as far as the window shows
+        // them, never beside them (the owner, D-165).
+        const QRectF span = imagesSpan(l, whole);
+        const double x = std::round(span.left() + m_divider * span.width());
         const QRectF left(0.0, 0.0, x, window.height()), right(x, 0.0, window.width() - x, window.height());
         l.clipA = m_swapped ? right : left;
         l.clipB = m_swapped ? left : right;
         l.dividerX = x;
+        l.dividerSpan = span;
         break;
     }
     case Mode::Toggle:
@@ -243,6 +261,7 @@ Comparison::Layout Comparison::layout(const QRectF &aRect, const QSizeF &bSize, 
         l.clipA = m_swapped ? rightHalf : leftHalf;
         l.clipB = m_swapped ? leftHalf : rightHalf;
         l.border = window.width() / 2.0;
+        l.dividerSpan = imagesSpan(l, whole); // the line between the halves as tall as the images, as the wipe's (D-165)
         break;
     }
     case Mode::Difference:
@@ -267,6 +286,17 @@ char Comparison::sideAt(const Layout &layout, const QPointF &p)
     // The clips never overlap: the wipe and side by side cut the window in two, the toggle and the
     // difference give it to one.
     return holds(layout.clipB, p) ? 'B' : holds(layout.clipA, p) ? 'A' : 0;
+}
+
+QRectF Comparison::holdLine(const QRectF &span, const QString &key)
+{
+    if (key != m_lineKey || m_line.isEmpty()) {
+        m_lineKey = key;
+        m_line = span;
+    } else {
+        m_line = m_line.united(span);
+    }
+    return m_line;
 }
 
 char Comparison::imageAt(const Layout &layout, const QPointF &p)

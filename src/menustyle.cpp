@@ -37,10 +37,10 @@ int keyColumn(const QMenu *menu)
 
 MenuStyle::MenuStyle() = default;
 
-QColor MenuStyle::panelFor(const QPalette &palette)
+QColor MenuStyle::panelFor(const QPalette &palette, const Theme &theme)
 {
-    if (!isDarkPalette(palette))
-        return QColor(kPanel);
+    if (!isPaletteOf(palette, theme))
+        return QColor(theme.menuPanel);
     QColor window = palette.color(QPalette::Active, QPalette::Window);
     window.setAlpha(255); // opaque whatever the palette's alpha
     return window;
@@ -238,8 +238,7 @@ void MenuStyle::drawControl(ControlElement element, const QStyleOption *option, 
     painter->setPen(ink);
     painter->drawText(text, flags | int(QStyle::visualAlignment(direction, Qt::AlignLeft)), name);
     if (!key.isEmpty()) { // the panels' label grey (D-49), at the text's opacity
-        const QColor grey(190, 190, 190, m_look.ink.alpha());
-        painter->setPen(enabled ? grey : disabledInk(grey));
+        painter->setPen(enabled ? m_look.key : disabledInk(m_look.key));
         painter->drawText(text, flags | int(QStyle::visualAlignment(direction, Qt::AlignRight)), key);
     }
     if (item->menuItemType == QStyleOptionMenuItem::SubMenu) { // a chevron, towards where the submenu opens

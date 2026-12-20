@@ -34,8 +34,8 @@ public:
     void swap();
     bool swapped() const { return m_swapped; }
     bool showsSecond() const { return m_showsSecond; }
-    // The wipe's divider across the window, 0 to 1 of its width (the middle at first): it stays where it
-    // was left, in proportion, as the window changes size.
+    // The wipe's divider across the two images, 0 to 1 of their width in the window (the middle at first,
+    // the owner, D-165): it stays where it was left, in proportion, as the window or the zoom changes it.
     double divider() const { return m_divider; }
     void setDivider(double fraction);
 
@@ -85,6 +85,9 @@ public:
         bool difference = false; // ΔE_ITP where both land
         double dividerX = -1.0;  // the wipe's divider; < 0: none
         double border = -1.0;    // side by side: where the halves meet; < 0: none
+        // Where the divider's line runs, top to bottom: within the two images' place in the window, in the
+        // wipe and side by side alike, and across it the wipe's reach (the owner, D-165).
+        QRectF dividerSpan;
     };
     Layout layout(const QRectF &aRect, const QSizeF &bSize, const QSizeF &window) const;
     // The view the image is laid out in: half the window in side by side, the window otherwise.
@@ -96,6 +99,11 @@ public:
     static char sideAt(const Layout &layout, const QPointF &p);
     // Which image shows at `p`: 'A', 'B', or 0 for none.
     static char imageAt(const Layout &layout, const QPointF &p);
+    // Side by side's line as drawn (the owner, D-165): `span`, where the images lie this frame, joined to
+    // what the line already covered, so that it grows as they grow and stays as they shrink; started
+    // anew for another `key` (another pair, another window) and whenever the mode or the comparison
+    // starts again.
+    QRectF holdLine(const QRectF &span, const QString &key);
 
     // ΔE_ITP (ITU-R BT.2124) between two colours in linear scRGB working units, premultiplied (1.0: SDR
     // white, 203 cd/m², BT.2408): the difference the files hold, before exposure and the output stage.
@@ -118,6 +126,8 @@ private:
     bool m_swapped = false;     // A and B change sides (wipe, side by side)
     bool m_showsSecond = false; // the toggle shows B
     double m_divider = 0.5;
+    QRectF m_line;     // side by side's line as drawn (holdLine())
+    QString m_lineKey; // ...for this pair in this window
     QString m_chosen;
     Pairing m_pairing;
 };

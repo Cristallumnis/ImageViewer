@@ -140,7 +140,8 @@ public:
         // picker's loupe reads the second where `loupeOnSecond` (loupeTexel then its texel). A divider at
         // `dividerX` (device pixels; < 0: none), `dividerWidth` wide in the interface's grey
         // (`dividerGrey`, sRGB-encoded, at `dividerOpacity`) with a dark line `dividerLine` wide on either
-        // side, and a round handle of `dividerHandle` radius (0: none) centred at `dividerHandleY`.
+        // side, from `dividerTop` to `dividerBottom` (device pixels), and a round handle of `dividerHandle`
+        // radius (0: none) centred at `dividerHandleY`.
         bool second = false;
         QRectF secondRect;
         QRectF firstClip;
@@ -159,6 +160,8 @@ public:
         float dividerLine = 1.0f;
         float dividerHandle = 0.0f;
         float dividerHandleY = 0.0f;
+        float dividerTop = 0.0f;
+        float dividerBottom = 1.0e9f; // every row
     };
 
     // The texture coordinates (0 to 1 across the texture, x then y) under `position` (device pixels)
@@ -227,7 +230,7 @@ public:
 private:
     static constexpr int kVertexStride = 4 * sizeof(float); // x, y, u, v
     static constexpr int kQuadBytes = 4 * kVertexStride;
-    static constexpr int kUniformBytes = 736; // the shaders' uniform block (offscreen.cpp's Uniforms)
+    static constexpr int kUniformBytes = 752; // the shaders' uniform block (offscreen.cpp's Uniforms)
     // The image's, one per layer, the magnifier's (D-125), the window's while two images are compared (D-140).
     static constexpr int kQuads = 3 + OverlayLayerCount;
 

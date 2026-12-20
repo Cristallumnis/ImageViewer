@@ -79,7 +79,7 @@ Comparison::Layout ViewerWindow::comparisonLayout(const QRectF &aRect) const
     return layout;
 }
 
-void ViewerWindow::placeComparison(Renderer::Frame *frame) const
+void ViewerWindow::placeComparison(Renderer::Frame *frame)
 {
     if (m_comparison.on())
         frame->overlayRects[Renderer::ComparisonLayer] = comparisonLabelsRect();
@@ -100,16 +100,28 @@ void ViewerWindow::placeComparison(Renderer::Frame *frame) const
         frame->secondCheckerCells[0] = float(m_second.width * bScale / cell);
         frame->secondCheckerCells[1] = float(m_second.height * bScale / cell);
     }
-    // The wipe's divider with its handle at the window's middle; side by side, a line where the halves meet.
+    // The wipe's divider over the two images with its handle at its middle; side by side, a line where the
+    // halves meet; each as tall as the images, side by side's never shorter than it was drawn for this
+    // pair in this window, so that zooming out shrinks the images alone (the owner, D-165). Held where
+    // the images settle, not where they glide (D-114).
     const double divider = layout.dividerX >= 0.0 ? layout.dividerX : layout.border;
+    QRectF span = layout.dividerSpan;
+    if (layout.border >= 0.0) {
+        const QSizeF window = deviceSize();
+        const QString key = m_image.path + QLatin1Char('\n') + m_second.path + QLatin1Char('\n')
+                            + QString::number(window.width()) + QLatin1Char('x') + QString::number(window.height());
+        span = m_comparison.holdLine(comparisonLayout(imageRect()).dividerSpan, key);
+    }
     if (divider >= 0.0) {
         frame->dividerX = divider;
         frame->dividerWidth = float(std::round(2.0 * dpr));
-        frame->dividerGrey = float(Settings::kPanelValueGrey) / 255.0f; // the panels' text grey (D-49)
+        frame->dividerGrey = float(activeTheme().valueGrey) / 255.0f; // the panels' text grey (D-49)
         frame->dividerOpacity = float(m_settings.textOpacity) / 100.0f;
         frame->dividerLine = float(std::max(1.0, std::round(dpr)));
         frame->dividerHandle = layout.dividerX >= 0.0 ? float(std::round(kHandleRadius * dpr)) : 0.0f;
-        frame->dividerHandleY = float(std::round(deviceSize().height() / 2.0));
+        frame->dividerTop = float(span.top());
+        frame->dividerBottom = float(span.bottom());
+        frame->dividerHandleY = float(std::round(span.center().y()));
     }
     // The color picker's loupe reads the image whose side holds the pointer, beyond its edge too, as A's
     // alone (placePicker(), D-140); where neither shows, nothing: never the image hidden there.
@@ -189,7 +201,8 @@ void ViewerWindow::updateComparisonLabels()
     const QFont font = QGuiApplication::font();
     const QString key = left.isEmpty() ? QString()
                                        : QStringList{left, right, legend ? QStringLiteral("legend") : QString()}.join(QChar(0x1f))
-                                             + QStringLiteral("|%1|%2|%3|%4|%5|%6|%7")
+                                             + QStringLiteral("|%1|%2|%3|%4|%5|%6|%7|%8")
+                                                   .arg(int(activeTheme().scheme)) // the theme's colours (D-164)
                                                    .arg(m_settings.backgroundOpacity)
                                                    .arg(m_settings.textOpacity)
                                                    .arg(m_settings.overlayOutline)
@@ -237,10 +250,10 @@ void ViewerWindow::updateComparisonLabels()
     QPainter painter(&image);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setFont(font);
-    const QColor ink = m_settings.panelText(Settings::kPanelValueGrey);
+    const QColor ink = m_settings.panelText(activeTheme().valueGrey);
     const auto panel = [&](const QRectF &rect) {
         painter.setPen(Qt::NoPen);
-        painter.setBrush(m_settings.panelBackground());
+        painter.setBrush(m_settings.panelBackground(activeTheme()));
         painter.drawRoundedRect(rect, kPanelRadius, kPanelRadius);
     };
     const auto label = [&](const QString &text, bool atRight) {
@@ -284,11 +297,16 @@ bool ViewerWindow::overDivider(const QPointF &position) const
 {
     if (!secondShown() || m_comparison.mode() != Comparison::Mode::Wipe || !m_pointerIn)
         return false;
-    const double dpr = devicePixelRatio();
-    const double x = std::round(m_comparison.divider() * deviceSize().width()) / dpr;
-    const QPointF handle(x, std::round(deviceSize().height() / 2.0) / dpr);
+    // Its line, as tall as the images (D-165), and its handle at the line's middle, as placeComparison().
+    const Comparison::Layout layout = comparisonLayout(imageRect());
+    if (layout.dividerX < 0.0)
+        return false;
+    const double dpr = devicePixelRatio(), x = layout.dividerX / dpr;
+    const double top = layout.dividerSpan.top() / dpr, bottom = layout.dividerSpan.bottom() / dpr;
+    const QPointF handle(x, std::round(layout.dividerSpan.center().y()) / dpr);
     const QPointF d = position - handle;
-    return std::abs(position.x() - x) <= kDividerReach
+    return (std::abs(position.x() - x) <= kDividerReach && position.y() >= top - kDividerReach
+            && position.y() <= bottom + kDividerReach)
            || std::hypot(d.x(), d.y()) <= kHandleRadius + kDividerReach;
 }
 
@@ -305,9 +323,10 @@ bool ViewerWindow::dragDivider(const QPointF &position)
 {
     if (!m_dividerDrag)
         return false;
-    const double width = deviceSize().width();
-    if (width > 0.0)
-        m_comparison.setDivider(position.x() * devicePixelRatio() / width);
+    // Across the two images alone (D-165): 0 at the left end of its reach, 1 at its right.
+    const QRectF span = comparisonLayout(imageRect()).dividerSpan;
+    if (span.width() > 0.0)
+        m_comparison.setDivider((position.x() * devicePixelRatio() - span.left()) / span.width());
     requestUpdate();
     return true;
 }
@@ -470,7 +489,8 @@ bool ViewerWindow::updateToggleHint()
     const QString check = tr("Don't show again");
     const qreal dpr = devicePixelRatio();
     const QFont font = QGuiApplication::font();
-    const QString cacheKey = QStringLiteral("toggle hint|%1|%2|%3|%4|%5|%6|%7|%8|")
+    const QString cacheKey = QStringLiteral("toggle hint|%1|%2|%3|%4|%5|%6|%7|%8|%9|")
+                                 .arg(int(activeTheme().scheme)) // the theme's colours (D-164)
                                  .arg(width())
                                  .arg(dpr)
                                  .arg(m_settings.backgroundOpacity)
@@ -501,10 +521,10 @@ bool ViewerWindow::updateToggleHint()
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setLayoutDirection(QGuiApplication::layoutDirection());
     painter.setPen(Qt::NoPen);
-    painter.setBrush(m_settings.panelBackground());
+    painter.setBrush(m_settings.panelBackground(activeTheme()));
     painter.drawRoundedRect(QRectF(QPointF(), logical), kPanelRadius, kPanelRadius);
     painter.setFont(font);
-    const QColor ink = m_settings.panelText(Settings::kPanelValueGrey);
+    const QColor ink = m_settings.panelText(activeTheme().valueGrey);
     drawPanelText(painter, QRectF(kHintPadding, kHintPadding, inner, std::ceil(textSize.height())), flags, text, ink,
                   m_settings.overlayOutline);
     // The check box and its label centred under the text; right to left, the box at the right.

@@ -60,10 +60,10 @@ bool harnessOutput(const RenderOptions &opt, Renderer::Output *output)
 
 } // namespace
 
-// `imageviewer --panel-check`: the legibility of the information panels (D-49). Draws the
-// panels' default style over a uniform image, at SDR white and at the output's peak, through
-// the real shader and blending, reads the target back and measures, as luminance relative to
-// SDR white, the panel's background and its label, value and outline pixels.
+// `imageviewer --panel-check`: the legibility of the information panels (D-49), in each theme (D-164).
+// Draws the panels' default style over a uniform image, at the level each theme reads worst on and at
+// the output's peak, through the real shader and blending, reads the target back and measures, as
+// luminance relative to SDR white, the panel's background and its label, value and outline pixels.
 int panelCheck(const RenderOptions &opt, QVulkanInstance *vulkan)
 {
     QTextStream out(stdout);
@@ -85,19 +85,6 @@ int panelCheck(const RenderOptions &opt, QVulkanInstance *vulkan)
     constexpr int cell = 16, cells = 6;
     const QSize size(cell * cells, cell);
     const Settings style; // the defaults
-    QImage overlay(size, QImage::Format_RGBA8888_Premultiplied);
-    overlay.fill(Qt::transparent);
-    {
-        QPainter painter(&overlay);
-        painter.fillRect(QRect(0, 0, 5 * cell, cell), style.panelBackground());
-        painter.fillRect(QRect(cell, 0, cell, cell), style.panelText(Settings::kPanelLabelGrey));
-        painter.fillRect(QRect(2 * cell, 0, cell, cell), style.panelText(Settings::kPanelValueGrey));
-        painter.fillRect(QRect(3 * cell, 0, cell, cell), QColor(0, 0, 0, style.panelText(0).alpha()));
-        painter.setOpacity(0.5);
-        painter.fillRect(QRect(4 * cell, 0, 2 * cell, cell), style.panelText(Settings::kPanelValueGrey));
-    }
-    renderer.setOverlay(Renderer::InfoLayer, overlay);
-
     Renderer::Frame frame;
     frame.imageRect = QRectF(QPointF(0, 0), QSizeF(size));
     frame.nearest = true;
@@ -112,58 +99,80 @@ int panelCheck(const RenderOptions &opt, QVulkanInstance *vulkan)
                     + 0.0593 * color::pqToNits(rgba[2])) / stage.scale;
         return double(color::luminance(rgba[0], rgba[1], rgba[2])) / stage.scale;
     };
-    // What SDR shows (D-49): the premultiplied sRGB-encoded UI pixel over the encoded content,
-    // with the sRGB curve extended above SDR white; relative luminance, 1 = SDR white.
-    const auto sdrLike = [&](int c, float level) {
-        const uchar *texel = overlay.constScanLine(cell / 2) + std::size_t(c * cell + cell / 2) * 4;
-        const float under = color::linearToSrgb(level), keep = 1.0f - texel[3] / 255.0f;
-        float rgb[3];
-        for (int i = 0; i < 3; ++i)
-            rgb[i] = color::srgbToLinear(texel[i] / 255.0f + under * keep);
-        return double(color::luminance(rgb[0], rgb[1], rgb[2]));
-    };
     const auto contrast = [](double a, double b) { return (std::max(a, b) + 0.05) / (std::min(a, b) + 0.05); };
 
     out << "output:    " << output.description << '\n';
     int failures = 0;
-    // Over SDR white the labels must read against the panel itself (WCAG AA, 4.5:1); over the
-    // brightest content the output can show, against their outline (off by default, D-58: over HDR
-    // highlights the labels then need it; its option is dormant, D-139). Every cell must come out
-    // as SDR would show it.
-    for (const float level : {1.0f, stage.peak / stage.scale}) {
-        auto pixels = std::make_shared<std::vector<qfloat16>>(std::size_t(size.width()) * size.height() * 4);
-        for (std::size_t i = 0; i < pixels->size(); i += 4) {
-            (*pixels)[i] = (*pixels)[i + 1] = (*pixels)[i + 2] = qfloat16(level);
-            (*pixels)[i + 3] = qfloat16(1.0f);
+    for (const Theme *theme : {&kDarkTheme, &kLightTheme}) {
+        const bool dark = theme->scheme == Qt::ColorScheme::Dark;
+        out << "theme:     " << (dark ? "dark" : "light") << '\n';
+        // The outline is the panel's own black or white (overlays.cpp drawPanelText()).
+        const int edge = dark ? 0 : 255;
+        QImage overlay(size, QImage::Format_RGBA8888_Premultiplied);
+        overlay.fill(Qt::transparent);
+        {
+            QPainter painter(&overlay);
+            painter.fillRect(QRect(0, 0, 5 * cell, cell), style.panelBackground(*theme));
+            painter.fillRect(QRect(cell, 0, cell, cell), style.panelText(theme->labelGrey));
+            painter.fillRect(QRect(2 * cell, 0, cell, cell), style.panelText(theme->valueGrey));
+            painter.fillRect(QRect(3 * cell, 0, cell, cell), QColor(edge, edge, edge, style.panelText(0).alpha()));
+            painter.setOpacity(0.5);
+            painter.fillRect(QRect(4 * cell, 0, 2 * cell, cell), style.panelText(theme->valueGrey));
         }
-        renderer.setImage(pixels, size);
-        frame.contentPeak = frame.contentLuminancePeak = level;
-        std::vector<float> rgba;
-        if (!renderer.renderToBuffer(frame, output, size, &rgba, &error)) {
-            out << "error: " << error << Qt::endl;
-            return 4;
-        }
-        double y[cells];
-        for (int c = 0; c < cells; ++c)
-            y[c] = relativeLuminance(&rgba[(std::size_t(cell / 2) * size.width() + c * cell + cell / 2) * 4]);
-        const double labelContrast = contrast(y[1], level <= 1.0f ? y[0] : y[3]);
-        out << "under " << level << ": background " << y[0] << ", label " << y[1] << ", value " << y[2]
-            << ", outline " << y[3] << ", glyph edge " << y[4] << ", half-opaque text " << y[5]
-            << ", label contrast " << labelContrast << " against the " << (level <= 1.0f ? "background" : "outline")
-            << '\n';
-        if (!(labelContrast >= 4.5)) {
-            out << "FAIL: label contrast below 4.5:1" << '\n';
-            ++failures;
-        }
-        for (int c = 0; c < cells; ++c) {
-            const double expected = sdrLike(c, level);
-            if (!(std::abs(y[c] - expected) <= 0.005 * std::max(1.0, expected))) {
-                out << "FAIL: cell " << c << " under " << level << ": " << y[c] << ", " << expected << " as in SDR" << '\n';
+        renderer.setOverlay(Renderer::InfoLayer, overlay);
+        // What SDR shows (D-49): the premultiplied sRGB-encoded UI pixel over the encoded content,
+        // with the sRGB curve extended above SDR white; relative luminance, 1 = SDR white.
+        const auto sdrLike = [&](int c, float level) {
+            const uchar *texel = overlay.constScanLine(cell / 2) + std::size_t(c * cell + cell / 2) * 4;
+            const float under = color::linearToSrgb(level), keep = 1.0f - texel[3] / 255.0f;
+            float rgb[3];
+            for (int i = 0; i < 3; ++i)
+                rgb[i] = color::srgbToLinear(texel[i] / 255.0f + under * keep);
+            return double(color::luminance(rgb[0], rgb[1], rgb[2]));
+        };
+        // The labels must read against the panel itself (WCAG AA, 4.5:1) over the image each theme reads
+        // worst on: the dark theme's light text over SDR white, the light theme's dark text over black,
+        // and over SDR white too. Over the brightest content the output can show, against their outline
+        // (off by default, D-58: over HDR highlights the dark theme's labels then need it; its option is
+        // dormant, D-139). Every cell must come out as SDR would show it.
+        const float peak = stage.peak / stage.scale;
+        std::vector<float> levels = dark ? std::vector<float>{1.0f} : std::vector<float>{0.0f, 1.0f};
+        if (peak > 1.0f)
+            levels.push_back(peak); // an SDR output's peak is SDR white
+        for (const float level : levels) {
+            auto pixels = std::make_shared<std::vector<qfloat16>>(std::size_t(size.width()) * size.height() * 4);
+            for (std::size_t i = 0; i < pixels->size(); i += 4) {
+                (*pixels)[i] = (*pixels)[i + 1] = (*pixels)[i + 2] = qfloat16(level);
+                (*pixels)[i + 3] = qfloat16(1.0f);
+            }
+            renderer.setImage(pixels, size);
+            frame.contentPeak = frame.contentLuminancePeak = std::max(level, 1.0f);
+            std::vector<float> rgba;
+            if (!renderer.renderToBuffer(frame, output, size, &rgba, &error)) {
+                out << "error: " << error << Qt::endl;
+                return 4;
+            }
+            double y[cells];
+            for (int c = 0; c < cells; ++c)
+                y[c] = relativeLuminance(&rgba[(std::size_t(cell / 2) * size.width() + c * cell + cell / 2) * 4]);
+            const bool againstOutline = level > 1.0f;
+            const double labelContrast = contrast(y[1], againstOutline ? y[3] : y[0]);
+            out << "under " << level << ": background " << y[0] << ", label " << y[1] << ", value " << y[2]
+                << ", outline " << y[3] << ", glyph edge " << y[4] << ", half-opaque text " << y[5]
+                << ", label contrast " << labelContrast << " against the " << (againstOutline ? "outline" : "background")
+                << '\n';
+            if (!(labelContrast >= 4.5)) {
+                out << "FAIL: label contrast below 4.5:1" << '\n';
                 ++failures;
             }
+            for (int c = 0; c < cells; ++c) {
+                const double expected = sdrLike(c, level);
+                if (!(std::abs(y[c] - expected) <= 0.005 * std::max(1.0, expected))) {
+                    out << "FAIL: cell " << c << " under " << level << ": " << y[c] << ", " << expected << " as in SDR" << '\n';
+                    ++failures;
+                }
+            }
         }
-        if (level >= stage.peak / stage.scale)
-            break; // an SDR output: its peak is SDR white
     }
     out.flush();
     return failures == 0 ? 0 : 3;

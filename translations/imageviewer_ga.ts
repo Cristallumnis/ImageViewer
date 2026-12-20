@@ -359,7 +359,7 @@
     </message>
     <message>
         <source>Application interface</source>
-        <extracomment>The Settings group of the window&apos;s own options: its size, its position, the grid lines over the image.</extracomment>
+        <extracomment>The Settings group of the window&apos;s own options: its size, its position, the theme, the grid lines over the image.</extracomment>
         <translation>Comhéadan an fheidhmchláir</translation>
     </message>
     <message>
@@ -622,7 +622,7 @@
     </message>
     <message>
         <source>Control the magnifier&apos;s zoom with the mouse wheel, and its radius with %1 + mouse wheel.</source>
-        <extracomment>A note under the magnifier&apos;s settings. %1 is the modifier key as the system names it, &quot;Ctrl&quot; or &quot;⌘&quot;.</extracomment>
+        <extracomment>The tooltip of the magnifier&apos;s settings. %1 is the modifier key as the system names it, &quot;Ctrl&quot; or &quot;⌘&quot;.</extracomment>
         <translation>Rialaigh zúmáil an fhormhéadaitheora le roth na luiche, agus a gha le %1 + roth na luiche.</translation>
     </message>
     <message>
@@ -662,6 +662,23 @@
         <source>Show how to switch between A and B when Toggle A/B starts</source>
         <extracomment>&quot;Toggle A/B&quot; is the A/B comparison&apos;s mode, named as in its menu.</extracomment>
         <translation>Taispeáin conas aistriú idir A agus B nuair a thosaíonn Scoránaigh A/B</translation>
+    </message>
+    <message>
+        <source>Follow system</source>
+        <extracomment>The application&apos;s theme: light or dark as the operating system is, following its changes.</extracomment>
+        <translation>Lean an córas</translation>
+    </message>
+    <message>
+        <source>Light theme</source>
+        <translation>Téama geal</translation>
+    </message>
+    <message>
+        <source>Dark theme</source>
+        <translation>Téama dorcha</translation>
+    </message>
+    <message>
+        <source>Theme:</source>
+        <translation>Téama:</translation>
     </message>
     <message>
         <source>All supported formats</source>

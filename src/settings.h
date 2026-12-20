@@ -65,6 +65,47 @@ enum class GridLineSize { Small, Medium, Large };
 // stays, the bar at the components' spacing from the window's bottom; or about the bar's middle line, the
 // bar risen so that the enlarged tile touches the bottom (D-61, D-151).
 enum class GalleryZoomPosition { Above, Center };
+// The application's theme (the owner, D-164): the system's own, light or dark, followed as it changes;
+// or one of the two whatever the system's.
+enum class ThemeMode { System, Light, Dark };
+
+// The two themes, each in one block (the owner, D-164): the scheme asked of the system, and every
+// colour of ours in it. Over the image (the owner's group 1), the panels and their text and glyphs, at
+// the overlay layers' opacities; everything else (his group 2) is the system's own in the theme's scheme,
+// or Qt's own palette in Fusion where the system refuses that scheme (appearance.cpp), our menus on that
+// palette's window colour. The light theme is the dark one's reverse.
+struct Theme {
+    Qt::ColorScheme scheme; // asked of the system
+    QRgb panel;             // the panels over the image, at Settings::backgroundOpacity (D-49)
+    int valueGrey;          // their values, names and glyphs; a menu's rows; the wipe's divider, the lens's ring
+    int labelGrey;          // their labels; a menu's keys
+    QRgb mark;              // what stands out of a panel, faintly: an unread thumbnail's tile
+    QRgb background;        // the window's background at first (Settings::background(), one per theme)
+    QRgb menuPanel;         // the menus' panel where the palette is not of this scheme (high contrast)
+    int highlightOpacity;   // points of opacity the highlight's tiles and our tooltips take over the panels' (D-165)
+    bool operator==(const Theme &) const = default;
+};
+// What the application looked like until 1.5: black panels, light text, the system's dark scheme
+// (D-49, D-161).
+inline constexpr Theme kDarkTheme{.scheme = Qt::ColorScheme::Dark,
+                                  .panel = qRgb(0x00, 0x00, 0x00),
+                                  .valueGrey = 240,
+                                  .labelGrey = 190,
+                                  .mark = qRgb(0xff, 0xff, 0xff),
+                                  .background = qRgb(0x21, 0x21, 0x21),
+                                  .menuPanel = qRgb(0x3f, 0x3f, 0x3f),
+                                  .highlightOpacity = 0};
+// Its reverse: white panels, dark text (255 less each grey), the system's light scheme; the highlight's
+// tiles and our tooltips, made for the dark theme, 20 points more opaque, so darker over white (the
+// owner, D-165: 10, then 10 more).
+inline constexpr Theme kLightTheme{.scheme = Qt::ColorScheme::Light,
+                                   .panel = qRgb(0xff, 0xff, 0xff),
+                                   .valueGrey = 15,
+                                   .labelGrey = 65,
+                                   .mark = qRgb(0x00, 0x00, 0x00),
+                                   .background = qRgb(0xd0, 0xd0, 0xd0),
+                                   .menuPanel = qRgb(0xc0, 0xc0, 0xc0),
+                                   .highlightOpacity = 20};
 
 // Preferences the user sets (Settings dialog and a few toggles that persist).
 struct Settings {
@@ -84,7 +125,10 @@ struct Settings {
     // thumbnails (D-65) and a toolbar's switch that is on (D-112). Emerald.
     QColor highlight = QColor(80, 200, 120);
     // Window
-    QColor background = QColor(0x21, 0x21, 0x21); // sRGB; shown at SDR white
+    ThemeMode theme = ThemeMode::System; // the Application interface group's second row (the owner, D-164)
+    // The background, one per theme (the owner, D-164): sRGB, shown at SDR white.
+    QColor darkBackground = QColor(kDarkTheme.background);
+    QColor lightBackground = QColor(kLightTheme.background);
     bool checkerboard = false; // checks behind transparent pixels instead of the plain background
     bool rememberGeometry = true;
     FitMode fitMode = FitMode::Window; // the zoom mode chosen last: new images open in it (D-65)
@@ -107,7 +151,7 @@ struct Settings {
     // Everything drawn over the image, the overlay layers (D-49, D-114): the panels, the information
     // bar, the gallery, the toolbars and their "…" panel, the side buttons; one background and one
     // text and icon opacity.
-    int backgroundOpacity = 70; // percent
+    int backgroundOpacity = 75; // percent (the owner, D-164)
     int textOpacity = 100;      // percent
     // Information
     bool showInfo = false;     // the information panel (P)
@@ -167,21 +211,31 @@ struct Settings {
     static constexpr int kMaxGalleryEnlargement = 100;
     static constexpr std::array<int, 3> kGalleryThumbnailSizes = {64, 96, 128}; // small, medium, large
     static constexpr int kMinTextOpacity = 20; // never invisible
-    // The panels (D-49): values and labels in these greys over black at backgroundOpacity; at the
-    // default 70 % the labels keep 4.5:1 over a white image.
-    static constexpr int kPanelValueGrey = 240;
-    static constexpr int kPanelLabelGrey = 190;
     // The highlight under the pointer: 20 points fainter than under what is current or on (D-85).
     static constexpr int kHoverFade = 20;
     // In the header, as defaultInfoBarFields(): the gallery's unit tests use them without settings.cpp.
-    QColor panelBackground() const { return QColor(0, 0, 0, int(std::lround(backgroundOpacity * 2.55))); }
+    // The panels (D-49): the theme's colour at backgroundOpacity, its values and labels in its greys
+    // (Theme::valueGrey, labelGrey). At the default 75 % the labels keep 4.5:1 over the image each theme
+    // reads worst on: 5.6:1 over white in the dark theme, and over black in the light one (D-164).
+    QColor panelBackground(const Theme &theme) const
+    {
+        QColor panel(theme.panel);
+        panel.setAlpha(int(std::lround(backgroundOpacity * 2.55)));
+        return panel;
+    }
     QColor panelText(int grey) const { return QColor(grey, grey, grey, int(std::lround(textOpacity * 2.55))); }
+    QColor background(const Theme &theme) const
+    {
+        return theme.scheme == Qt::ColorScheme::Light ? lightBackground : darkBackground;
+    }
     // The highlight colour at the background's opacity (what is current, a switch that is on), or
-    // kHoverFade fainter (what is under the pointer): the gallery's tiles and the toolbars' discs alike.
-    QColor highlightTile(bool hovered) const
+    // kHoverFade fainter (what is under the pointer): the gallery's tiles, the toolbars' discs, the
+    // menus' rows and our tooltips alike; the theme's highlightOpacity more opaque (D-165).
+    QColor highlightTile(const Theme &theme, bool hovered) const
     {
         QColor tile = highlight;
-        tile.setAlpha(int(std::lround(std::max(0, backgroundOpacity - (hovered ? kHoverFade : 0)) * 2.55)));
+        const int opacity = backgroundOpacity - (hovered ? kHoverFade : 0) + theme.highlightOpacity;
+        tile.setAlpha(int(std::lround(std::clamp(opacity, 0, 100) * 2.55)));
         return tile;
     }
     // The grid lines' parts across the image (0: none), and a line's width and a dash's length in
@@ -353,6 +407,10 @@ private:
     QLayout *colorRow(ColorChoice &choice, const QColor *presets, const QString *names, int count,
                       const QString &dialogTitle);
     void setColor(ColorChoice &choice, const QColor &color);
+    // The background row shows and edits the background of the theme chosen in the list above it, or
+    // under "Follow system" of the theme the application is in (D-164).
+    const Theme &backgroundTheme() const;
+    void showBackgroundOf(const Theme &theme);
     void moveInfoBarField(int delta);
     // formatsettings.cpp: the Image Formats tab (D-58).
     QWidget *buildFormatsTab();
@@ -402,8 +460,11 @@ private:
     QDoubleSpinBox *m_autoHide = nullptr;
     ColorChoice m_highlight;
     ColorChoice m_background;
+    std::array<QColor, 2> m_backgrounds; // the dark theme's and the light theme's (D-164)
+    const Theme *m_backgroundTheme = nullptr; // whose m_background shows; none while the list is set
     QCheckBox *m_checkerboard = nullptr;
     QCheckBox *m_rememberGeometry = nullptr;
+    QComboBox *m_theme = nullptr;
     QComboBox *m_fitMode = nullptr;
     QCheckBox *m_enlargeSmall = nullptr;
     QCheckBox *m_lockZoom = nullptr;

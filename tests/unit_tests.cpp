@@ -15,6 +15,7 @@
 #include "gallery.h"
 #include "histogram.h"
 #include "magnifier.h"
+#include "appearance.h" // isPaletteOf(), the themes (D-164)
 #include "menustyle.h"
 #include "slideshow.h"
 #include "toolbar.h"
@@ -485,6 +486,27 @@ private Q_SLOTS:
         QVERIFY(m_gallery->contains(QPointF(311 + middle, rect.top() + 4))); // the pointer stays over it
         // Its neighbours unmoved upward: their bottom on the same line.
         QVERIFY(red(hovered, 9, 148) && !red(hovered, 9, 151) && !red(hovered, 9, 51));
+    }
+
+    // The bar in the theme the window gives (the owner, D-164): black at the overlay layers' opacity in
+    // the dark theme, white in the light one, drawn again when the theme changes.
+    void theBarIsTheThemes()
+    {
+        QSignalSpy texture(m_gallery.get(), &Gallery::textureChanged);
+        m_gallery->update(scene());
+        QTRY_VERIFY(m_gallery->idle());
+        m_gallery->update(scene());
+        const auto bar = [&texture] {
+            const QImage image = texture.last().first().value<QImage>();
+            return image.pixelColor(3, image.height() / 2); // between the bar's end and the first thumbnail
+        };
+        QCOMPARE(bar(), QColor(0, 0, 0, 191));
+        Gallery::Scene light = scene();
+        light.theme = &kLightTheme;
+        const qsizetype drawn = texture.size();
+        m_gallery->update(light);
+        QCOMPARE(texture.size(), drawn + 1);
+        QCOMPARE(bar(), QColor(255, 255, 255, 191));
     }
 
 private:
@@ -1040,8 +1062,9 @@ class MenuStyleTest : public QObject {
     static MenuStyle::Look look()
     {
         MenuStyle::Look l;
-        l.panel = QColor(MenuStyle::kPanel);
+        l.panel = QColor(kDarkTheme.menuPanel);
         l.ink = QColor(240, 240, 240, 255);
+        l.key = QColor(190, 190, 190, 255);
         l.on = QColor(0, 200, 0, 179);
         l.hover = QColor(0, 0, 220, 128);
         l.font = QGuiApplication::font();
@@ -1060,24 +1083,76 @@ class MenuStyleTest : public QObject {
     }
 
 private Q_SLOTS:
-    void panelIsTheDarkSchemesWindow()
+    void panelIsTheThemesWindow()
     {
-        // The menus on the window colour of the system's dark scheme, as the dialogs (the owner,
-        // D-161), opaque; kPanel where the palette is not dark, the rows' light ink kept legible.
+        // The menus on the window colour of the theme's scheme, as the dialogs (the owner, D-161, D-164),
+        // opaque; the theme's own grey where the palette is of the other scheme (high contrast), the rows'
+        // ink kept legible: #3f3f3f in the dark theme, its reverse #c0c0c0 in the light one.
         QPalette dark;
         dark.setColor(QPalette::Window, QColor(0x1e, 0x1e, 0x1e));
         dark.setColor(QPalette::WindowText, Qt::white);
-        QCOMPARE(MenuStyle::panelFor(dark), QColor(0x1e, 0x1e, 0x1e));
+        QCOMPARE(MenuStyle::panelFor(dark, kDarkTheme), QColor(0x1e, 0x1e, 0x1e));
+        QCOMPARE(MenuStyle::panelFor(dark, kLightTheme), QColor(0xc0, 0xc0, 0xc0));
         dark.setColor(QPalette::Window, QColor(0x32, 0x32, 0x32, 200));
-        QCOMPARE(MenuStyle::panelFor(dark), QColor(0x32, 0x32, 0x32)); // opaque whatever its alpha
+        QCOMPARE(MenuStyle::panelFor(dark, kDarkTheme), QColor(0x32, 0x32, 0x32)); // opaque whatever its alpha
         QPalette light; // Windows 10's style keeps a light palette under the dark scheme
         light.setColor(QPalette::Window, QColor(0xf0, 0xf0, 0xf0));
         light.setColor(QPalette::WindowText, Qt::black);
-        QCOMPARE(MenuStyle::panelFor(light), QColor(MenuStyle::kPanel));
-        QPalette inverted; // dark, but under darker text: not a dark scheme's
+        QCOMPARE(MenuStyle::panelFor(light, kDarkTheme), QColor(0x3f, 0x3f, 0x3f));
+        QCOMPARE(MenuStyle::panelFor(light, kLightTheme), QColor(0xf0, 0xf0, 0xf0));
+        QPalette inverted; // dark, but under darker text: neither scheme's
         inverted.setColor(QPalette::Window, QColor(0x40, 0x40, 0x40));
         inverted.setColor(QPalette::WindowText, Qt::black);
-        QCOMPARE(MenuStyle::panelFor(inverted), QColor(MenuStyle::kPanel));
+        QCOMPARE(MenuStyle::panelFor(inverted, kDarkTheme), QColor(0x3f, 0x3f, 0x3f));
+        QCOMPARE(MenuStyle::panelFor(inverted, kLightTheme), QColor(0xc0, 0xc0, 0xc0));
+    }
+    void lightThemeIsTheDarksReverse()
+    {
+        // The two themes, each one block (the owner, D-164): the light one asks for the light scheme,
+        // and every grey of ours is the dark one's reverse but the background, #212121 and #d0d0d0.
+        QCOMPARE(kDarkTheme.scheme, Qt::ColorScheme::Dark);
+        QCOMPARE(kLightTheme.scheme, Qt::ColorScheme::Light);
+        QCOMPARE(kDarkTheme.panel, qRgb(0, 0, 0));
+        QCOMPARE(kLightTheme.panel, qRgb(255, 255, 255));
+        QCOMPARE(kLightTheme.valueGrey, 255 - kDarkTheme.valueGrey);
+        QCOMPARE(kLightTheme.labelGrey, 255 - kDarkTheme.labelGrey);
+        QCOMPARE(kLightTheme.mark, qRgb(0, 0, 0));
+        QCOMPARE(kDarkTheme.mark, qRgb(255, 255, 255));
+        QCOMPARE(qGray(kLightTheme.menuPanel), 255 - qGray(kDarkTheme.menuPanel));
+        QCOMPARE(kDarkTheme.background, qRgb(0x21, 0x21, 0x21));
+        QCOMPARE(kLightTheme.background, qRgb(0xd0, 0xd0, 0xd0));
+        // A theme's panels at the overlay layers' opacity, 75 % at first in both; a background each.
+        Settings settings;
+        QCOMPARE(settings.backgroundOpacity, 75);
+        QCOMPARE(settings.theme, ThemeMode::System);
+        QCOMPARE(settings.panelBackground(kDarkTheme), QColor(0, 0, 0, 191));
+        QCOMPARE(settings.panelBackground(kLightTheme), QColor(255, 255, 255, 191));
+        // The highlight's tiles and our tooltips, made for the dark theme, darker over the light one's
+        // white (the owner, D-165): their colour as it is, 20 points more opaque, within 100 %.
+        QCOMPARE(kDarkTheme.highlightOpacity, 0);
+        QCOMPARE(kLightTheme.highlightOpacity, 20);
+        QCOMPARE(settings.highlight, QColor(80, 200, 120));
+        QCOMPARE(settings.highlightTile(kDarkTheme, false), QColor(80, 200, 120, 191));  // 75 %
+        QCOMPARE(settings.highlightTile(kDarkTheme, true), QColor(80, 200, 120, 140));   // 55 %
+        QCOMPARE(settings.highlightTile(kLightTheme, false), QColor(80, 200, 120, 242)); // 95 %
+        QCOMPARE(settings.highlightTile(kLightTheme, true), QColor(80, 200, 120, 191));  // 75 %
+        Settings opaque;
+        opaque.backgroundOpacity = 100;
+        QCOMPARE(opaque.highlightTile(kLightTheme, false).alpha(), 255);
+        QCOMPARE(opaque.highlightTile(kLightTheme, true).alpha(), 255); // 80 + 20 %
+        settings.lightBackground = Qt::white;
+        QCOMPARE(settings.background(kLightTheme), QColor(Qt::white));
+        QCOMPARE(settings.background(kDarkTheme), QColor(0x21, 0x21, 0x21));
+        // A palette of each scheme, and one of neither.
+        QPalette palette;
+        palette.setColor(QPalette::Window, QColor(239, 239, 239));
+        palette.setColor(QPalette::WindowText, Qt::black);
+        QVERIFY(isPaletteOf(palette, kLightTheme) && !isPaletteOf(palette, kDarkTheme));
+        palette.setColor(QPalette::Window, QColor(50, 50, 50));
+        palette.setColor(QPalette::WindowText, QColor(240, 240, 240));
+        QVERIFY(isPaletteOf(palette, kDarkTheme) && !isPaletteOf(palette, kLightTheme));
+        palette.setColor(QPalette::WindowText, Qt::black);
+        QVERIFY(!isPaletteOf(palette, kDarkTheme) && !isPaletteOf(palette, kLightTheme));
     }
     void rowsAreTheMorePanelsRows()
     {
@@ -1752,9 +1827,36 @@ private Q_SLOTS:
         QCOMPARE(Comparison::unitFactor(QSizeF(), QSizeF(10, 10)), 1.0);
     }
 
+    // Side by side's line (the owner, D-165): as tall as the images, growing as they grow (zoom in) and
+    // staying as they shrink (zoom out), for one pair in one window; anew for another, or when side by
+    // side or the comparison starts again.
+    void sideBySidesLineNeverShrinks()
+    {
+        Comparison c;
+        c.setOn(true);
+        c.setMode(Comparison::Mode::SideBySide);
+        const QRectF drawn(50, 100, 900, 400), smaller(150, 150, 700, 300), larger(0, 50, 1000, 500);
+        QCOMPARE(c.holdLine(drawn, "a|b|1000x600"), drawn);
+        QCOMPARE(c.holdLine(smaller, "a|b|1000x600"), drawn); // zoomed out: the line stays
+        QCOMPARE(c.holdLine(larger, "a|b|1000x600"), larger); // zoomed in: it grows
+        QCOMPARE(c.holdLine(smaller, "a|b|1000x600"), larger);
+        QCOMPARE(c.holdLine(smaller, "a|c|1000x600"), smaller); // another pair
+        QCOMPARE(c.holdLine(drawn, "a|c|1000x600"), drawn);
+        QCOMPARE(c.holdLine(smaller, "a|c|1200x600"), smaller); // another window
+        QCOMPARE(c.holdLine(drawn, "a|c|1200x600"), drawn);
+        c.setMode(Comparison::Mode::Wipe);
+        c.setMode(Comparison::Mode::SideBySide);
+        QCOMPARE(c.holdLine(smaller, "a|c|1200x600"), smaller); // side by side again
+        QCOMPARE(c.holdLine(drawn, "a|c|1200x600"), drawn);
+        c.setOn(false);
+        c.setOn(true);
+        QCOMPARE(c.holdLine(smaller, "a|c|1200x600"), smaller); // the comparison again
+    }
+
     // Each mode's places for A and B: the wipe cuts the window at the divider, A at its left until
-    // Shift+A; the toggle shows one; side by side lays A out in one half and B in the other at the
-    // same place; the difference covers A's rectangle.
+    // Shift+A, the divider across the images and as tall as they are, as far as the window shows them
+    // (D-165); the toggle shows one; side by side lays A out in one half and B in the other at the
+    // same place, the line between them as tall as they are (D-165); the difference covers A's rectangle.
     void eachModeHasItsPlaces()
     {
         const QSizeF window(1000, 600);
@@ -1765,6 +1867,7 @@ private Q_SLOTS:
         Comparison::Layout l = c.layout(a, QSizeF(1600, 1000), window);
         QCOMPARE(l.b, a);
         QCOMPARE(l.dividerX, 500.0);
+        QCOMPARE(l.dividerSpan, a);
         QCOMPARE(l.clipA, QRectF(0, 0, 500, 600));
         QCOMPARE(l.clipB, QRectF(500, 0, 500, 600));
         QCOMPARE(Comparison::imageAt(l, QPointF(499.5, 300)), 'A');
@@ -1775,9 +1878,23 @@ private Q_SLOTS:
         c.setDivider(0.25);
         c.swap();
         l = c.layout(a, QSizeF(1600, 1000), window);
-        QCOMPARE(l.dividerX, 250.0);
-        QCOMPARE(l.clipB, QRectF(0, 0, 250, 600));
+        QCOMPARE(l.dividerX, 300.0); // a quarter of the images' width, from their left edge
+        QCOMPARE(l.clipB, QRectF(0, 0, 300, 600));
         QCOMPARE(Comparison::imageAt(l, QPointF(200, 300)), 'B');
+        QCOMPARE(Comparison::sideAt(l, QPointF(50, 300)), 'B'); // beside the images, the side's background
+        // B narrower than A, inside it: the divider spans A, the taller and the wider.
+        l = c.layout(a, QSizeF(400, 500), window);
+        QCOMPARE(l.b, QRectF(300, 50, 400, 500));
+        QCOMPARE(l.dividerSpan, a);
+        // Larger than the window: the window's part of them.
+        const QRectF zoomed(-500, -300, 2000, 1200);
+        l = c.layout(zoomed, QSizeF(1600, 1000), window);
+        QCOMPARE(l.dividerSpan, QRectF(QPointF(), window));
+        QCOMPARE(l.dividerX, 250.0);
+        // Half of them in it: across that half alone.
+        l = c.layout(zoomed.translated(1000, 0), QSizeF(1600, 1000), window);
+        QCOMPARE(l.dividerSpan, QRectF(500, 0, 500, 600));
+        QCOMPARE(l.dividerX, 625.0);
         c.setDivider(7.0);
         QCOMPARE(c.divider(), 1.0);
         c.setDivider(std::numeric_limits<double>::quiet_NaN());
@@ -1810,6 +1927,7 @@ private Q_SLOTS:
         QCOMPARE(l.clipA, QRectF(0, 0, 500, 600));
         QCOMPARE(l.clipB, QRectF(500, 0, 500, 600));
         QCOMPARE(l.border, 500.0);
+        QCOMPARE(l.dividerSpan, QRectF(50, 100, 900, 400)); // the line between the halves as tall as the images
         c.swap(); // A in the right half, laid out there by the window (viewOrigin())
         QCOMPARE(c.viewOrigin(QSizeF(1001, 600)), QPointF(501, 0));
         l = c.layout(half.translated(500, 0), QSizeF(800, 800), window);
@@ -1917,6 +2035,71 @@ private Q_SLOTS:
 };
 #endif
 
+// The application's theme (the owner, D-164), run last: it sets the application's palette and style. The
+// offscreen platform names no scheme and gives a light palette whatever is asked, as a Linux desktop Qt
+// knows no theme of: the light theme takes it as it is ("soft"), the dark one imposes Qt's own dark palette
+// in Fusion ("hardcoded"), and choosing the light one again gives the system's palette back. Nothing is
+// imposed on macOS, whose own platform gives every scheme asked for: there the palette stays as given, and
+// the menus take the theme's own panel.
+class ThemeTest : public QObject {
+    Q_OBJECT
+
+#ifdef Q_OS_MACOS
+    static constexpr bool kImposes = false;
+#else
+    static constexpr bool kImposes = true;
+#endif
+
+    // The dark theme in a palette the system gave light: Qt's own dark one imposed, or on macOS as given.
+    static void inTheDarkTheme()
+    {
+        QCOMPARE(&activeTheme(), &kDarkTheme);
+        const QPalette palette = QApplication::palette();
+        if (kImposes) {
+            QCOMPARE(palette.color(QPalette::Window), QColor(50, 50, 50)); // Qt's own, imposed
+            QVERIFY(QCoreApplication::testAttribute(Qt::AA_SetPalette));
+            QCOMPARE(palette.color(QPalette::Disabled, QPalette::PlaceholderText),
+                     palette.color(QPalette::Disabled, QPalette::Text)); // D-131
+            QCOMPARE(MenuStyle::panelFor(palette, activeTheme()), QColor(0x32, 0x32, 0x32));
+        } else {
+            QCOMPARE(palette.color(QPalette::Window), QColor(239, 239, 239));
+            QVERIFY(!QCoreApplication::testAttribute(Qt::AA_SetPalette));
+            QCOMPARE(MenuStyle::panelFor(palette, activeTheme()), QColor(kDarkTheme.menuPanel));
+        }
+    }
+
+private Q_SLOTS:
+    void theThemeChosenAndGivenBack()
+    {
+        int redrawn = 0;
+        setThemeListener([&redrawn] { ++redrawn; });
+        applyAppearance(FontSize::Small, ThemeMode::Light);
+        QCOMPARE(&activeTheme(), &kLightTheme);
+        QCOMPARE(QApplication::palette().color(QPalette::Window), QColor(239, 239, 239));
+        QVERIFY(!QCoreApplication::testAttribute(Qt::AA_SetPalette)); // the system's own
+        QCOMPARE(MenuStyle::panelFor(QApplication::palette(), activeTheme()), QColor(0xef, 0xef, 0xef));
+        QCOMPARE(redrawn, 1);
+
+        applyTheme(ThemeMode::Dark);
+        inTheDarkTheme();
+        QCOMPARE(redrawn, 2);
+
+        // Follow system, no scheme named: the dark theme, as above.
+        applyTheme(ThemeMode::System);
+        inTheDarkTheme();
+        QCOMPARE(redrawn, 3);
+
+        applyTheme(ThemeMode::Light);
+        QCOMPARE(&activeTheme(), &kLightTheme);
+        QCOMPARE(QApplication::palette().color(QPalette::Window), QColor(239, 239, 239));
+        QVERIFY(!QCoreApplication::testAttribute(Qt::AA_SetPalette)); // given back, nothing of ours left
+        QCOMPARE(redrawn, 4);
+        applyTheme(ThemeMode::Light); // the same theme: nothing to do
+        QCOMPARE(redrawn, 4);
+        setThemeListener(nullptr);
+    }
+};
+
 int main(int argc, char **argv)
 {
     if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM"))
@@ -1963,6 +2146,10 @@ int main(int argc, char **argv)
         status |= QTest::qExec(&test, argc, argv);
     }
 #endif
+    {
+        ThemeTest test; // last: it sets the application's palette and style
+        status |= QTest::qExec(&test, argc, argv);
+    }
     return status;
 }
 

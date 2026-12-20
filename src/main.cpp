@@ -429,7 +429,7 @@ int main(int argc, char *argv[])
     // The interface only: --info and --render output stays English (tests parse it).
     const Settings settings = Settings::load();
     applyLanguage(settings.language);
-    applyAppearance(settings.fontSize); // before the first widget (D-86)
+    applyAppearance(settings.fontSize, settings.theme); // before the first widget (D-86, D-164)
 
     ViewerWindow window(vulkan);
     FileOpenFilter fileOpenFilter(&window);

@@ -111,8 +111,8 @@ try:
                 return shot[top + 5, centre_x] if shot is not None else None
 
             def emerald_at(opacity):
-                """Emerald at `opacity` % over the gallery's bar (black at 70 % over the #212121 background)."""
-                bar = 0x21 * (1 - round(70 * 2.55) / 255)
+                """Emerald at `opacity` % over the gallery's bar (black at 75 % over the #212121 background, D-164)."""
+                bar = 0x21 * (1 - round(75 * 2.55) / 255)
                 a = round(opacity * 2.55) / 255
                 return [c * a + bar * (1 - a) for c in (80, 200, 120)]
 
@@ -121,13 +121,13 @@ try:
             mx, my = slot_centre(0)
             xdotool("mousemove", "--sync", str(x + w // 2), str(y + h // 3))  # off the gallery
             # Waited for, not sampled once: a frame of llvmpipe takes up to 0.9 s on a busy runner.
-            wait_until("the current thumbnail sits on an emerald tile at 70 %",
-                       lambda: near(tile_colour(mx, my - 48), emerald_at(70)))
+            wait_until("the current thumbnail sits on an emerald tile at 75 %",
+                       lambda: near(tile_colour(mx, my - 48), emerald_at(75)))
             hx, hy = slot_centre(2)
             xdotool("mousemove", "--sync", str(hx), str(hy))
             # Not enlarged: the zoom is off by default (D-81); 20 points fainter (D-85).
-            wait_until("the thumbnail under the pointer sits on emerald at 50 %",
-                       lambda: near(tile_colour(hx, hy - 48), emerald_at(50)))
+            wait_until("the thumbnail under the pointer sits on emerald at 55 %",
+                       lambda: near(tile_colour(hx, hy - 48), emerald_at(55)))
 
             def gallery_tip():
                 # Its tooltip (D-116) once the pointer rests on it: above the thumbnail, on the hover's
@@ -424,7 +424,7 @@ try:
             wait_until("T shows the toolbar and saves it", lambda: stored(r"(?ms)^\[toolbar\]\n(?:[^\[]*\n)?show=true$"))
             x, y, w, h = window_geometry()
             left, middle = x + (w - 810) // 2, y + SPACING + 26  # the bar's left edge, its buttons' middle row
-            panel = 0x21 * (1 - round(70 * 2.55) / 255)  # black at 70 % over the background
+            panel = 0x21 * (1 - round(75 * 2.55) / 255)  # black at 75 % over the background (D-164)
 
             def bars_at_top():
                 # The toolbar's panel at the top margin (in the first separator's slot, above its line),
@@ -871,8 +871,10 @@ try:
             # 8. The A/B comparison (D-138, D-140, D-142), where this build has it (IMAGEVIEWER_COMPARISON):
             # A with no B opens B's dialog; B, upscaled 2x beside A's folder, follows A by name ("_up") and
             # 100 % becomes B's pixels (A 320 px wide); the wipe's divider at the middle with its handle,
-            # dragged; Shift+A swaps the sides; the toggle shows one image, Shift+A the other, and its hint
-            # how (D-145); the toolbar button's tooltip names A, its key, and side by side from its menu,
+            # as tall as the images, dragged, stopping at their edge (D-165); Shift+A swaps the sides; the
+            # toggle shows one image, Shift+A the other, and its hint how (D-145); the toolbar button's
+            # tooltip names A, its key, and side by side from its menu, its line as tall as the images,
+            # never shorter when they shrink (D-165),
             # each in its half; Show Comparison from it turns it off and on; the
             # difference in ΔE_ITP's band; the mode shown, chosen again, turns it off; the color picker
             # reads B; Right shows the next pair, and an A with no B alone with the label, until its B is
@@ -937,14 +939,29 @@ try:
                 wait_until("the labels name A and B", lambda: "labels: A · a1.png | B · a1_up.png" in log_text()[before:])
                 handle = colour_at((cx, cy))
                 if handle is None or min(handle[0]) < 200:
-                    fail(f"no divider's handle in the panels' grey at the window's middle: {handle}")
+                    fail(f"no divider's handle in the panels' grey at the images' middle: {handle}")
+
+                def divider_near(px, *ys):
+                    """On each row, the lightest pixel within 3 px of x = px, by its darkest component."""
+                    shot = grab()
+                    return None if shot is None else [int(shot[py, px - 3:px + 4, :3].min(axis=1).max()) for py in ys]
+                # The divider as tall as the images (240 px), not the window (the owner, D-165).
+                rows = divider_near(cx, cy - 100, cy - 140)
+                if rows is None or rows[0] < 200 or rows[1] > 100:
+                    fail(f"the divider not as tall as the images: within them, above them {rows}")
                 xdotool("mousemove", "--sync", str(cx), str(cy))
                 xdotool("mousedown", "1")
                 for step in range(1, 11):
-                    xdotool("mousemove", "--sync", str(cx + 10 * step), str(cy))
+                    xdotool("mousemove", "--sync", str(cx + 30 * step), str(cy))
+                # Dragged past the images, it stops at their right edge (D-165): A up to it, then the background.
+                wait_until("the divider dragged past the images: at their edge",
+                           lambda: shows((cx + 150, cy + 60, "a1"), (cx + 170, cy + 60, None)))
+                for step in range(1, 21):
+                    xdotool("mousemove", "--sync", str(cx + 300 - 10 * step), str(cy))
                 xdotool("mouseup", "1")
-                wait_until("the divider dragged 100 px to the right: A up to it",
-                           lambda: re.search(r"divider 0\.5[0-9]", log_text()[before:]) is not None
+                # 100 px right of the middle: 260 of the images' 320 px from their left edge.
+                wait_until("the divider dragged back to 100 px right of the middle: A up to it",
+                           lambda: re.search(r"divider 0\.81", log_text()[before:]) is not None
                            and shows((cx + 60, cy, "a1"), (cx + 130, cy, "a1_up")))
                 mark = len(log_text())
                 xdotool("mousemove", "--sync", str(cx - 200), str(cy - 150))  # off the divider
@@ -1083,7 +1100,26 @@ try:
                 wait_until("Side by Side from the toolbar button's menu: A in the left half, B in the right",
                            lambda: "mode side by side" in log_text()[mark:]
                            and shows((x + w // 4, cy, "a1"), (x + 3 * w // 4, cy, "a1_up"), (cx - 2, cy + 130, None)))
+                # The line between the halves as tall as the images (240 px), as the wipe's (the owner, D-165).
+                rows = divider_near(cx, cy - 100, cy - 140)
+                if rows is None or rows[0] < 200 or rows[1] > 100:
+                    fail(f"side by side's line not as tall as the images: within them, above them {rows}")
+                # Zoomed out, the images shrink and the line stays as drawn; zoomed in past it, the line
+                # grows with them; out again, it stays (the owner, D-165).
                 focus_viewer()
+                xdotool("key", "minus")  # 80 %: the images 192 px tall
+                wait_until("side by side zoomed out: the images shorter, the line as it was",
+                           lambda: shows((x + w // 4, cy - 105, None), (x + w // 4, cy - 90, "a1"))
+                           and (divider_near(cx, cy - 110) or [0])[0] >= 200)
+                xdotool("key", "plus")
+                xdotool("key", "plus")  # 125 %: 300 px tall
+                wait_until("side by side zoomed in: the line as tall as the taller images",
+                           lambda: shows((x + w // 4, cy - 145, "a1"))
+                           and (divider_near(cx, cy - 145) or [0])[0] >= 200)
+                xdotool("key", "minus")  # 100 % again
+                wait_until("side by side back to 100 %: the line stays as tall",
+                           lambda: shows((x + w // 4, cy - 125, None), (x + w // 4, cy - 110, "a1"))
+                           and (divider_near(cx, cy - 145) or [0])[0] >= 200)
                 # Side by side: the panel describes the half under the pointer, B with its place (D-160).
                 mark = len(log_text())
                 xdotool("key", "p")
@@ -1612,38 +1648,94 @@ try:
                     fail(f"the interface did not answer for {max(ours)} ms while SVGs were read, outside drawing ({ours})")
                 print(f"ok   the interface answered throughout: no stall but frames drawn ({frames or 'none'} ms)")
 
-            # Always in a dark scheme (the owner, D-161). Without a desktop Qt knows a theme of (every
-            # section above), the system gives none: Qt's own dark palette, imposed, in Fusion. Under
-            # GNOME's theme the system gives it, the same palette: both #323232, the window colour the
-            # menus take from the application's palette, the dialogs' own (the dialogs themselves read
-            # black through xwd under Xvfb here, dark or not).
-            if "dark palette: Qt's own, in Fusion" not in log_text() or "menu panel #323232" not in log_text() \
-                    or "menu panel #3f3f3f" in log_text():
-                fail("without a desktop's theme, Qt's own dark palette was not imposed, the menus not on #323232")
-            print("ok   without a desktop's theme, Qt's own dark palette imposed: the menus on #323232")
+            # The themes (the owner, D-164). Follow system, the default, where the system names no scheme
+            # (no desktop Qt knows a theme of: every section above): the dark theme, and the system giving
+            # no dark palette, Qt's own, imposed, in Fusion, the menus on its window colour, #323232.
+            if "theme: dark following the system" not in log_text() or "dark palette: Qt's own, in Fusion" not in log_text() \
+                    or "menu panel #323232" not in log_text() or "menu panel #3f3f3f" in log_text():
+                fail("without a desktop's theme, the dark theme's palette was not Qt's own, imposed, the menus not on #323232")
+            print("ok   without a desktop's theme, the dark theme: Qt's own dark palette imposed, the menus on #323232")
+
+            def grey(px, py, value, tolerance=2):
+                shot = grab()
+                return shot is not None and all(abs(int(c) - value) <= tolerance for c in shot[py, px][:3])
+
+            def context_menu_on(what, matches):
+                """The context menu opened down and right of the pointer on the background, its panel the
+                colour the viewer logs (the palette's window colour, opaque) when `matches` holds for it, and
+                on screen in that colour, above its first row's glyph and name."""
+                at = (x + w // 3, y + h // 3)
+                xdotool("mousemove", "--sync", str(at[0]), str(at[1]))
+                xdotool("click", "3")
+                panel = []
+
+                def logged():
+                    names = re.findall(r"menu panel #([0-9a-f]{6})", log_text()[before:])
+                    panel[:] = [int(names[-1][i:i + 2], 16) for i in (0, 2, 4)] if names else []
+                    return bool(panel) and matches(panel)
+                wait_until(f"the context menu on the palette's window colour, {what}", logged)
+
+                def drawn():
+                    shot = grab()
+                    return shot is not None and all(abs(int(c) - e) <= 2 for c, e in zip(shot[at[1] + 3, at[0] + 150][:3], panel))
+                wait_until(f"the context menu drawn in it, #{''.join(f'{c:02x}' for c in panel)}", drawn)
+                xdotool("key", "Escape")
+                time.sleep(0.5)
+                focus_viewer()
+
+            # The dark theme chosen, under GNOME's theme: the dark scheme asked for and given, the same
+            # palette as Qt's own (the dialogs themselves read black through xwd under Xvfb here, dark or not).
+            edit_settings(("window", "theme", "dark"))
             before = len(log_text())
             app = launch([os.path.join(gallery_dir, "g01.png")], log, desktop="GNOME")
-            wait_until("under GNOME's theme, the dark scheme asked for and given",
-                       lambda: "dark palette: the system's" in log_text()[before:])
+            wait_until("under GNOME's theme, the dark theme chosen: the dark scheme asked for and given",
+                       lambda: "theme: dark chosen" in log_text()[before:] and "dark palette: the system's" in log_text()[before:])
             wait_until("g01.png shown", lambda: "decoded for display: g01.png" in log_text()[before:])
             time.sleep(2)  # the window's first frames
             focus_viewer()
             x, y, w, h = window_geometry()
-            at = (x + w // 3, y + h // 3)
-            xdotool("mousemove", "--sync", str(at[0]), str(at[1]))
-            xdotool("click", "3")
-            wait_until("the context menu on the dark palette's window colour, #323232",
-                       lambda: "menu panel #323232" in log_text()[before:])
+            context_menu_on("#323232", lambda c: c == [0x32] * 3)
+            xdotool("key", "q")
+            app.wait(15)
 
-            def dark_grey(px, py):
-                shot = grab()
-                return shot is not None and all(abs(int(c) - 0x32) <= 2 for c in shot[py, px][:3])
-            # Its panel: opened down and right of the pointer, its top edge a little below it, above its
-            # first row's glyph and name.
-            wait_until("the context menu drawn on #323232", lambda: dark_grey(at[0] + 150, at[1] + 3))
-            xdotool("key", "Escape")
-            time.sleep(0.5)
+            # The light theme chosen, the dark one's mirror: under GNOME's theme the light scheme asked for
+            # and given, the menus on its palette's window colour (Qt's own light one, #efefef, where Qt has
+            # no GTK plugin; GTK's theme's where it has, as CI's Qt), lighter than the fallback #c0c0c0; the
+            # light theme's background, #d0d0d0, and its white panels: the information bar at 75 % over it.
+            edit_settings(("window", "theme", "light"), ("window", "showInfoBar", "true"), ("toolbar", "show", "false"))
+            before = len(log_text())
+            app = launch([os.path.join(gallery_dir, "g01.png")], log, desktop="GNOME")
+            wait_until("under GNOME's theme, the light theme chosen: the light scheme asked for and given",
+                       lambda: "theme: light chosen" in log_text()[before:] and "light palette: the system's" in log_text()[before:])
+            wait_until("g01.png shown", lambda: "decoded for display: g01.png" in log_text()[before:])
+            time.sleep(2)
             focus_viewer()
+            x, y, w, h = window_geometry()
+            free = (x + w // 4, y + h // 2)  # the background, beside the image, past the side zone
+            white_bar = round(255 * round(75 * 2.55) / 255 + 0xd0 * (1 - round(75 * 2.55) / 255))
+            wait_until("the light theme's background, #d0d0d0", lambda: grey(*free, 0xd0))
+            wait_until(f"the information bar white at 75 % over it ({white_bar})", lambda: grey(x + w // 2, y + SPACING + 3, white_bar, 3))
+            context_menu_on("light, not the fallback #c0c0c0", lambda c: min(c) > 0xc0)
+            # Restore Defaults, applied, gives Follow system back, at once, in the scheme GNOME's theme names:
+            # none without its portal and a GTK theme Qt reads (here), so the dark theme, Qt's own dark palette
+            # imposed again; the GTK theme's where Qt has its GTK plugin (CI's Qt: Adwaita's, light), given.
+            # Its background follows; the Settings dialog, rebuilt in the new palette, stays open.
+            before = len(log_text())
+            restore_defaults()
+            followed = []
+
+            def following():
+                found = re.search(r"theme: (light|dark) following the system\n(?:.*\n)*?.*\1 palette: (the system's|Qt's own, in Fusion)",
+                                  log_text()[before:])
+                followed[:] = [found[1], found[2]] if found else []
+                return bool(found)
+            wait_until("Restore Defaults: Follow system at once, in the scheme the system names", following)
+            print(f"ok   ... the {followed[0]} theme, {followed[1]} palette")
+            wait_until("... the theme saved as Follow system", lambda: stored(r"(?m)^theme=system$"))
+            close_settings()
+            background = 0xd0 if followed[0] == "light" else 0x21
+            wait_until(f"... and the {followed[0]} theme's background, #{background:02x}{background:02x}{background:02x}",
+                       lambda: grey(*free, background))
             xdotool("key", "q")
             app.wait(15)
         finally:

@@ -21,7 +21,8 @@ trash, and Undo again once that is undone through it (D-139); Window > Fill maxi
 the screen's free area, not full screen, and Window > Center puts it in the middle of that area, a
 tenth of it free on every side (D-152, D-158); ⌘F fills it again; from full screen, Center and ⌘F
 leave full screen first and then place the window as they do (D-158). Then the window's close button,
-which must quit the viewer as before.
+which must quit the viewer as before. Each round checks the theme (D-164): the first follows the
+system's scheme in its own palette, the idle round chooses the other one, which macOS must give.
 
 Meant for CI machines: macOS keeps preferences in cfprefsd, which no environment variable
 redirects, so the viewer runs with the user's own preferences and saves its session there.
@@ -54,6 +55,18 @@ reports = os.path.expanduser("~/Library/Logs/DiagnosticReports")
 
 def crash_reports():
     return set(glob.glob(os.path.join(reports, "ImageViewer*"))) | set(glob.glob("/Library/Logs/DiagnosticReports/ImageViewer*"))
+
+
+# The themes (the owner, D-164), which macOS gives to every window, menu and dialog of the application:
+# the first round follows the system's scheme, the idle round chooses the other one. Chosen in the
+# viewer's preferences as its Settings save them: QSettings keeps "window/theme" as "window.theme" in
+# the domain of the organization's reversed domain and the application's name `[code: qsettings_mac.cpp]`.
+PREFERENCES = "com.cristallumnis.ImageViewer"
+system_scheme = []  # the system's, as the round that follows it found it
+
+
+def choose_theme(theme):
+    subprocess.run(["defaults", "write", PREFERENCES, "window.theme", "-string", theme], check=True, timeout=30)
 
 
 def osascript(script):
@@ -364,6 +377,10 @@ def quit_routes(pid, close_button):
 
 def run_round(label, settle_s, debugger=False):
     log_path = os.path.join(work, f"viewer-{label}.log")
+    theme = "system"
+    if label.startswith("idle"):
+        theme = "light" if system_scheme == ["dark"] else "dark"
+    choose_theme(theme)
     env = dict(os.environ, LANG="en_US.UTF-8",
                QT_LOGGING_RULES="imageviewer.*=true;qt.qpa.application=true",
                QT_MESSAGE_PATTERN="%{time process} %{category}: %{message}")
@@ -394,15 +411,22 @@ def run_round(label, settle_s, debugger=False):
             return f"{label}: the image was not shown within {DEADLINE_S} s (exit code {app.returncode})"
         time.sleep(settle_s)
         close_button = label == "idle"
-        # The system's dark scheme, which the viewer always asks for (the owner, D-161): macOS gives it
-        # to every window, menu and dialog of the application, whatever scheme the system is in.
-        if close_button and "color scheme: dark" not in open(log_path, encoding="utf-8", errors="replace").read():
+        # Following the system, the system's own scheme and palette; the other theme chosen, its scheme
+        # asked for and given, the system's own palette in it (Qt's own is never imposed on macOS).
+        text = open(log_path, encoding="utf-8", errors="replace").read()
+        followed = re.search(r"theme: (light|dark) following the system", text)
+        if theme == "system" and followed and f"{followed[1]} palette: the system's" in text:
+            system_scheme[:] = [followed[1]]
+            print(f"ok   following the system: its {followed[1]} scheme, in the system's own palette")
+        elif theme != "system" and all(line in text for line in (f"theme: {theme} chosen", f"color scheme: {theme}",
+                                                                   f"{theme} palette: the system's")):
+            print(f"ok   the {theme} theme chosen: its scheme asked for and given by macOS")
+        else:
             app.kill()
             app.wait()
-            print(open(log_path, encoding="utf-8", errors="replace").read())
-            return f"{label}: the viewer asked for the dark scheme and macOS did not give it"
-        if close_button:
-            print("ok   the dark scheme asked for and given by macOS")
+            print(text)
+            return (f"{label}: following the system, the viewer was not in its scheme and palette" if theme == "system"
+                    else f"{label}: the {theme} theme chosen, macOS did not give its scheme")
         if close_button and (failure := check_menu_bar(pid, log_path)):
             app.kill()
             app.wait()
@@ -463,6 +487,7 @@ for label, settle_s in (("while-preloading", 0.0), ("idle", 3.0)):
     elif outcome:
         failures.append(outcome)
         run_round(label + "-lldb", settle_s, debugger=True)  # for the backtraces only
+subprocess.run(["defaults", "delete", PREFERENCES, "window.theme"], capture_output=True, timeout=30)  # as it was: Follow system
 for failure in failures:
     print(f"FAIL: {failure}")
 if skipped and not failures:
