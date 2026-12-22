@@ -412,6 +412,14 @@ private:
     const Theme &backgroundTheme() const;
     void showBackgroundOf(const Theme &theme);
     void moveInfoBarField(int delta);
+    // The fields every tab makes numbers with: sizes by Settings::kSizeStep (the magnifier's radius by its
+    // own), times by half a second (D-61), and their units.
+    static QSpinBox *sizeBox(int minimum, int maximum, const QString &suffix, int step = Settings::kSizeStep);
+    static QDoubleSpinBox *secondsBox(double minimum, double maximum);
+    static QString percent();
+    static QString pixels();
+    // windowsettings.cpp: the Window tab (D-114), with colorRow() to showBackgroundOf().
+    QWidget *buildWindowTab();
     // formatsettings.cpp: the Image Formats tab (D-58).
     QWidget *buildFormatsTab();
     // toolbarsettings.cpp: the Toolbar tab (D-112).

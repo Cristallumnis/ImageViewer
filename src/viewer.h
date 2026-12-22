@@ -1,11 +1,12 @@
 // The main window: a QWindow presented through QRhi so it can use an HDR
-// swapchain (decision D-09). ViewerWindow is implemented in eleven files, and two more with the A/B
+// swapchain (decision D-09). ViewerWindow is implemented in twelve files, and two more with the A/B
 // comparison (D-140, D-142):
 //   viewer.cpp      display and view state;
 //   windowstates.cpp the window's states: the session's place, full screen (the image gliding), minimized;
 //   navigation.cpp  the folder, loading, preloading (D-33) and watching for changes;
-//   overlays.cpp    what is drawn over the image: information panel, information bar (D-34),
-//                   navigation buttons;
+//   overlays.cpp    what is drawn over the image: information bar (D-34), navigation buttons, an
+//                   error's message;
+//   infopanel.cpp   the information panel with its histogram (D-34, D-115), and the notices;
 //   toolbars.cpp    the toolbar at the top (D-87, D-112) and the slideshow's (D-65), and the hiding
 //                   of those and of the gallery while the pointer is still;
 //   commands.cpp    the command table and dialogs (D-30);
@@ -86,9 +87,12 @@ inline constexpr QSize kMinWindowSize(320, 240);
 // File sizes as the platform's file manager shows them: Explorer counts in 1024s, Finder and the
 // Linux desktops in 1000s (overlays.cpp).
 QString fileSizeText(qint64 bytes, const QLocale &locale);
+// A zoom as the information bar writes it: "100" only when the image really is shown 1:1 (nearest
+// sampling); otherwise one decimal (overlays.cpp).
+QString zoomNumber(double zoom, const QLocale &locale);
 // Between the information bar's facts, the title's and a gallery tooltip's.
 inline const QString kFieldSeparator = QStringLiteral("   ·   ");
-// The panels' painting, shared by overlays.cpp and comparing.cpp: a transparent canvas of `logical`
+// The panels' painting, shared by overlays.cpp, infopanel.cpp and comparingview.cpp: a transparent canvas of `logical`
 // pixels at the screen's ratio; text in the panels' look (D-49), with its optional outline; a text
 // isolated from the layout's direction.
 class QPainter;
