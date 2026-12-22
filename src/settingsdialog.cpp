@@ -341,6 +341,14 @@ void SettingsDialog::buildUi()
     colorForm->addRow(m_toneMap);
     m_clipWarning = new QCheckBox; // likewise
     colorForm->addRow(m_clipWarning);
+    m_gamutTarget = new QComboBox;
+    for (const GamutTarget target : {GamutTarget::Srgb, GamutTarget::DisplayP3, GamutTarget::Bt2020})
+        m_gamutTarget->addItem(FalseColor::gamutName(target), int(target));
+    m_gamutTargetLabel = new QLabel; // likewise
+    m_gamutTargetLabel->setBuddy(m_gamutTarget);
+    colorForm->addRow(m_gamutTargetLabel, m_gamutTarget);
+    m_showWaveform = new QCheckBox; // likewise
+    colorForm->addRow(m_showWaveform);
     //: "&&" is shown as a single "&".
     tabs->addTab(color, tr("Color && HDR"));
 
@@ -571,6 +579,8 @@ void SettingsDialog::setValues(const Settings &settings)
     m_toolbarAutoHide->setChecked(settings.slideshowToolbarAutoHide);
     m_toneMap->setChecked(settings.toneMap);
     m_clipWarning->setChecked(settings.clipWarning);
+    m_gamutTarget->setCurrentIndex(std::max(0, m_gamutTarget->findData(int(settings.gamutTarget))));
+    m_showWaveform->setChecked(settings.showWaveform);
     m_output->setCurrentIndex(std::max(0, m_output->findData(int(settings.output))));
     m_shortcuts.clear();
     for (const ShortcutCommand &command : std::as_const(m_commands))
@@ -662,6 +672,8 @@ Settings SettingsDialog::settings() const
     s.toolbarButtons = toolbarButtonsShown();
     s.toneMap = m_toneMap->isChecked();
     s.clipWarning = m_clipWarning->isChecked();
+    s.gamutTarget = GamutTarget(m_gamutTarget->currentData().toInt());
+    s.showWaveform = m_showWaveform->isChecked();
     s.output = Renderer::OutputPreference(m_output->currentData().toInt());
     s.shortcuts.clear(); // the commands of this version only (D-59)
     for (const ShortcutCommand &command : std::as_const(m_commands)) {

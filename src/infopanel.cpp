@@ -10,6 +10,7 @@
 #include <QGuiApplication>
 #include <QLocale>
 #include <QPainter>
+#include <QScopeGuard>
 
 #include <algorithm>
 #include <cmath>
@@ -42,6 +43,8 @@ void ViewerWindow::updateOverlay()
 #ifdef IMAGEVIEWER_COMPARISON
     updateComparisonLabels(); // A/B comparison (D-140): its labels and the difference's legend
 #endif
+    // The quality checks' panels beside this one (D-169): placed once its width is known, on every way out.
+    const auto scopes = qScopeGuard([this] { updateScopes(); });
     m_overlayOutput = m_renderer.output().description;
     const QLocale locale;
     const QString dot = QStringLiteral("  ·  ");
@@ -203,7 +206,7 @@ void ViewerWindow::updateOverlay()
             view << tr("exposure %1 EV")
                         .arg((m_exposureEv > 0 ? locale.positiveSign() : QString())
                              + locale.toString(double(m_exposureEv), 'f', 1));
-        if (m_settings.clipWarning)
+        if (imageFrame().clipWarning) // not while False Color shows another image in its place (D-169)
             view << tr("altered pixels highlighted");
         if (!view.isEmpty())
             rows.append({infoBarFieldName(InfoBarField::Zoom), view.join(dot), true});
@@ -289,6 +292,7 @@ void ViewerWindow::updateOverlay()
     if (messages.isEmpty() && rows.isEmpty()) {
         stackPicker(0.0, 0.0); // the picker alone: its own width
         m_pickerOffset = 0.0;  // the picker's panel right above the gallery
+        m_infoPanelWidth = 0.0;
         m_panelSize = {};
         m_renderer.setOverlay(Renderer::InfoLayer, QImage());
         updateInfoBar();
@@ -347,7 +351,8 @@ void ViewerWindow::updateOverlay()
     const double infoOwn = infoSize.isEmpty() ? 0.0 : infoSize.width(); // its rows' (a long name widens it, D-150)
     if (picker && !infoSize.isEmpty())
         infoSize.setWidth(std::max(infoOwn, std::min(pickerSize.width(), std::floor(width() - 2 * kComponentSpacing))));
-    stackPicker(infoSize.isEmpty() ? 0.0 : infoSize.width(), infoOwn);
+    m_infoPanelWidth = infoSize.isEmpty() ? 0.0 : infoSize.width();
+    stackPicker(m_infoPanelWidth, infoOwn);
     // From the bottom: the information panel, the picker's place (its own layer), the notices.
     m_pickerOffset = infoSize.isEmpty() ? 0.0 : infoSize.height() + kComponentSpacing;
     const qreal pickerPlace = picker ? pickerSize.height() + (infoSize.isEmpty() ? 0.0 : kComponentSpacing) : 0.0;
@@ -412,26 +417,8 @@ void ViewerWindow::updateOverlay()
                 if (withHistogram) { // the plot, the panel's width (the owner's reference, D-115)
                     y += histogramGap / 2;
                     const QRectF plot(panel.left() + padding, y, inner, histogramHeight);
-                    const bool colors = m_settings.histogram == HistogramMode::Colors;
-                    const QColor well(0, 0, 0, 90); // a shade deeper than the dark panel
-                    if (activeTheme().scheme == kDarkTheme.scheme) {
-                        drawHistogram(painter, plot, *counted, colors, valueColour, well);
-                    } else {
-                        // In the light theme, the dark theme's well, its panel and that shade in one, so that
-                        // the three colours still add up to yellow, cyan, magenta and grey as in every RGB
-                        // histogram, and its curve of luminance in the dark theme's ink (the owner, D-164).
-                        const QColor under = m_settings.panelBackground(kDarkTheme);
-                        QColor dark(kDarkTheme.panel);
-                        dark.setAlphaF(under.alphaF() + well.alphaF() * (1.0f - under.alphaF()));
-                        painter.save();
-                        painter.setPen(Qt::NoPen);
-                        painter.setBrush(dark);
-                        painter.setCompositionMode(QPainter::CompositionMode_Source); // in place of the white panel
-                        painter.drawRoundedRect(plot, kHistogramRadius, kHistogramRadius);
-                        painter.restore();
-                        drawHistogram(painter, plot, *counted, colors, m_settings.panelText(kDarkTheme.valueGrey),
-                                      Qt::transparent);
-                    }
+                    const QColor ink = drawPlotWell(painter, plot);
+                    drawHistogram(painter, plot, *counted, m_settings.histogram == HistogramMode::Colors, ink, Qt::transparent);
                     y += histogramHeight + histogramGap / 2;
                 }
                 continue;
@@ -463,6 +450,27 @@ void ViewerWindow::updateOverlay()
     m_renderer.setOverlay(Renderer::InfoLayer, overlay);
     updateInfoBar();
     requestUpdate();
+}
+
+QColor ViewerWindow::drawPlotWell(QPainter &painter, const QRectF &plot) const
+{
+    const QColor well(0, 0, 0, 90); // a shade deeper than the dark panel
+    painter.save();
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(well);
+    if (activeTheme().scheme != kDarkTheme.scheme) {
+        // In the light theme, the dark theme's well, its panel and that shade in one, so that the
+        // histogram's three colours still add up to yellow, cyan, magenta and grey as in every RGB
+        // histogram, and its curve of luminance in the dark theme's ink (the owner, D-164).
+        const QColor under = m_settings.panelBackground(kDarkTheme);
+        QColor dark(kDarkTheme.panel);
+        dark.setAlphaF(under.alphaF() + well.alphaF() * (1.0f - under.alphaF()));
+        painter.setBrush(dark);
+        painter.setCompositionMode(QPainter::CompositionMode_Source); // in place of the white panel
+    }
+    painter.drawRoundedRect(plot, kHistogramRadius, kHistogramRadius);
+    painter.restore();
+    return m_settings.panelText(kDarkTheme.valueGrey);
 }
 
 const Image &ViewerWindow::panelImage() const

@@ -1011,6 +1011,16 @@
         <translation>用品红色突出显示因截断或色调映射而被改变的像素（%1）</translation>
     </message>
     <message>
+        <source>Gamut Warning compares with (%1):</source>
+        <extracomment>%1: the keyboard shortcut, e.g. &quot;Shift+K&quot;. A list of gamuts follows: sRGB, Display P3, BT.2020.</extracomment>
+        <translation>色域警告的比较对象（%1）：</translation>
+    </message>
+    <message>
+        <source>Show the waveform (%1)</source>
+        <extracomment>The video waveform monitor. %1: the keyboard shortcut, e.g. &quot;Shift+P&quot;.</extracomment>
+        <translation>显示波形图（%1）</translation>
+    </message>
+    <message>
         <source>Keep the zoom for the next images (%1)</source>
         <extracomment>%1: the keyboard shortcut, e.g. &quot;Z&quot;. The zoom of the image shown stays for the next ones.</extracomment>
         <translation>后续图像保持当前缩放 (%1)</translation>
@@ -1500,6 +1510,21 @@
         <translation>突出显示被改变的像素</translation>
     </message>
     <message>
+        <source>False Color</source>
+        <extracomment>The image&apos;s luminance in zones of colour, as a camera&apos;s or a monitor&apos;s false colour (exposure, HDR).</extracomment>
+        <translation>伪色</translation>
+    </message>
+    <message>
+        <source>Gamut Warning</source>
+        <extracomment>Stripes over the colours outside a gamut (sRGB, Display P3 or BT.2020).</extracomment>
+        <translation>色域警告</translation>
+    </message>
+    <message>
+        <source>Waveform</source>
+        <extracomment>The video waveform monitor: a graph of the image&apos;s luminance, column by column.</extracomment>
+        <translation>波形图</translation>
+    </message>
+    <message>
         <source>Pause</source>
         <extracomment>Space: pauses the running slideshow, otherwise the animation.</extracomment>
         <translation>暂停</translation>
@@ -1891,6 +1916,26 @@
         <source>Don&apos;t show again</source>
         <extracomment>Under the A/B comparison&apos;s hint: ticked, the hint is not shown again (Settings → General turns it on again).</extracomment>
         <translation>不再显示</translation>
+    </message>
+    <message>
+        <source>Warning Gamut</source>
+        <extracomment>The Color &amp; HDR menu&apos;s submenu that chooses the gamut (sRGB, Display P3, BT.2020) the Gamut Warning compares the image&apos;s colours with.</extracomment>
+        <translation>警告色域</translation>
+    </message>
+    <message>
+        <source>not measured</source>
+        <extracomment>After the display&apos;s peak luminance, where the system does not tell it and a usual value stands for it: &quot;1000 cd/m² · not measured&quot;.</extracomment>
+        <translation>未测量</translation>
+    </message>
+    <message>
+        <source>Above this display&apos;s peak</source>
+        <extracomment>False Color&apos;s legend: what its stripes mark. Followed by a luminance, e.g. &quot;1000 cd/m²&quot;.</extracomment>
+        <translation>高于此显示器的峰值</translation>
+    </message>
+    <message>
+        <source>Outside gamut</source>
+        <extracomment>The Gamut Warning&apos;s legend: what its stripes mark. Followed by a gamut&apos;s name, e.g. &quot;Display P3&quot;.</extracomment>
+        <translation>超出色域</translation>
     </message>
 </context>
 </TS>

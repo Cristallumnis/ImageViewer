@@ -44,6 +44,8 @@ constexpr std::pair<TitleMode, const char *> kTitleModes[] = {{TitleMode::InfoBa
                                                               {TitleMode::Everything, "everything"}};
 constexpr std::pair<HistogramMode, const char *> kHistograms[] = {
     {HistogramMode::Colors, "colors"}, {HistogramMode::Luminance, "luminance"}, {HistogramMode::Off, "off"}};
+constexpr std::pair<GamutTarget, const char *> kGamuts[] = {
+    {GamutTarget::Srgb, "srgb"}, {GamutTarget::DisplayP3, "p3"}, {GamutTarget::Bt2020, "bt2020"}};
 constexpr std::pair<GridLines, const char *> kGridLines[] = {
     {GridLines::None, "none"},          {GridLines::Halves, "halves"},
     {GridLines::Thirds, "thirds"},      {GridLines::Quarters, "quarters"},
@@ -362,6 +364,8 @@ Settings Settings::load()
     }
     s.toneMap = boolValue(store, QStringLiteral("color/toneMap"), defaults.toneMap);
     s.clipWarning = boolValue(store, QStringLiteral("color/clipWarning"), defaults.clipWarning);
+    s.gamutTarget = fromKey(kGamuts, store.value(QStringLiteral("color/gamutTarget")).toString(), defaults.gamutTarget);
+    s.showWaveform = boolValue(store, QStringLiteral("color/showWaveform"), defaults.showWaveform);
     s.output = fromKey(kOutputs, store.value(QStringLiteral("color/output")).toString(), defaults.output);
     return s;
 }
@@ -455,6 +459,8 @@ void Settings::save() const
     }
     store.setValue(QStringLiteral("color/toneMap"), toneMap);
     store.setValue(QStringLiteral("color/clipWarning"), clipWarning);
+    store.setValue(QStringLiteral("color/gamutTarget"), QString::fromLatin1(keyOf(kGamuts, gamutTarget)));
+    store.setValue(QStringLiteral("color/showWaveform"), showWaveform);
     store.setValue(QStringLiteral("color/output"), QString::fromLatin1(keyOf(kOutputs, output)));
 }
 

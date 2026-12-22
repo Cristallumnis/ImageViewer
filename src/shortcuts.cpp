@@ -187,6 +187,10 @@ void SettingsDialog::refreshShortcutTexts()
     m_toneMap->setText(tr("Tone map HDR images that exceed the display, ITU-R BT.2390 (%1)").arg(keyName("ToneMap")));
     //: %1: the keyboard shortcut, e.g. "C".
     m_clipWarning->setText(tr("Highlight pixels altered by clipping or tone mapping in magenta (%1)").arg(keyName("ClipWarning")));
+    //: %1: the keyboard shortcut, e.g. "Shift+K". A list of gamuts follows: sRGB, Display P3, BT.2020.
+    m_gamutTargetLabel->setText(tr("Gamut Warning compares with (%1):").arg(keyName("GamutWarning")));
+    //: The video waveform monitor. %1: the keyboard shortcut, e.g. "Shift+P".
+    m_showWaveform->setText(tr("Show the waveform (%1)").arg(keyName("Waveform")));
     //: %1: the keyboard shortcut, e.g. "Z". The zoom of the image shown stays for the next ones.
     m_lockZoom->setText(tr("Keep the zoom for the next images (%1)").arg(keyName("LockZoom")));
 }

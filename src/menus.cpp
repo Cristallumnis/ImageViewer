@@ -303,6 +303,12 @@ void ViewerWindow::fillColorMenu(QMenu *color)
     color->addSeparator();
     addCommand(color, Command::ToneMap);
     addCommand(color, Command::ClipWarning);
+    addCommand(color, Command::FalseColor); // the quality checks (O7, D-169)
+    addCommand(color, Command::GamutWarning);
+    QMenu *gamut = addSubmenu(color, gamutMenuTitle(), Glyph::WarningGamut);
+    gamut->menuAction()->setProperty("gamutMenu", true); // its title follows the language
+    fillGamutMenu(gamut);
+    addCommand(color, Command::Waveform);
     color->addSeparator();
     addCommand(color, Command::ColorPicker); // a tool of colour (D-115)
 }
@@ -605,6 +611,8 @@ void ViewerWindow::updateMenuBar()
             if (QMenu *submenu = action->menu()) {
                 if (command.isValid())
                     action->setText(commandText(Command(command.toInt())));
+                else if (action->property("gamutMenu").isValid())
+                    action->setText(gamutMenuTitle());
                 update(submenu);
             } else if (command.isValid()) {
                 const auto c = Command(command.toInt());
@@ -624,6 +632,9 @@ void ViewerWindow::updateMenuBar()
                 action->setText(gridLinesName(GridLines(lines.toInt())));
                 action->setChecked(GridLines(lines.toInt()) == m_settings.gridLines);
                 action->setEnabled(isCommandEnabled(Command::GridLines));
+            } else if (const QVariant gamut = action->property("gamut"); gamut.isValid()) {
+                action->setChecked(GamutTarget(gamut.toInt()) == m_settings.gamutTarget);
+                action->setEnabled(qualityChecksAvailable());
             }
         }
     };

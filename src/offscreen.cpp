@@ -55,6 +55,9 @@ struct Uniforms {
     float divider[4];        // x: its centre (< 0: none), y: its width, z: the handle's radius, w: its centre's y
     float dividerLook[4];    // x: its grey (sRGB-encoded), y: its opacity, z: the dark line's width
     float dividerSpan[4];    // x: its line's top, y: its bottom, device pixels; zw: unused
+    // The quality checks (D-169), see image.frag.
+    float checks[4];     // x: 1 = False Color, y: the Gamut Warning's gamut + 1 (0: off), z: the stripes' period
+    float checksSize[4]; // xy: the image texture's size in texels, zw: the second's
 };
 
 void putRect(const QRectF &r, float *out)
@@ -174,7 +177,7 @@ bool Renderer::renderToBuffer(const Frame &frame, const Output &output, QSize si
         *error = QStringLiteral("cannot create the offscreen render target");
         return false;
     }
-    std::unique_ptr<QRhiGraphicsPipeline> pipeline(createPipeline(renderPass.get()));
+    std::unique_ptr<QRhiGraphicsPipeline> pipeline(createPipeline(renderPass.get(), frame.checks.any()));
     if (!pipeline) {
         *error = QStringLiteral("cannot create the pipeline");
         return false;
@@ -301,11 +304,13 @@ void Renderer::recordFrame(QRhiCommandBuffer *cb, QRhiRenderTarget *target, QRhi
     }
     updates->updateDynamicBuffer(m_vertices, 0, sizeof vertices, vertices);
 
-    // Ten layers (D-148), the picker, the magnifier, the grid lines (D-115, D-116, D-125, D-132), a second image (D-140).
+    // Eleven layers (D-148, D-169), the picker, the magnifier, the grid lines (D-115, D-116, D-125, D-132), a second
+    // image (D-140), the quality checks (D-169).
     static_assert(sizeof(Uniforms) == kUniformBytes, "uniform block must match the shaders");
     Uniforms u{};
     std::memcpy(u.clipCorrection, projection.constData(), sizeof u.clipCorrection);
     setStage(&u, stageFor(output, frame));
+    u.adjust[3] = output.scale; // the interface's, whatever the image's own (PQ content is absolute)
     if (frame.checkerboard && frame.checkerCells[0] > 0.0f && frame.checkerCells[1] > 0.0f) {
         u.checker[0] = frame.checkerCells[0];
         u.checker[1] = frame.checkerCells[1];
@@ -391,6 +396,17 @@ void Renderer::recordFrame(QRhiCommandBuffer *cb, QRhiRenderTarget *target, QRhi
         u.grid[0] = float(frame.gridParts);
         u.grid[1] = std::max(1.0f, frame.gridLine);
         u.grid[2] = std::max(1.0f, frame.gridDash);
+    }
+    if (m_hasImage && m_imageTexture && !r.isEmpty()) {
+        u.checks[0] = frame.checks.falseColor ? 1.0f : 0.0f;
+        u.checks[1] = frame.checks.gamutWarning ? float(int(frame.checks.target) + 1) : 0.0f;
+        u.checks[2] = std::max(2.0f, frame.checks.period);
+        u.checksSize[0] = float(m_imageTexture->pixelSize().width());
+        u.checksSize[1] = float(m_imageTexture->pixelSize().height());
+        if (second) {
+            u.checksSize[2] = float(m_secondTexture->pixelSize().width());
+            u.checksSize[3] = float(m_secondTexture->pixelSize().height());
+        }
     }
     if (second)
         setSecond(&u, frame, output, m_imageTexture->pixelSize(), m_secondTexture->pixelSize(), vertices[0], vertices[2],

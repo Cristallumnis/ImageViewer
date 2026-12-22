@@ -92,6 +92,9 @@ std::optional<Glyph> ViewerWindow::glyphFor(Command command)
     case Command::ExposureReset: return Glyph::ExposureReset;
     case Command::ToneMap: return Glyph::ToneMap;
     case Command::ClipWarning: return Glyph::ClipWarning;
+    case Command::FalseColor: return Glyph::FalseColor;
+    case Command::GamutWarning: return Glyph::GamutWarning;
+    case Command::Waveform: return Glyph::Waveform;
     case Command::PlayPause: return Glyph::PlayPause;
     case Command::PreviousFrame: return Glyph::PreviousFrame;
     case Command::NextFrame: return Glyph::NextFrame;

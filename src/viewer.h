@@ -144,7 +144,7 @@ public:
         Comparison, Compare, CompareWipe, CompareToggle, CompareSideBySide, CompareDifference, LoadComparisonA,
         LoadComparisonB, SwapComparison,
 #endif
-        ExposureUp, ExposureDown, ExposureReset, ToneMap, ClipWarning,
+        ExposureUp, ExposureDown, ExposureReset, ToneMap, ClipWarning, FalseColor, GamutWarning, Waveform,
         PlayPause, PreviousFrame, NextFrame, Slideshow,
         About, CheckForUpdates, AboutQt,
     };
@@ -395,6 +395,23 @@ private:
     void updateNavigationButtons();
     void showNotice(const QString &text); // brief message, in a panel over the information panel
     const Image &panelImage() const; // the image the information panel describes: the one under the pointer (D-140)
+    // A plot's dark well in `plot`, the same in both themes (D-164), and the ink on it: the histogram's, the waveform's.
+    QColor drawPlotWell(QPainter &painter, const QRectF &plot) const;
+
+    // qualitycheck.cpp: False Color, the Gamut Warning and the waveform (O7, D-169). The first two change
+    // the image, so they last as long as the session; the waveform is a panel, a preference.
+    void setUpQualityChecks(); // the constructor
+    bool qualityChecksAvailable() const; // an image on screen, and not the A/B comparison's difference
+    void setFalseColor(bool on);
+    void setGamutWarning(bool on);
+    void toggleWaveform();
+    void chooseGamut(GamutTarget target); // ...and the warning on
+    QString gamutMenuTitle() const;
+    void fillGamutMenu(QMenu *menu);
+    FalseColor::Checks qualityChecks() const; // as a frame draws them now
+    QString displayLimitText(const QLocale &locale) const; // the legend's: the display's peak in the content's cd/m²
+    void updateScopes();       // the waveform's and the legend's panels, drawn when what they show changes
+    QRectF scopesRect() const; // device pixels; empty: neither shows
 
     // commands.cpp
     struct CommandInfo {
@@ -489,6 +506,7 @@ private:
     int m_frameIndex = 0;       // the frame on screen
     PixelBuffer m_framePixels;  // ...its pixels (none for the first frame, which m_image's file gives), for the clipboard
     std::shared_ptr<const Histogram> m_frameHistogram; // ...and its histogram (none for the first frame)
+    std::shared_ptr<const Waveform> m_frameWaveform; // ...and its waveform (likewise)
     int m_frameDurationMs = 0;  // ...and how long it stays
     QElapsedTimer m_panelRefreshed; // while playing, the panel's frame number follows at intervals
     int m_wantedFrame = -1;     // the frame to show next; -1: none
@@ -636,6 +654,15 @@ private:
     QFutureWatcher<std::shared_ptr<const FileSamples>> m_samplesWatcher;
     bool m_samplesBusy = false;    // as m_decodeBusy
     QString m_samplesPath;         // the file being read
+
+    // The quality checks (D-169, qualitycheck.cpp).
+    bool m_falseColor = false;
+    bool m_gamutWarning = false;
+    QTimer m_headroomTimer;        // macOS: the display's headroom read again while False Color is on
+    QSize m_scopesSize;            // the texture of the waveform's and the legend's panels, device pixels; empty: none
+    QString m_scopesKey;           // what it shows...
+    std::shared_ptr<const Waveform> m_scopesWaveform; // ...and the waveform drawn
+    double m_infoPanelWidth = 0;   // logical pixels, without its notices: the room beside it; 0: none
 
 #ifdef IMAGEVIEWER_COMPARISON
     // comparing.cpp: the A/B comparison (m_comparison, D-138, D-140). B beside the image shown (A): chosen

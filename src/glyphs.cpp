@@ -588,6 +588,42 @@ void drawGlyph(QPainter &p, Glyph glyph, const QColor &colour)
         p.drawRoundedRect(box, 2.2, 2.2);
         break;
     }
+    case Glyph::FalseColor: { // False Color's zones (D-169): a square in four bands, each darker than the last
+        const QRectF box(3, 5, 18, 14);
+        QPainterPath clip;
+        clip.addRoundedRect(box, 2.2, 2.2);
+        p.save();
+        p.setClipPath(clip);
+        for (int band = 1; band < 4; ++band) {
+            QColor shade = colour;
+            shade.setAlphaF(shade.alphaF() * (0.15f + 0.25f * float(band - 1)));
+            p.fillRect(QRectF(box.left() + 4.5 * band, box.top(), 4.5, box.height()), shade);
+        }
+        p.restore();
+        p.drawRoundedRect(box, 2.2, 2.2);
+        for (int band = 1; band < 4; ++band)
+            p.drawLine(QPointF(box.left() + 4.5 * band, box.top()), QPointF(box.left() + 4.5 * band, box.bottom()));
+        break;
+    }
+    case Glyph::GamutWarning: // a gamut's triangle and a colour outside it (D-169)
+    case Glyph::WarningGamut: // the triangle alone: which gamut
+        p.drawPolygon(QPolygonF({QPointF(8.5, 4.5), QPointF(16.5, 19.5), QPointF(3.5, 17.5)}));
+        if (glyph == Glyph::GamutWarning) {
+            p.setPen(Qt::NoPen);
+            p.setBrush(colour);
+            p.drawEllipse(QPointF(18, 7.5), 2.3, 2.3);
+        }
+        break;
+    case Glyph::Waveform: { // a scope's frame and the trace in it (D-169)
+        p.drawRoundedRect(QRectF(3, 4, 18, 16), 2.2, 2.2);
+        QPainterPath trace;
+        trace.moveTo(6, 15.5);
+        trace.cubicTo(8.5, 15.5, 8.2, 8, 10.4, 8);
+        trace.cubicTo(12.6, 8, 12.2, 14, 14.2, 14);
+        trace.cubicTo(15.8, 14, 15.8, 11, 18, 11);
+        p.drawPath(trace);
+        break;
+    }
     case Glyph::PlayPause: // play and pause side by side
         triangle(p, 3.5, 11.5, 6, 18);
         p.drawLine(QPointF(15.5, 6.5), QPointF(15.5, 17.5));

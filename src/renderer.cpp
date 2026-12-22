@@ -347,7 +347,7 @@ bool Renderer::createSwapChainResources()
     m_renderPass = m_swapChain->newCompatibleRenderPassDescriptor();
     m_swapChain->setRenderPassDescriptor(m_renderPass);
     m_swapChainReady = false;
-    m_pipeline = createPipeline(m_renderPass);
+    m_pipeline = createPipeline(m_renderPass, false);
     return m_pipeline != nullptr;
 }
 
@@ -355,6 +355,8 @@ void Renderer::destroySwapChainResources()
 {
     delete m_pipeline;
     m_pipeline = nullptr;
+    delete m_checksPipeline;
+    m_checksPipeline = nullptr;
     if (m_swapChain)
         m_swapChain->destroy();
     delete m_renderPass;
@@ -364,10 +366,10 @@ void Renderer::destroySwapChainResources()
     m_swapChainReady = false;
 }
 
-QRhiGraphicsPipeline *Renderer::createPipeline(QRhiRenderPassDescriptor *renderPass)
+QRhiGraphicsPipeline *Renderer::createPipeline(QRhiRenderPassDescriptor *renderPass, bool checks)
 {
     const QShader vs = loadShader(QStringLiteral(":/shaders/image.vert.qsb"));
-    const QShader fs = loadShader(QStringLiteral(":/shaders/image.frag.qsb"));
+    const QShader fs = loadShader(checks ? QStringLiteral(":/shaders/imagechecks.frag.qsb") : QStringLiteral(":/shaders/image.frag.qsb"));
     if (!vs.isValid() || !fs.isValid())
         return nullptr;
 
@@ -467,7 +469,8 @@ void Renderer::updateOutput()
         out = sdrOutput();
         break;
     }
-    if (out.mode != OutputMode::Sdr && !outputIsMeasured())
+    out.measured = out.mode == OutputMode::Sdr || outputIsMeasured();
+    if (!out.measured)
         out.description += QLatin1Char(' ') + QCoreApplication::translate("Renderer", "(Qt defaults, not measured)");
     if (out.description != m_output.description)
         qCInfo(lcRender) << "output" << out.description << info;
@@ -705,6 +708,11 @@ Renderer::RenderResult Renderer::render(const Frame &frame)
         return RenderResult::DeviceLost;
     if (!m_rhi || !m_swapChain || !ensureSwapChain())
         return RenderResult::NotReady;
+    if (frame.checks.any() && !m_checksPipeline) {
+        m_checksPipeline = createPipeline(m_renderPass, true);
+        if (!m_checksPipeline) // the image without them; a lost device is found below
+            qCWarning(lcRender) << "cannot create the quality checks' pipeline";
+    }
 
     QRhi::FrameOpResult result = m_rhi->beginFrame(m_swapChain);
     if (result == QRhi::FrameOpSwapChainOutOfDate) {
@@ -724,7 +732,8 @@ Renderer::RenderResult Renderer::render(const Frame &frame)
     const color::OutputStage stage = stageFor(m_output, frame);
     float clear[4] = {stage.background[0], stage.background[1], stage.background[2], 1.0f};
     color::encodeOutput(m_output.mode, clear);
-    recordFrame(m_swapChain->currentFrameCommandBuffer(), m_swapChain->currentFrameRenderTarget(), m_pipeline,
+    recordFrame(m_swapChain->currentFrameCommandBuffer(), m_swapChain->currentFrameRenderTarget(),
+                frame.checks.any() && m_checksPipeline ? m_checksPipeline : m_pipeline,
                 takeUpdates(), frame, m_output, clear, stage.background, nullptr);
     result = m_rhi->endFrame(m_swapChain);
     if (m_uploadInFlight) { // the upload has been submitted; the pixels are no longer needed

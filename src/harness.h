@@ -3,6 +3,8 @@
 // with the CPU's reference. Split from main.cpp (D-08, D-140): main() parses the options and calls them.
 #pragma once
 
+#include "falsecolor.h"
+
 #include <QString>
 
 class QVulkanInstance;
@@ -15,6 +17,8 @@ struct RenderOptions {
     bool toneMap = true;
     float tolerance = 1e-3f; // largest accepted GPU-vs-reference error
     QString pfm;             // optional dump of the GPU result
+    FalseColor::Checks checks; // the quality checks (D-169) against FalseColor::paint()
+    int reduce = 1; // with False Color: drawn 1:reduce (1 to 4), each pixel the brightest of the texels it covers
 #ifdef IMAGEVIEWER_COMPARISON
     QString compare;         // A/B comparison (D-140): B's file; empty: the image alone
     QString compareMode;     // wipe | toggle | side | difference

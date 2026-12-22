@@ -346,8 +346,15 @@ int main(int argc, char *argv[])
     const QCommandLineOption panelCheckOption(
         QStringLiteral("panel-check"),
         QStringLiteral("Measure the information panels' contrast offscreen for --output, --white, --peak; exit."));
+    // The quality checks on the image (D-169).
+    const QCommandLineOption falseColorOption(QStringLiteral("false-color"), QStringLiteral("--render with False Color."));
+    const QCommandLineOption gamutWarningOption(QStringLiteral("gamut-warning"),
+                                                QStringLiteral("--render with the Gamut Warning: srgb, p3 or bt2020."),
+                                                QStringLiteral("gamut"));
+    const QCommandLineOption reduceOption(QStringLiteral("reduce"),
+                                          QStringLiteral("--render --false-color drawn 1:n (1 to 4)."), QStringLiteral("n"));
     parser.addOptions({renderOption, outputOption, whiteOption, peakOption, exposureOption, noToneMapOption,
-                       toleranceOption, pfmOption, panelCheckOption});
+                       toleranceOption, pfmOption, panelCheckOption, falseColorOption, gamutWarningOption, reduceOption});
 #ifdef IMAGEVIEWER_COMPARISON
     // A/B comparison (D-140): its harness.
     const QCommandLineOption compareOption(QStringLiteral("compare"), QStringLiteral("--render: B, compared with the file."),
@@ -416,6 +423,25 @@ int main(int argc, char *argv[])
             return 2;
         opt.toneMap = !parser.isSet(noToneMapOption);
         opt.pfm = parser.value(pfmOption);
+        opt.checks.falseColor = parser.isSet(falseColorOption);
+        if (parser.isSet(gamutWarningOption)) {
+            // In GamutTarget's order.
+            const qsizetype gamut = QStringList{QStringLiteral("srgb"), QStringLiteral("p3"), QStringLiteral("bt2020")}
+                                        .indexOf(parser.value(gamutWarningOption).toLower());
+            if (gamut < 0) {
+                QTextStream(stderr) << "error: unknown gamut " << parser.value(gamutWarningOption) << Qt::endl;
+                return 2;
+            }
+            opt.checks.gamutWarning = true;
+            opt.checks.target = GamutTarget(gamut);
+        }
+        if (parser.isSet(reduceOption)) {
+            opt.reduce = parser.value(reduceOption).toInt();
+            if (opt.reduce < 1 || opt.reduce > 4) {
+                QTextStream(stderr) << "error: invalid number for --reduce: " << parser.value(reduceOption) << Qt::endl;
+                return 2;
+            }
+        }
 #ifdef IMAGEVIEWER_COMPARISON
         opt.compare = parser.value(compareOption); // A/B comparison (D-140)
         opt.compareMode = parser.value(compareModeOption);

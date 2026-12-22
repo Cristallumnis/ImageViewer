@@ -1011,6 +1011,16 @@
         <translation>Realçar a magenta os píxeis alterados por corte ou mapeamento de tons (%1)</translation>
     </message>
     <message>
+        <source>Gamut Warning compares with (%1):</source>
+        <extracomment>%1: the keyboard shortcut, e.g. &quot;Shift+K&quot;. A list of gamuts follows: sRGB, Display P3, BT.2020.</extracomment>
+        <translation>O aviso de gama compara com (%1):</translation>
+    </message>
+    <message>
+        <source>Show the waveform (%1)</source>
+        <extracomment>The video waveform monitor. %1: the keyboard shortcut, e.g. &quot;Shift+P&quot;.</extracomment>
+        <translation>Mostrar a forma de onda (%1)</translation>
+    </message>
+    <message>
         <source>Keep the zoom for the next images (%1)</source>
         <extracomment>%1: the keyboard shortcut, e.g. &quot;Z&quot;. The zoom of the image shown stays for the next ones.</extracomment>
         <translation>Manter o zoom nas imagens seguintes (%1)</translation>
@@ -1500,6 +1510,21 @@
         <translation>Realçar píxeis alterados</translation>
     </message>
     <message>
+        <source>False Color</source>
+        <extracomment>The image&apos;s luminance in zones of colour, as a camera&apos;s or a monitor&apos;s false colour (exposure, HDR).</extracomment>
+        <translation>Cores falsas</translation>
+    </message>
+    <message>
+        <source>Gamut Warning</source>
+        <extracomment>Stripes over the colours outside a gamut (sRGB, Display P3 or BT.2020).</extracomment>
+        <translation>Aviso de gama</translation>
+    </message>
+    <message>
+        <source>Waveform</source>
+        <extracomment>The video waveform monitor: a graph of the image&apos;s luminance, column by column.</extracomment>
+        <translation>Forma de onda</translation>
+    </message>
+    <message>
         <source>Pause</source>
         <extracomment>Space: pauses the running slideshow, otherwise the animation.</extracomment>
         <translation>Pausar</translation>
@@ -1891,6 +1916,26 @@
         <source>Don&apos;t show again</source>
         <extracomment>Under the A/B comparison&apos;s hint: ticked, the hint is not shown again (Settings → General turns it on again).</extracomment>
         <translation>Não mostrar novamente</translation>
+    </message>
+    <message>
+        <source>Warning Gamut</source>
+        <extracomment>The Color &amp; HDR menu&apos;s submenu that chooses the gamut (sRGB, Display P3, BT.2020) the Gamut Warning compares the image&apos;s colours with.</extracomment>
+        <translation>Gama do aviso</translation>
+    </message>
+    <message>
+        <source>not measured</source>
+        <extracomment>After the display&apos;s peak luminance, where the system does not tell it and a usual value stands for it: &quot;1000 cd/m² · not measured&quot;.</extracomment>
+        <translation>não medido</translation>
+    </message>
+    <message>
+        <source>Above this display&apos;s peak</source>
+        <extracomment>False Color&apos;s legend: what its stripes mark. Followed by a luminance, e.g. &quot;1000 cd/m²&quot;.</extracomment>
+        <translation>Acima do pico deste ecrã</translation>
+    </message>
+    <message>
+        <source>Outside gamut</source>
+        <extracomment>The Gamut Warning&apos;s legend: what its stripes mark. Followed by a gamut&apos;s name, e.g. &quot;Display P3&quot;.</extracomment>
+        <translation>Fora da gama</translation>
     </message>
 </context>
 </TS>

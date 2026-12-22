@@ -370,6 +370,7 @@ void ViewerWindow::placeOverlays(Renderer::Frame *frame) const
         frame->overlayRects[Renderer::GalleryLayer] = m_gallery.rect();
     frame->overlayRects[Renderer::MessageLayer] = messageRect();
     frame->overlayRects[Renderer::InfoLayer] = infoPanelRect();
+    frame->overlayRects[Renderer::ScopesLayer] = scopesRect(); // the quality checks' (D-169)
     frame->overlayRects[Renderer::InfoBarLayer] = infoBarRect();
     frame->overlayRects[Renderer::ToolbarLayer] = mainToolbarRect();
     frame->overlayRects[Renderer::SlideshowLayer] = slideshowToolbarRect();

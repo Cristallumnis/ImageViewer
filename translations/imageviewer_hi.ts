@@ -1011,6 +1011,16 @@
         <translation>क्लिपिंग या टोन मैपिंग से बदले गए पिक्सेल मैजेंटा रंग में हाइलाइट करें (%1)</translation>
     </message>
     <message>
+        <source>Gamut Warning compares with (%1):</source>
+        <extracomment>%1: the keyboard shortcut, e.g. &quot;Shift+K&quot;. A list of gamuts follows: sRGB, Display P3, BT.2020.</extracomment>
+        <translation>गैमट चेतावनी इससे तुलना करती है (%1):</translation>
+    </message>
+    <message>
+        <source>Show the waveform (%1)</source>
+        <extracomment>The video waveform monitor. %1: the keyboard shortcut, e.g. &quot;Shift+P&quot;.</extracomment>
+        <translation>वेवफ़ॉर्म दिखाएँ (%1)</translation>
+    </message>
+    <message>
         <source>Keep the zoom for the next images (%1)</source>
         <extracomment>%1: the keyboard shortcut, e.g. &quot;Z&quot;. The zoom of the image shown stays for the next ones.</extracomment>
         <translation>अगली छवियों के लिए ज़ूम बनाए रखें (%1)</translation>
@@ -1500,6 +1510,21 @@
         <translation>बदले गए पिक्सेल हाइलाइट करें</translation>
     </message>
     <message>
+        <source>False Color</source>
+        <extracomment>The image&apos;s luminance in zones of colour, as a camera&apos;s or a monitor&apos;s false colour (exposure, HDR).</extracomment>
+        <translation>फ़ॉल्स कलर</translation>
+    </message>
+    <message>
+        <source>Gamut Warning</source>
+        <extracomment>Stripes over the colours outside a gamut (sRGB, Display P3 or BT.2020).</extracomment>
+        <translation>गैमट चेतावनी</translation>
+    </message>
+    <message>
+        <source>Waveform</source>
+        <extracomment>The video waveform monitor: a graph of the image&apos;s luminance, column by column.</extracomment>
+        <translation>वेवफ़ॉर्म</translation>
+    </message>
+    <message>
         <source>Pause</source>
         <extracomment>Space: pauses the running slideshow, otherwise the animation.</extracomment>
         <translation>विराम</translation>
@@ -1891,6 +1916,26 @@
         <source>Don&apos;t show again</source>
         <extracomment>Under the A/B comparison&apos;s hint: ticked, the hint is not shown again (Settings → General turns it on again).</extracomment>
         <translation>फिर से न दिखाएँ</translation>
+    </message>
+    <message>
+        <source>Warning Gamut</source>
+        <extracomment>The Color &amp; HDR menu&apos;s submenu that chooses the gamut (sRGB, Display P3, BT.2020) the Gamut Warning compares the image&apos;s colours with.</extracomment>
+        <translation>चेतावनी का गैमट</translation>
+    </message>
+    <message>
+        <source>not measured</source>
+        <extracomment>After the display&apos;s peak luminance, where the system does not tell it and a usual value stands for it: &quot;1000 cd/m² · not measured&quot;.</extracomment>
+        <translation>मापा नहीं गया</translation>
+    </message>
+    <message>
+        <source>Above this display&apos;s peak</source>
+        <extracomment>False Color&apos;s legend: what its stripes mark. Followed by a luminance, e.g. &quot;1000 cd/m²&quot;.</extracomment>
+        <translation>इस डिस्प्ले के शिखर से ऊपर</translation>
+    </message>
+    <message>
+        <source>Outside gamut</source>
+        <extracomment>The Gamut Warning&apos;s legend: what its stripes mark. Followed by a gamut&apos;s name, e.g. &quot;Display P3&quot;.</extracomment>
+        <translation>गैमट से बाहर</translation>
     </message>
 </context>
 </TS>

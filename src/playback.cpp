@@ -45,6 +45,7 @@ void ViewerWindow::stopAnimation()
     m_animation.reset();
     m_framePixels.reset();
     m_frameHistogram.reset();
+    m_frameWaveform.reset();
     m_readyFrame.reset();
     m_frameDue = false;
     m_wantedFrame = -1;
@@ -151,6 +152,7 @@ void ViewerWindow::presentFrame(const Animation::Frame &frame)
     m_frameIndex = shown.index;
     m_framePixels = shown.index > 0 ? shown.pixels : PixelBuffer();
     m_frameHistogram = shown.index > 0 ? shown.histogram : nullptr; // the panel's (D-115)
+    m_frameWaveform = shown.index > 0 ? shown.waveform : nullptr;   // ...the waveform's (D-169)
     m_frameDurationMs = shown.durationMs;
     if (m_animationPaused) {
         m_wantedFrame = -1;
@@ -161,7 +163,8 @@ void ViewerWindow::presentFrame(const Animation::Frame &frame)
     }
     // The panel shows the frame number. While playing it follows four times a second: drawing
     // the panel (each text nine times with its outline) takes milliseconds, every frame.
-    if (m_settings.showInfo && (m_animationPaused || !m_panelRefreshed.isValid() || m_panelRefreshed.hasExpired(kPlayingPanelMs))) {
+    if ((m_settings.showInfo || m_settings.showWaveform)
+        && (m_animationPaused || !m_panelRefreshed.isValid() || m_panelRefreshed.hasExpired(kPlayingPanelMs))) {
         m_panelRefreshed.start();
         updateOverlay();
     }

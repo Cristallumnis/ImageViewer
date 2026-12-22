@@ -192,6 +192,8 @@ struct Settings {
     // Color & HDR
     bool toneMap = true;       // BT.2390 tone mapping (a toggle, Ctrl+T)
     bool clipWarning = false;  // clipped or tone-mapped pixels shown in magenta (a toggle, C)
+    GamutTarget gamutTarget = GamutTarget::DisplayP3; // what the Gamut Warning compares with (D-169)
+    bool showWaveform = false; // the waveform's panel (a toggle, Shift+P, D-169)
     Renderer::OutputPreference output = Renderer::OutputPreference::Automatic;
     // Shortcuts (D-52): the user's own, per command key; a command not listed has its defaults.
     QMap<QString, QList<QKeySequence>> shortcuts;
@@ -519,5 +521,8 @@ private:
     QDoubleSpinBox *m_slideshowSeconds = nullptr;
     QCheckBox *m_toneMap = nullptr;
     QCheckBox *m_clipWarning = nullptr;
+    QLabel *m_gamutTargetLabel = nullptr;
+    QComboBox *m_gamutTarget = nullptr;
+    QCheckBox *m_showWaveform = nullptr;
     QComboBox *m_output = nullptr;
 };

@@ -442,14 +442,15 @@ void ViewerWindow::keepSecondPixels()
 
 void ViewerWindow::followPointerImage()
 {
-    // The information panel describes the image under the pointer (D-140), the image on its side beside
-    // it (toggling, the one shown): drawn again when it changes under the pointer that moves. A click, a
-    // key or a menu that changes it draws the panel again, which asks again (updateOverlay(), D-160).
+    // The information panel and the waveform (D-169) describe the image under the pointer (D-140), the image
+    // on its side beside it (toggling, the one shown): drawn again when it changes under the pointer that
+    // moves. A click, a key or a menu that changes it draws them again, which asks again (updateOverlay(),
+    // D-160).
     const bool second = panelShowsSecond();
     if (second == m_panelSecond)
         return;
     m_panelSecond = second;
-    if (m_settings.showInfo)
+    if (m_settings.showInfo || m_settings.showWaveform)
         updateOverlay();
 }
 

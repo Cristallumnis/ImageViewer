@@ -12,6 +12,7 @@
 #include "decoders.h"
 #include "folder.h"
 #include "detail.h"
+#include "falsecolor.h"
 #include "gallery.h"
 #include "histogram.h"
 #include "magnifier.h"
@@ -19,6 +20,7 @@
 #include "menustyle.h"
 #include "slideshow.h"
 #include "toolbar.h"
+#include "waveform.h"
 
 #include <QFile>
 #include <QFileInfo>
@@ -28,6 +30,7 @@
 #include <QGuiApplication>
 #include <QMenu>
 #include <QMutex>
+#include <QPainter>
 #include <QSemaphore>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -37,10 +40,14 @@
 
 #include <lcms2.h>
 
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <thread>
+#include <vector>
 
 namespace {
 
@@ -1716,6 +1723,367 @@ private Q_SLOTS:
     }
 };
 
+// The HDR quality checks (O7, D-169): False Color's zones, the Gamut Warning's gamuts, the reference of what
+// both draw, their legend, and the waveform's counts.
+class QualityCheckTest : public QObject {
+    Q_OBJECT
+
+    using Rgba = std::array<float, 4>;
+
+    static Waveform counted(const std::vector<Rgba> &pixels, int width, int height, std::size_t band = 0)
+    {
+        WaveformCounter counter(width, height);
+        const std::size_t step = band ? band : pixels.size();
+        std::vector<std::thread> threads;
+        for (std::size_t begin = 0; begin < pixels.size(); begin += step)
+            threads.emplace_back([&, begin] { counter.count(begin, pixels[begin].data(), std::min(step, pixels.size() - begin)); });
+        for (std::thread &t : threads)
+            t.join();
+        return counter.finish();
+    }
+
+    // Pixels of every luminance PQ holds, each row and column its own.
+    static std::vector<Rgba> scene(int width, int height)
+    {
+        std::vector<Rgba> pixels(std::size_t(width) * std::size_t(height));
+        for (int y = 0; y < height; ++y)
+            for (int x = 0; x < width; ++x) {
+                const double pq = std::fmod(0.013 * x + 0.029 * y + 0.0007 * x * y, 1.0);
+                const float v = float(color::pqToNits(float(pq)) / color::kSdrReferenceWhiteNits);
+                pixels[std::size_t(y) * std::size_t(width) + std::size_t(x)] = {v, v, v, 1.0f};
+            }
+        return pixels;
+    }
+
+    // `pixels` as an image of the EXIF orientation `exif` is shown: by the standard's own table, where the
+    // stored first row and column lie.
+    static std::vector<Rgba> shown(const std::vector<Rgba> &pixels, int width, int height, int exif, QSize *size)
+    {
+        const bool swapped = exif >= 5;
+        *size = swapped ? QSize(height, width) : QSize(width, height);
+        std::vector<Rgba> out(pixels.size());
+        for (int y = 0; y < height; ++y)
+            for (int x = 0; x < width; ++x) {
+                const int right = width - 1 - x, bottom = height - 1 - y;
+                QPoint to;
+                switch (exif) {
+                case 1: to = {x, y}; break;          // row at the top, column at the left
+                case 2: to = {right, y}; break;      // top, right
+                case 3: to = {right, bottom}; break; // bottom, right
+                case 4: to = {x, bottom}; break;     // bottom, left
+                case 5: to = {y, x}; break;          // left, top
+                case 6: to = {bottom, x}; break;     // right, top
+                case 7: to = {bottom, right}; break; // right, bottom
+                case 8: to = {y, right}; break;      // left, bottom
+                }
+                out[std::size_t(to.y()) * std::size_t(size->width()) + std::size_t(to.x())] =
+                    pixels[std::size_t(y) * std::size_t(width) + std::size_t(x)];
+            }
+        return out;
+    }
+
+private Q_SLOTS:
+    void zonesEndAtTheirBounds()
+    {
+        using Zone = FalseColor::Zone;
+        QCOMPARE(FalseColor::zoneOf(0.0f), Zone::Sdr);
+        const std::array<Zone, 4> zones = {Zone::Sdr, Zone::Yellow, Zone::Orange, Zone::Red};
+        for (std::size_t i = 0; i < FalseColor::kBoundNits.size(); ++i) {
+            const float bound = FalseColor::kBoundNits[i];
+            QCOMPARE(FalseColor::zoneOf(bound), zones[i]);
+            QCOMPARE(FalseColor::zoneOf(bound * 1.004f), zones[i]); // a white that decoding rounded up
+            QCOMPARE(FalseColor::zoneOf(bound * 1.006f), zones[i + 1]);
+        }
+        QCOMPARE(FalseColor::zoneOf(std::numeric_limits<float>::infinity()), Zone::Red);
+        // Told apart without their hue too: each darker than the one before.
+        double before = 2.0;
+        for (const Zone zone : {Zone::Yellow, Zone::Orange, Zone::Red}) {
+            const std::array<float, 3> c = FalseColor::zoneColour(zone);
+            const double y = color::luminance(color::srgbToLinear(c[0]), color::srgbToLinear(c[1]), color::srgbToLinear(c[2]));
+            QVERIFY(y < before);
+            before = y;
+        }
+    }
+
+    void gamutWarningFollowsThePrimaries()
+    {
+        for (const GamutTarget target : {GamutTarget::Srgb, GamutTarget::DisplayP3, GamutTarget::Bt2020}) {
+            const color::Matrix3 fromTarget = color::rgbToRgb(FalseColor::chromaticities(target), color::kBt709);
+            const auto working = [&](double r, double g, double b, float *out) { // a colour of the target, through half floats
+                for (std::size_t i = 0; i < 3; ++i)
+                    out[i] = float(qfloat16(float(fromTarget[i * 3] * r + fromTarget[i * 3 + 1] * g + fromTarget[i * 3 + 2] * b)));
+            };
+            float rgb[3];
+            // Its whole cube, at SDR white and forty times it, lies inside; a little beyond a face, outside.
+            for (const double scale : {1.0, 40.0})
+                for (int i = 0; i < 17 * 17 * 17; ++i) {
+                    const double r = i % 17 / 16.0, g = i / 17 % 17 / 16.0, b = i / 289 / 16.0;
+                    working(r * scale, g * scale, b * scale, rgb);
+                    QVERIFY2(!FalseColor::outsideGamut(rgb, target), qPrintable(QStringLiteral("%1 %2 %3").arg(r).arg(g).arg(b)));
+                }
+            for (int channel = 0; channel < 3; ++channel) {
+                double c[3] = {0.7, 0.7, 0.7};
+                c[channel] = -0.003;
+                working(c[0], c[1], c[2], rgb);
+                QVERIFY(FalseColor::outsideGamut(rgb, target));
+            }
+        }
+        // Each gamut's purest green is outside the smaller ones.
+        const auto purest = [](GamutTarget of, float *out) {
+            const color::Matrix3 m = color::rgbToRgb(FalseColor::chromaticities(of), color::kBt709);
+            for (std::size_t i = 0; i < 3; ++i)
+                out[i] = float(m[i * 3 + 1]);
+        };
+        float green[3];
+        purest(GamutTarget::DisplayP3, green);
+        QVERIFY(FalseColor::outsideGamut(green, GamutTarget::Srgb));
+        QVERIFY(!FalseColor::outsideGamut(green, GamutTarget::Bt2020));
+        purest(GamutTarget::Bt2020, green);
+        QVERIFY(FalseColor::outsideGamut(green, GamutTarget::DisplayP3));
+        const float black[3] = {0.0f, 0.0f, 0.0f}, dust[3] = {1e-7f, -1e-7f, 0.0f}; // what half floats leave near black
+        QVERIFY(!FalseColor::outsideGamut(black, GamutTarget::Srgb));
+        QVERIFY(!FalseColor::outsideGamut(dust, GamutTarget::Srgb));
+    }
+
+    void paintsZonesStripesAndTranslucency()
+    {
+        color::OutputStage stage; // scRGB, 1000 cd/m², SDR white at 80
+        stage.encoding = color::OutputEncoding::ScRgb;
+        stage.scale = 203.0f / 80.0f; // PQ content: absolute
+        stage.peak = 1000.0f / 80.0f;
+        FalseColor::Checks checks;
+        float rgb[3];
+        const auto grey = [](double nits, float alpha = 1.0f) {
+            const float v = float(nits / color::kSdrReferenceWhiteNits) * alpha;
+            return Rgba{v, v, v, alpha};
+        };
+        const auto encoded = [&](int c) { return color::linearToSrgb(rgb[c]); }; // at white 1
+        QVERIFY(!FalseColor::paint(checks, stage, 1.0f, 0, 0, grey(500).data(), rgb)); // neither is on
+        checks.falseColor = true;
+        QVERIFY(FalseColor::paint(checks, stage, 1.0f, 0, 0, grey(101.5).data(), rgb)); // half of SDR white
+        for (const float v : rgb)
+            QVERIFY(std::abs(v - 0.5f) < 1e-5f);
+        QVERIFY(FalseColor::paint(checks, stage, 1.0f, 0, 0, grey(500).data(), rgb)); // yellow, no stripes
+        QVERIFY(std::abs(encoded(1) - 214.0f / 255.0f) < 1e-4f);
+        QVERIFY(FalseColor::paint(checks, stage, 2.0f, 0, 0, grey(500).data(), rgb)); // at the interface's white
+        QVERIFY(std::abs(rgb[0] - 2.0f) < 1e-5f);
+        // Above the peak, half of the period dark, along the diagonal.
+        int dark = 0;
+        for (int x = 0; x < 80; ++x) {
+            QVERIFY(FalseColor::paint(checks, stage, 1.0f, x, 3, grey(3000).data(), rgb));
+            const bool striped = encoded(0) < 0.9f;
+            dark += striped;
+            QVERIFY(FalseColor::paint(checks, stage, 1.0f, x - 1, 4, grey(3000).data(), rgb));
+            QCOMPARE(encoded(0) < 0.9f, striped);
+        }
+        QCOMPARE(dark, 40);
+        // Over the window's background by its opacity, as the image.
+        stage.background[0] = stage.background[1] = stage.background[2] = 0.2f;
+        QVERIFY(FalseColor::paint(checks, stage, 1.0f, 0, 0, grey(101.5, 0.25f).data(), rgb));
+        QVERIFY(std::abs(rgb[0] - (0.125f + 0.15f)) < 1e-5f);
+        // The Gamut Warning's stripes, on the other diagonal, over either picture; between them the image.
+        checks = {};
+        checks.gamutWarning = true;
+        checks.target = GamutTarget::Srgb;
+        const Rgba outside = {-0.1f, 0.5f, 0.2f, 1.0f};
+        int cyan = 0;
+        for (int x = 0; x < 80; ++x) {
+            const bool painted = FalseColor::paint(checks, stage, 1.0f, x, 3, outside.data(), rgb);
+            cyan += painted;
+            QCOMPARE(FalseColor::paint(checks, stage, 1.0f, x + 1, 4, outside.data(), rgb), painted);
+            QVERIFY(!FalseColor::paint(checks, stage, 1.0f, x, 3, grey(100).data(), rgb));
+        }
+        QCOMPARE(cyan, 30); // 0.375 of them
+        checks.falseColor = true;
+        for (int x = 0; x < 8; ++x)
+            QVERIFY(FalseColor::paint(checks, stage, 1.0f, x, 3, outside.data(), rgb));
+    }
+
+    void legendShowsWhatIsOn()
+    {
+        FalseColor::Legend legend;
+        const QFont font;
+        QVERIFY(legend.isEmpty());
+        QVERIFY(FalseColor::legendSize(legend, font).isEmpty());
+        legend.gamut = QStringLiteral("Outside gamut");
+        legend.gamutValue = FalseColor::gamutName(GamutTarget::DisplayP3);
+        const QSizeF one = FalseColor::legendSize(legend, font);
+        legend.zones = true;
+        legend.bounds = {QStringLiteral("0"), QStringLiteral("203"), QStringLiteral("1000"), QStringLiteral("4000"), QStringLiteral("cd/m²")};
+        legend.peak = QStringLiteral("Above this display's peak");
+        legend.peakValue = QStringLiteral("1000 cd/m²");
+        const QSizeF all = FalseColor::legendSize(legend, font);
+        QVERIFY(all.height() > one.height() && all.width() >= one.width());
+
+        for (const bool rtl : {false, true}) {
+            FalseColor::Look look;
+            look.ink = look.label = Qt::white;
+            look.edge = Qt::transparent;
+            look.rightToLeft = rtl;
+            look.devicePixelRatio = 2.0;
+            QImage image((QSizeF(std::max(320.0, all.width()), all.height()) * 2).toSize(), QImage::Format_ARGB32_Premultiplied);
+            image.setDevicePixelRatio(2.0);
+            image.fill(Qt::black);
+            QPainter painter(&image);
+            FalseColor::drawLegend(painter, QRectF(QPointF(0, 0), image.deviceIndependentSize()), legend, look);
+            painter.end();
+            // The zones, dark to bright from the left in every language, each in the image's own colour.
+            for (int zone = 1; zone < 4; ++zone) {
+                const std::array<float, 3> c = FalseColor::zoneColour(FalseColor::Zone(zone));
+                QCOMPARE(image.pixelColor(image.width() * (2 * zone + 1) / 8, 14).rgb(), QColor::fromRgbF(c[0], c[1], c[2]).rgb());
+            }
+            // The Gamut Warning's row is the last: its cyan stripes at the line's start.
+            const std::array<float, 3> cyan = FalseColor::kGamutColour;
+            int left = 0, right = 0;
+            for (int x = 0; x < image.width(); ++x)
+                if (image.pixelColor(x, image.height() - 14).rgb() == QColor::fromRgbF(cyan[0], cyan[1], cyan[2]).rgb())
+                    ++(x < image.width() / 2 ? left : right);
+            QVERIFY(rtl ? right > 8 && left == 0 : left > 8 && right == 0);
+        }
+    }
+
+    void waveformCountsEveryPixel()
+    {
+        // Against a plain count, in one band and in many at once.
+        constexpr int width = 96, height = 40;
+        const std::vector<Rgba> pixels = scene(width, height);
+        std::vector<int> columns(std::size_t(width) * Waveform::kLevels), rows(std::size_t(height) * Waveform::kLevels);
+        for (int y = 0; y < height; ++y)
+            for (int x = 0; x < width; ++x) {
+                const double nits = double(pixels[std::size_t(y) * width + std::size_t(x)][1]) * color::kSdrReferenceWhiteNits;
+                const auto level = std::size_t(std::lround(color::nitsToPqDouble(nits) * (Waveform::kLevels - 1)));
+                ++columns[std::size_t(x) * Waveform::kLevels + level];
+                ++rows[std::size_t(y) * Waveform::kLevels + level];
+            }
+        const Waveform w = counted(pixels, width, height);
+        QCOMPARE(w.across, width);
+        QCOMPARE(w.down, height);
+        // The level of a float is its table's: at most one beside the exact one, at an edge between two.
+        const auto follows = [](const std::vector<quint8> &densities, const std::vector<int> &counts) {
+            int moved = 0;
+            for (std::size_t i = 0; i < counts.size(); ++i)
+                moved += (densities[i] > 0) != (counts[i] > 0);
+            return moved;
+        };
+        QVERIFY(follows(w.columns, columns) <= width * height / 100);
+        QVERIFY(follows(w.rows, rows) <= width * height / 100);
+        const Waveform banded = counted(pixels, width, height, 217); // bands that end inside a row
+        QVERIFY(banded.columns == w.columns && banded.rows == w.rows);
+        // More pixels at one level, denser: a column of one luminance beside one of as many levels as rows.
+        std::vector<Rgba> flat = pixels;
+        for (int y = 0; y < height; ++y)
+            flat[std::size_t(y) * width] = {1.0f, 1.0f, 1.0f, 1.0f};
+        const Waveform f = counted(flat, width, height);
+        const int white = Waveform::level(1.0f);
+        QCOMPARE(int(f.columns[std::size_t(white)]), 255);
+        QCOMPARE(std::count_if(f.columns.cbegin(), f.columns.cbegin() + Waveform::kLevels, [](quint8 d) { return d > 0; }), 1);
+    }
+
+    void waveformOfLargeImagesGathersColumns()
+    {
+        constexpr int width = 1536, height = 700; // three columns a position; 700 rows on 512
+        std::vector<Rgba> pixels(std::size_t(width) * height, Rgba{0.0f, 0.0f, 0.0f, 1.0f});
+        pixels[std::size_t(699) * width + 1535] = {19.7f, 19.7f, 19.7f, 1.0f}; // one pixel at 4000 cd/m²
+        const Waveform w = counted(pixels, width, height);
+        QCOMPARE(w.across, Waveform::kPositions);
+        QCOMPARE(w.down, Waveform::kPositions);
+        const std::size_t last = std::size_t(511) * Waveform::kLevels + std::size_t(Waveform::level(19.7f));
+        QVERIFY(w.columns[last] > 0 && w.rows[last] > 0); // seen, whatever the image's size
+        QCOMPARE(w.bytes(), std::size_t(2 * 512 * 256));
+    }
+
+    void waveformLevels()
+    {
+        QCOMPARE(Waveform::level(0.0f), 0);
+        QCOMPARE(Waveform::level(-1.0f), 0); // a colour of no luminance
+        QCOMPARE(Waveform::level(std::numeric_limits<float>::quiet_NaN()), 0);
+        QCOMPARE(Waveform::level(std::numeric_limits<float>::infinity()), 255);
+        QCOMPARE(Waveform::level(1e30f), 255);
+        QCOMPARE(Waveform::level(1.0f), int(std::lround(0.5807 * 255))); // 203 cd/m² (ITU-R BT.2408's 58 % PQ)
+        QVERIFY(std::abs(Waveform::position(1000.0) - 0.7518) < 1e-4); // ST 2084
+        QCOMPARE(Waveform::position(1e6), 1.0);
+        // The table of levels, over the whole range, against the curve itself: half a float's step apart.
+        for (double luminance = 1e-8; luminance < 100.0; luminance *= 1.01) {
+            const auto at = [](double l) { return Waveform::position(l * 203.0) * 255.0; };
+            const int level = Waveform::level(float(luminance));
+            QVERIFY2(level >= std::lround(at(luminance * 0.999)) && level <= std::lround(at(luminance * 1.001)),
+                     qPrintable(QStringLiteral("%1: level %2").arg(luminance).arg(level)));
+        }
+        // Transparent pixels hold no colour; translucent ones their own, not the premultiplied one.
+        const std::vector<Rgba> pixels = {{0.0f, 0.0f, 0.0f, 0.0f}, {0.5f, 0.5f, 0.5f, 0.5f}};
+        const Waveform w = counted(pixels, 2, 1);
+        QCOMPARE(std::count_if(w.columns.cbegin(), w.columns.cend(), [](quint8 d) { return d > 0; }), 1);
+        QVERIFY(w.columns[std::size_t(Waveform::kLevels + Waveform::level(1.0f))] > 0);
+        QVERIFY(!counted({{0.0f, 0.0f, 0.0f, 0.0f}}, 1, 1).isEmpty()); // an image of none: nothing drawn
+    }
+
+    void waveformTurnsWithTheImage()
+    {
+        constexpr int width = 96, height = 40;
+        const std::vector<Rgba> pixels = scene(width, height);
+        const Waveform stored = counted(pixels, width, height);
+        const auto same = [](const Waveform &a, const Waveform &b) {
+            return a.across == b.across && a.down == b.down && a.columns == b.columns && a.rows == b.rows;
+        };
+        for (int exif = 1; exif <= 8; ++exif) {
+            QSize size;
+            const std::vector<Rgba> upright = shown(pixels, width, height, exif, &size);
+            QVERIFY2(same(stored.oriented(exif), counted(upright, size.width(), size.height())), qPrintable(QString::number(exif)));
+        }
+        // The view: mirrored first, then turned clockwise, as the renderer draws it.
+        for (const bool mirrored : {false, true})
+            for (int turns = -1; turns < 5; ++turns) {
+                QSize size(width, height), next;
+                std::vector<Rgba> view = mirrored ? shown(pixels, width, height, 2, &size) : pixels;
+                for (int t = 0; t < ((turns % 4) + 4) % 4; ++t) {
+                    view = shown(view, size.width(), size.height(), 6, &next);
+                    size = next;
+                }
+                QVERIFY(same(stored.turned(turns, mirrored), counted(view, size.width(), size.height())));
+            }
+    }
+
+    void waveformIsDrawnOnItsAxis()
+    {
+        const std::vector<Rgba> pixels(64 * 64, Rgba{4.926f, 4.926f, 4.926f, 1.0f}); // 1000 cd/m² everywhere
+        QImage image(300, 200, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::black);
+        QPainter painter(&image);
+        drawWaveform(painter, QRectF(10, 4, 280, 192), counted(pixels, 64, 64), Qt::white);
+        painter.end();
+        const int at = 4 + int(std::lround((1.0 - Waveform::position(1000.0)) * 192));
+        int brightest = 0;
+        for (int y = 0; y < image.height(); ++y)
+            if (qGray(image.pixel(100, y)) > qGray(image.pixel(100, brightest)))
+                brightest = y;
+        QVERIFY2(std::abs(brightest - at) <= 1, qPrintable(QStringLiteral("%1, not %2").arg(brightest).arg(at)));
+        QCOMPARE(qGray(image.pixel(100, 150)), 0);
+        QCOMPARE(qGray(image.pixel(5, at)), 0); // nothing beside the plot
+    }
+
+    // A highlight one column wide keeps its brightness in a plot narrower and lower than the counts, at
+    // whatever level it is.
+    void waveformKeepsAThinHighlight()
+    {
+        for (const float light : {0.3f, 0.7f, 2.0f, 3.0f, 9.0f, 15.0f, 40.0f}) {
+            std::vector<Rgba> pixels(512 * 64, Rgba{0.0f, 0.0f, 0.0f, 1.0f});
+            for (std::size_t y = 0; y < 64; ++y)
+                pixels[y * 512 + 301] = Rgba{light, light, light, 1.0f};
+            QImage image(283, 192, QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::black);
+            QPainter painter(&image);
+            drawWaveform(painter, QRectF(image.rect()), counted(pixels, 512, 64), Qt::white);
+            painter.end();
+            const int at = int(std::lround((1.0 - Waveform::position(double(light) * 203.0)) * 192));
+            int brightest = 0;
+            for (int x = 301 * 283 / 512 - 1; x <= 301 * 283 / 512 + 1; ++x)
+                for (int y = std::max(0, at - 2); y <= std::min(191, at + 2); ++y)
+                    brightest = std::max(brightest, qGray(image.pixel(x, y)));
+            QVERIFY2(brightest > 250, qPrintable(QStringLiteral("%1 at %2").arg(brightest).arg(double(light))));
+        }
+    }
+};
+
 #ifdef IMAGEVIEWER_COMPARISON
 // The A/B comparison (D-138, D-140), a module of its own: how B follows A by name, where B lands in A's
 // view in each mode, and the difference's measure and bands (image.frag's reference).
@@ -2140,6 +2508,10 @@ int main(int argc, char **argv)
     }
     {
         MagnifierTest test;
+        status |= QTest::qExec(&test, argc, argv);
+    }
+    {
+        QualityCheckTest test;
         status |= QTest::qExec(&test, argc, argv);
     }
 #ifdef IMAGEVIEWER_COMPARISON
