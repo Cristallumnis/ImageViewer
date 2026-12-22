@@ -56,6 +56,7 @@ constexpr std::pair<GridLineSize, const char *> kGridLineSizes[] = {
     {GridLineSize::Small, "small"}, {GridLineSize::Medium, "medium"}, {GridLineSize::Large, "large"}};
 constexpr std::pair<GalleryZoomPosition, const char *> kGalleryZoomPositions[] = {
     {GalleryZoomPosition::Above, "above"}, {GalleryZoomPosition::Center, "center"}};
+constexpr std::pair<ScopesSide, const char *> kScopesSides[] = {{ScopesSide::Panels, "panels"}, {ScopesSide::Opposite, "opposite"}};
 constexpr std::pair<ThemeMode, const char *> kThemes[] = {
     {ThemeMode::System, "system"}, {ThemeMode::Light, "light"}, {ThemeMode::Dark, "dark"}};
 constexpr std::pair<FontSize, const char *> kFontSizes[] = {
@@ -366,6 +367,7 @@ Settings Settings::load()
     s.clipWarning = boolValue(store, QStringLiteral("color/clipWarning"), defaults.clipWarning);
     s.gamutTarget = fromKey(kGamuts, store.value(QStringLiteral("color/gamutTarget")).toString(), defaults.gamutTarget);
     s.showWaveform = boolValue(store, QStringLiteral("color/showWaveform"), defaults.showWaveform);
+    s.scopesSide = fromKey(kScopesSides, store.value(QStringLiteral("color/waveformSide")).toString(), defaults.scopesSide);
     s.output = fromKey(kOutputs, store.value(QStringLiteral("color/output")).toString(), defaults.output);
     return s;
 }
@@ -461,6 +463,7 @@ void Settings::save() const
     store.setValue(QStringLiteral("color/clipWarning"), clipWarning);
     store.setValue(QStringLiteral("color/gamutTarget"), QString::fromLatin1(keyOf(kGamuts, gamutTarget)));
     store.setValue(QStringLiteral("color/showWaveform"), showWaveform);
+    store.setValue(QStringLiteral("color/waveformSide"), QString::fromLatin1(keyOf(kScopesSides, scopesSide)));
     store.setValue(QStringLiteral("color/output"), QString::fromLatin1(keyOf(kOutputs, output)));
 }
 

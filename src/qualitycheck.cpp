@@ -1,8 +1,9 @@
 // ViewerWindow: the HDR quality checks (O7; D-147 (6), D-169), the glue of FalseColor and Waveform.
 // False Color and the Gamut Warning are drawn on the image by the renderer; their legend and the waveform
-// are panels at the window's bottom, on the side opposite the information panel, in one texture. All three
-// measure what the file holds, before exposure and tone mapping, of the image alone or of the two
-// compared (D-140), but in the comparison's difference, whose colours already mean ΔE.
+// are two panels in one texture, over the information panel and the color picker's (D-150) or, as the
+// Settings choose, at the window's other side (D-170). All three measure what the file holds, before
+// exposure and tone mapping, of the image alone or of the two compared (D-140), but in the comparison's
+// difference, whose colours already mean ΔE.
 #include "viewer.h"
 
 #include "histogram.h"
@@ -29,6 +30,14 @@ constexpr double kPlotHeight = 192.0;
 constexpr double kTitleGap = 4.0;     // between the title and the plot
 constexpr double kAxisGap = 6.0;      // between a mark's number and the plot
 constexpr int kHeadroomMs = 1000;     // how often macOS's headroom is read again while False Color shows
+const QString kUnit = QStringLiteral("cd/m²");
+
+QLocale axisLocale() // its numbers without separators, as an axis' are written
+{
+    QLocale locale;
+    locale.setNumberOptions(locale.numberOptions() | QLocale::OmitGroupSeparator);
+    return locale;
+}
 } // namespace
 
 void ViewerWindow::setUpQualityChecks()
@@ -132,20 +141,18 @@ QString ViewerWindow::displayLimitText(const QLocale &locale) const
     return text;
 }
 
-void ViewerWindow::updateScopes()
+ViewerWindow::Scopes ViewerWindow::scopesWanted() const
 {
-    QLocale locale;
-    locale.setNumberOptions(locale.numberOptions() | QLocale::OmitGroupSeparator); // an axis' numbers
-    const QString unit = QStringLiteral("cd/m²");
-
-    FalseColor::Legend legend;
+    Scopes wanted;
+    const QLocale locale = axisLocale();
+    FalseColor::Legend &legend = wanted.legend;
     const FalseColor::Checks checks = qualityChecks();
     if (checks.falseColor) {
         legend.zones = true;
         legend.bounds[0] = locale.toString(0);
         for (std::size_t i = 0; i < FalseColor::kBoundNits.size(); ++i)
             legend.bounds[i + 1] = locale.toString(int(FalseColor::kBoundNits[i]));
-        legend.bounds.back() = unit;
+        legend.bounds.back() = kUnit;
         //: False Color's legend: what its stripes mark. Followed by a luminance, e.g. "1000 cd/m²".
         legend.peak = tr("Above this display's peak");
         legend.peakValue = displayLimitText(locale);
@@ -157,45 +164,94 @@ void ViewerWindow::updateScopes()
     }
 
     // The waveform of the image the information panel describes, the frame on screen of an animation.
-    std::shared_ptr<const Waveform> waveform;
-    QString title;
     if (m_settings.showWaveform && qualityChecksAvailable()) {
         const Image &image = panelImage();
-        waveform = m_frameWaveform && &image == &m_image ? m_frameWaveform : image.waveform;
-        title = commandText(Command::Waveform);
+        wanted.waveform = m_frameWaveform && &image == &m_image ? m_frameWaveform : image.waveform;
+        wanted.title = commandText(Command::Waveform);
 #ifdef IMAGEVIEWER_COMPARISON
         if (secondShown()) // A/B comparison (D-140)
-            title += &image == &m_image ? QStringLiteral(" · A") : QStringLiteral(" · B");
+            wanted.title += &image == &m_image ? QStringLiteral(" · A") : QStringLiteral(" · B");
 #endif
     }
 
+    if (legend.isEmpty() && !wanted.waveform)
+        return wanted;
+    const QFont font = QGuiApplication::font();
+    const QSizeF legendSize = FalseColor::legendSize(legend, font);
+    wanted.width = std::ceil(std::max(kPanelWidth, legendSize.width() + 2 * kPadding));
+    if (wanted.waveform)
+        wanted.waveformHeight = 2 * kPadding + std::ceil(QFontMetricsF(font).height()) + kTitleGap + kPlotHeight;
+    if (!legend.isEmpty())
+        wanted.legendHeight = std::ceil(legendSize.height()) + 2 * kPadding;
+    // What is on at the window's top keeps its place while it hides by itself, so that the panels do not
+    // come and go with the pointer.
+    wanted.room = height() - 2 * kComponentSpacing - m_gallery.reserve();
+    if (m_settings.showToolbar)
+        wanted.room -= m_mainToolbar.size().height() + kComponentSpacing;
+    if (infoBarMode() == InfoBarVisibility::Always && !m_infoBarSize.isEmpty())
+        wanted.room -= m_infoBarSize.height() / devicePixelRatio() + kComponentSpacing;
+#ifdef IMAGEVIEWER_COMPARISON
+    if (m_comparison.on()) // A/B comparison (D-140): its labels
+        wanted.room -= m_comparisonLabelsSize.height() / devicePixelRatio() + kComponentSpacing;
+#endif
+    return wanted;
+}
+
+double ViewerWindow::placeScopes(const Scopes &wanted, const QSizeF &stack)
+{
+    // Over the panels stacked at the window's side, as one of them (D-150); where the window is not tall
+    // enough for that, next to them. They keep their room: without any left the waveform goes, then the
+    // legend.
+    const double window = width() - 2 * kComponentSpacing;
+    const double past = stack.width() > 0.0 ? stack.width() + kComponentSpacing : 0.0;
+    const double over = stack.height() > 0.0 ? stack.height() + kComponentSpacing : 0.0;
+    ScopesPlace place;
+    const auto fits = [&](double waveformHeight) {
+        ScopesPlace tried;
+        tried.width = wanted.width;
+        tried.waveformHeight = waveformHeight;
+        tried.legendHeight = wanted.legendHeight;
+        const double height = tried.height();
+        if (height <= 0.0)
+            return false;
+        const bool beside = wanted.width <= window - past && height <= wanted.room;
+        if (m_settings.scopesSide == ScopesSide::Opposite) {
+            tried.at = beside ? ScopesPlace::At::Opposite : ScopesPlace::At::Nowhere;
+        } else if (wanted.width <= window && height <= wanted.room - over) {
+            tried.at = ScopesPlace::At::Stack;
+            tried.width = std::max(wanted.width, stack.width());
+            tried.up = over;
+        } else if (beside) {
+            tried.at = ScopesPlace::At::Beside;
+            tried.inward = past;
+        }
+        if (tried.at == ScopesPlace::At::Nowhere)
+            return false;
+        place = tried;
+        return true;
+    };
+    if (!fits(wanted.waveformHeight))
+        fits(0.0);
+    if (place != m_scopesPlace) {
+        m_scopesPlace = place;
+        constexpr const char *kPlaces[] = {"nowhere", "stacked", "beside", "opposite"};
+        qCInfo(lcQuality).nospace() << "panels placed: " << kPlaces[int(place.at)] << ", " << int(place.width) << " px wide, "
+                                    << int(place.inward) << " px in, " << int(place.up) << " px up";
+    }
+    return place.at == ScopesPlace::At::Stack ? place.width : stack.width();
+}
+
+void ViewerWindow::drawScopes(const Scopes &wanted)
+{
+    const FalseColor::Legend &legend = wanted.legend;
+    const double width = m_scopesPlace.width, waveformHeight = m_scopesPlace.waveformHeight, legendHeight = m_scopesPlace.legendHeight;
+    const std::shared_ptr<const Waveform> waveform = waveformHeight > 0.0 ? wanted.waveform : nullptr;
+    const bool legendShown = legendHeight > 0.0;
+    const QString &title = wanted.title;
+    const QLocale locale = axisLocale();
     const QFont font = QGuiApplication::font();
     const QFontMetricsF metrics(font);
     const double textHeight = std::ceil(metrics.height());
-    const QSizeF legendSize = FalseColor::legendSize(legend, font);
-    const double width = std::ceil(std::max(kPanelWidth, legendSize.width() + 2 * kPadding));
-    double waveformHeight = waveform ? 2 * kPadding + textHeight + kTitleGap + kPlotHeight : 0.0;
-    double legendHeight = legend.isEmpty() ? 0.0 : std::ceil(legendSize.height()) + 2 * kPadding;
-
-    // The room beside the information panel and the color picker, above the gallery, below what shows at the
-    // window's top. The information panel goes first: without room the waveform goes, then the legend.
-    const double stack = std::max(m_infoPanelWidth, m_pickerOn ? m_picker.size().width() : 0.0);
-    const double across = this->width() - 2 * kComponentSpacing - (stack > 0.0 ? stack + kComponentSpacing : 0.0);
-    double down = height() - 2 * kComponentSpacing - m_gallery.reserve() - mainToolbarReserve();
-    if (infoBarVisible())
-        down -= m_infoBarSize.height() / devicePixelRatio() + kComponentSpacing;
-#ifdef IMAGEVIEWER_COMPARISON
-    if (m_comparison.on()) // A/B comparison (D-140): its labels
-        down -= m_comparisonLabelsSize.height() / devicePixelRatio() + kComponentSpacing;
-#endif
-    if (width > across || legendHeight > down)
-        legendHeight = 0.0;
-    const double between = legendHeight > 0.0 ? kComponentSpacing : 0.0;
-    if (width > across || waveformHeight + between + legendHeight > down)
-        waveformHeight = 0.0;
-    if (waveformHeight <= 0.0)
-        waveform = nullptr;
-    const bool legendShown = legendHeight > 0.0;
 
     // Drawn again only when what the panels show changes, not at every frame of an animation.
     const qreal dpr = devicePixelRatio();
@@ -229,7 +285,7 @@ void ViewerWindow::updateScopes()
         return;
     }
 
-    QImage overlay = overlayCanvas(QSizeF(width, waveformHeight + (waveform ? between : 0.0) + legendHeight), dpr);
+    QImage overlay = overlayCanvas(QSizeF(width, m_scopesPlace.height()), dpr);
     QPainter painter(&overlay);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setFont(font);
@@ -246,9 +302,9 @@ void ViewerWindow::updateScopes()
         const QRectF inside = panel(0.0, waveformHeight);
         const QRectF heading(inside.left(), inside.top(), inside.width(), textHeight);
         const int left = Qt::AlignLeft | Qt::AlignVCenter | Qt::AlignAbsolute, right = Qt::AlignRight | Qt::AlignVCenter | Qt::AlignAbsolute;
-        const double room = inside.width() - metrics.horizontalAdvance(unit) - kPadding;
+        const double room = inside.width() - metrics.horizontalAdvance(kUnit) - kPadding;
         drawPanelText(painter, heading, rtl ? right : left, metrics.elidedText(title, Qt::ElideRight, room), label, m_settings.overlayOutline);
-        drawPanelText(painter, heading, rtl ? left : right, unit, ink, m_settings.overlayOutline);
+        drawPanelText(painter, heading, rtl ? left : right, kUnit, ink, m_settings.overlayOutline);
         // The axis at the plot's left in every language, as a graph's.
         double axis = 0.0;
         for (const int nits : kWaveformMarks)
@@ -293,11 +349,10 @@ QRectF ViewerWindow::scopesRect() const
     if (m_scopesSize.isEmpty())
         return {};
     const double dpr = devicePixelRatio();
-    const double margin = kComponentSpacing * dpr;
-    // Opposite the information panel, and as it above the gallery while that shows.
-    const double x = QGuiApplication::layoutDirection() == Qt::RightToLeft ? margin
-                                                                          : deviceSize().width() - margin - m_scopesSize.width();
-    const double below = galleryShown() ? m_gallery.reserve() * dpr : 0.0;
-    return QRectF(QPointF(std::round(x), std::round(deviceSize().height() - margin - below - m_scopesSize.height())),
-                  QSizeF(m_scopesSize));
+    const double margin = (kComponentSpacing + m_scopesPlace.inward) * dpr;
+    // At the information panel's side of the window or opposite it, and as it above the gallery while that shows.
+    const bool right = (QGuiApplication::layoutDirection() == Qt::RightToLeft) != (m_scopesPlace.at == ScopesPlace::At::Opposite);
+    const double x = right ? deviceSize().width() - margin - m_scopesSize.width() : margin;
+    const double below = (kComponentSpacing + (galleryShown() ? m_gallery.reserve() : 0.0) + m_scopesPlace.up) * dpr;
+    return QRectF(QPointF(std::round(x), std::round(deviceSize().height() - below - m_scopesSize.height())), QSizeF(m_scopesSize));
 }

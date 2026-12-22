@@ -65,6 +65,10 @@ enum class GridLineSize { Small, Medium, Large };
 // stays, the bar at the components' spacing from the window's bottom; or about the bar's middle line, the
 // bar risen so that the enlarged tile touches the bottom (D-61, D-151).
 enum class GalleryZoomPosition { Above, Center };
+
+// Where the waveform's and the legend's panels go (the owner, D-170): the window's side of the other panels, its
+// left, or the other one; mirrored in right-to-left languages.
+enum class ScopesSide { Panels, Opposite };
 // The application's theme (the owner, D-164): the system's own, light or dark, followed as it changes;
 // or one of the two whatever the system's.
 enum class ThemeMode { System, Light, Dark };
@@ -194,6 +198,7 @@ struct Settings {
     bool clipWarning = false;  // clipped or tone-mapped pixels shown in magenta (a toggle, C)
     GamutTarget gamutTarget = GamutTarget::DisplayP3; // what the Gamut Warning compares with (D-169)
     bool showWaveform = false; // the waveform's panel (a toggle, Shift+P, D-169)
+    ScopesSide scopesSide = ScopesSide::Panels; // its place and the legend's (the owner, D-170)
     Renderer::OutputPreference output = Renderer::OutputPreference::Automatic;
     // Shortcuts (D-52): the user's own, per command key; a command not listed has its defaults.
     QMap<QString, QList<QKeySequence>> shortcuts;
@@ -524,5 +529,6 @@ private:
     QLabel *m_gamutTargetLabel = nullptr;
     QComboBox *m_gamutTarget = nullptr;
     QCheckBox *m_showWaveform = nullptr;
+    QComboBox *m_scopesSide = nullptr;
     QComboBox *m_output = nullptr;
 };

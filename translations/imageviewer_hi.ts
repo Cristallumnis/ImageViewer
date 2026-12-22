@@ -363,6 +363,23 @@
         <translation>टूलबार</translation>
     </message>
     <message>
+        <source>Left</source>
+        <comment>window side</comment>
+        <extracomment>A side of the window: where the waveform and the legend show.</extracomment>
+        <translation>बाएँ</translation>
+    </message>
+    <message>
+        <source>Right</source>
+        <comment>window side</comment>
+        <extracomment>A side of the window: where the waveform and the legend show.</extracomment>
+        <translation>दाएँ</translation>
+    </message>
+    <message>
+        <source>Position of the waveform and the legend:</source>
+        <extracomment>Settings → Color &amp; HDR: the window&apos;s side (Left, Right) where the waveform&apos;s panel and the legend of False Color and the Gamut Warning show.</extracomment>
+        <translation>वेवफ़ॉर्म और लेजेंड की स्थिति:</translation>
+    </message>
+    <message>
         <source>About</source>
         <extracomment>The Settings&apos; last tab: about the application.</extracomment>
         <translation>परिचय</translation>

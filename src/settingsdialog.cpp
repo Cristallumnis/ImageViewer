@@ -349,6 +349,17 @@ void SettingsDialog::buildUi()
     colorForm->addRow(m_gamutTargetLabel, m_gamutTarget);
     m_showWaveform = new QCheckBox; // likewise
     colorForm->addRow(m_showWaveform);
+    // The first is the side of the other panels, the window's right one in right-to-left languages (D-170).
+    m_scopesSide = new QComboBox;
+    //: A side of the window: where the waveform and the legend show.
+    const QString left = tr("Left", "window side");
+    //: A side of the window: where the waveform and the legend show.
+    const QString right = tr("Right", "window side");
+    const bool rtl = QGuiApplication::layoutDirection() == Qt::RightToLeft;
+    m_scopesSide->addItem(rtl ? right : left, int(ScopesSide::Panels));
+    m_scopesSide->addItem(rtl ? left : right, int(ScopesSide::Opposite));
+    //: Settings → Color & HDR: the window's side (Left, Right) where the waveform's panel and the legend of False Color and the Gamut Warning show.
+    colorForm->addRow(tr("Position of the waveform and the legend:"), m_scopesSide);
     //: "&&" is shown as a single "&".
     tabs->addTab(color, tr("Color && HDR"));
 
@@ -581,6 +592,7 @@ void SettingsDialog::setValues(const Settings &settings)
     m_clipWarning->setChecked(settings.clipWarning);
     m_gamutTarget->setCurrentIndex(std::max(0, m_gamutTarget->findData(int(settings.gamutTarget))));
     m_showWaveform->setChecked(settings.showWaveform);
+    m_scopesSide->setCurrentIndex(std::max(0, m_scopesSide->findData(int(settings.scopesSide))));
     m_output->setCurrentIndex(std::max(0, m_output->findData(int(settings.output))));
     m_shortcuts.clear();
     for (const ShortcutCommand &command : std::as_const(m_commands))
@@ -674,6 +686,7 @@ Settings SettingsDialog::settings() const
     s.clipWarning = m_clipWarning->isChecked();
     s.gamutTarget = GamutTarget(m_gamutTarget->currentData().toInt());
     s.showWaveform = m_showWaveform->isChecked();
+    s.scopesSide = ScopesSide(m_scopesSide->currentData().toInt());
     s.output = Renderer::OutputPreference(m_output->currentData().toInt());
     s.shortcuts.clear(); // the commands of this version only (D-59)
     for (const ShortcutCommand &command : std::as_const(m_commands)) {

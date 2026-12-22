@@ -410,7 +410,20 @@ private:
     void fillGamutMenu(QMenu *menu);
     FalseColor::Checks qualityChecks() const; // as a frame draws them now
     QString displayLimitText(const QLocale &locale) const; // the legend's: the display's peak in the content's cd/m²
-    void updateScopes();       // the waveform's and the legend's panels, drawn when what they show changes
+    // The waveform's and the legend's panels: what they are to show, measured; where they go, once the
+    // panels stacked at the window's side are measured (updateOverlay()); drawn when what they show changes.
+    struct Scopes {
+        FalseColor::Legend legend;
+        std::shared_ptr<const Waveform> waveform;
+        QString title;           // the waveform's
+        double width = 0;        // both panels', logical pixels, as the rest
+        double waveformHeight = 0; // 0: not shown
+        double legendHeight = 0;   // likewise
+        double room = 0;         // the window's height they may take: above the gallery, below what shows at its top
+    };
+    Scopes scopesWanted() const;
+    double placeScopes(const Scopes &wanted, const QSizeF &stack); // returns the width the stack is drawn at (D-150)
+    void drawScopes(const Scopes &wanted);
     QRectF scopesRect() const; // device pixels; empty: neither shows
 
     // commands.cpp
@@ -662,7 +675,15 @@ private:
     QSize m_scopesSize;            // the texture of the waveform's and the legend's panels, device pixels; empty: none
     QString m_scopesKey;           // what it shows...
     std::shared_ptr<const Waveform> m_scopesWaveform; // ...and the waveform drawn
-    double m_infoPanelWidth = 0;   // logical pixels, without its notices: the room beside it; 0: none
+    struct ScopesPlace { // logical pixels
+        enum class At { Nowhere, Stack, Beside, Opposite }; // over the panels at the window's side, next to them, or at the other side
+        At at = At::Nowhere;
+        double width = 0, waveformHeight = 0, legendHeight = 0; // as drawn; a height of 0: that panel has no room
+        double inward = 0;     // from the window's side, its margin aside
+        double up = 0;         // from the gallery or the window's bottom, likewise
+        double height() const { return waveformHeight + legendHeight + (waveformHeight > 0 && legendHeight > 0 ? kComponentSpacing : 0.0); }
+        bool operator==(const ScopesPlace &) const = default;
+    } m_scopesPlace;
 
 #ifdef IMAGEVIEWER_COMPARISON
     // comparing.cpp: the A/B comparison (m_comparison, D-138, D-140). B beside the image shown (A): chosen

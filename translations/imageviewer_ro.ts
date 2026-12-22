@@ -755,6 +755,23 @@
         <translation>Ascunde automat galeria</translation>
     </message>
     <message>
+        <source>Left</source>
+        <comment>window side</comment>
+        <extracomment>A side of the window: where the waveform and the legend show.</extracomment>
+        <translation>Stânga</translation>
+    </message>
+    <message>
+        <source>Right</source>
+        <comment>window side</comment>
+        <extracomment>A side of the window: where the waveform and the legend show.</extracomment>
+        <translation>Dreapta</translation>
+    </message>
+    <message>
+        <source>Position of the waveform and the legend:</source>
+        <extracomment>Settings → Color &amp; HDR: the window&apos;s side (Left, Right) where the waveform&apos;s panel and the legend of False Color and the Gamut Warning show.</extracomment>
+        <translation>Poziția formei de undă și a legendei:</translation>
+    </message>
+    <message>
         <source>About</source>
         <extracomment>The Settings&apos; last tab: about the application.</extracomment>
         <translation>Despre</translation>

@@ -43,8 +43,10 @@ void ViewerWindow::updateOverlay()
 #ifdef IMAGEVIEWER_COMPARISON
     updateComparisonLabels(); // A/B comparison (D-140): its labels and the difference's legend
 #endif
-    // The quality checks' panels beside this one (D-169): placed once its width is known, on every way out.
-    const auto scopes = qScopeGuard([this] { updateScopes(); });
+    updateInfoBar();
+    // The quality checks' panels (D-169), stacked over these: placed once these are measured, drawn on every way out.
+    const Scopes scopes = scopesWanted();
+    const auto drawn = qScopeGuard([this, &scopes] { drawScopes(scopes); });
     m_overlayOutput = m_renderer.output().description;
     const QLocale locale;
     const QString dot = QStringLiteral("  ·  ");
@@ -73,11 +75,11 @@ void ViewerWindow::updateOverlay()
     // size here, the panel's width shared below (D-150).
     const bool picker = m_pickerOn && m_image.width > 0;
     const QSizeF pickerSize = picker ? m_picker.naturalSize() : QSizeF();
-    // The panels stacked at the window's side, the information panel and the color picker's, take the
-    // widest one's width, at once whichever opens first; the notices keep their own (the owner, D-150).
-    // The information panel's is set below; the picker's here, through its minimum width.
-    const auto stackPicker = [&](double infoWidth, double infoOwn) {
-        if (m_picker.setMinimumWidth(infoWidth))
+    // The panels stacked at the window's side, the information panel, the color picker's and the quality
+    // checks', take the widest one's width, at once whichever opens first; the notices keep their own (the
+    // owner, D-150). The information panel's is set below; the picker's here, through its minimum width.
+    const auto stackPicker = [&](double minimum, double infoWidth, double infoOwn) {
+        if (m_picker.setMinimumWidth(minimum))
             updatePicker();
         if (picker)
             qCInfo(lcPicker).nospace() << "stacked panels: information " << int(infoWidth) << " px (its own " << int(infoOwn)
@@ -257,7 +259,7 @@ void ViewerWindow::updateOverlay()
     // wheel step or resize event (each text is drawn nine times with the outline); with nothing
     // to show, the key is empty whatever the window's size.
     QString key;
-    if (!messages.isEmpty() || !rows.isEmpty()) {
+    if (!messages.isEmpty() || !rows.isEmpty() || scopes.width > 0.0) {
         key = QStringLiteral("%1|%2|%3|%4|%5|%6|%7|%8|%9")
                   .arg(m_settings.backgroundOpacity)
                   .arg(m_settings.textOpacity)
@@ -274,7 +276,13 @@ void ViewerWindow::updateOverlay()
                     .arg(histogram ? quintptr(counted.get()) : 0)
                     .arg(pickerSize.width())
                     .arg(pickerSize.height())
-                    .arg(m_histogramChoiceHover);
+                    .arg(m_histogramChoiceHover)
+              + QStringLiteral("|%1|%2|%3|%4|%5")
+                    .arg(scopes.width)
+                    .arg(scopes.waveformHeight)
+                    .arg(scopes.legendHeight)
+                    .arg(scopes.room)
+                    .arg(int(m_settings.scopesSide));
         for (const QList<Row> *list : {&messages, &rows}) {
             key += QChar(0x1d);
             for (const Row &row : *list)
@@ -282,24 +290,12 @@ void ViewerWindow::updateOverlay()
         }
     }
     if (key == m_panelKey) {
-        updateInfoBar();
         requestUpdate();
         return;
     }
     m_panelKey = key;
 
     m_histogramChoice = QRectF();
-    if (messages.isEmpty() && rows.isEmpty()) {
-        stackPicker(0.0, 0.0); // the picker alone: its own width
-        m_pickerOffset = 0.0;  // the picker's panel right above the gallery
-        m_infoPanelWidth = 0.0;
-        m_panelSize = {};
-        m_renderer.setOverlay(Renderer::InfoLayer, QImage());
-        updateInfoBar();
-        requestUpdate();
-        return;
-    }
-
     const QFontMetricsF metrics(font);
     const qreal padding = 10.0, columnGap = 14.0, sectionGap = 6.0, lineHeight = metrics.height() + 2.0;
     // The histogram: 256 bins at least one logical pixel each, and 128 px tall (the owner, D-150).
@@ -349,20 +345,25 @@ void ViewerWindow::updateOverlay()
     QSizeF infoSize =
         rows.isEmpty() || infoRoom < lineHeight + 2 * padding ? QSizeF() : panelSize(infoWithHistogram, infoRoom);
     const double infoOwn = infoSize.isEmpty() ? 0.0 : infoSize.width(); // its rows' (a long name widens it, D-150)
-    if (picker && !infoSize.isEmpty())
-        infoSize.setWidth(std::max(infoOwn, std::min(pickerSize.width(), std::floor(width() - 2 * kComponentSpacing))));
-    m_infoPanelWidth = infoSize.isEmpty() ? 0.0 : infoSize.width();
-    stackPicker(m_infoPanelWidth, infoOwn);
-    // From the bottom: the information panel, the picker's place (its own layer), the notices.
+    const double pickerWidth = picker ? std::min(pickerSize.width(), std::floor(width() - 2 * kComponentSpacing)) : 0.0;
+    // From the bottom: the information panel, the picker's place and the quality checks' (their own
+    // layers), the notices.
     m_pickerOffset = infoSize.isEmpty() ? 0.0 : infoSize.height() + kComponentSpacing;
-    const qreal pickerPlace = picker ? pickerSize.height() + (infoSize.isEmpty() ? 0.0 : kComponentSpacing) : 0.0;
-    const qreal between = messageSize.isEmpty() || (infoSize.isEmpty() && !picker) ? 0.0 : kComponentSpacing;
-    const QSizeF logical(std::max(messageSize.width(), infoSize.width()),
-                         messageSize.height() + between + pickerPlace + infoSize.height());
+    const double stackHeight = picker ? m_pickerOffset + pickerSize.height() : infoSize.isEmpty() ? 0.0 : infoSize.height();
+    const double stackWidth = placeScopes(scopes, QSizeF(std::max(infoOwn, pickerWidth), stackHeight));
+    const bool scopesStacked = m_scopesPlace.at == ScopesPlace::At::Stack;
+    if (!infoSize.isEmpty())
+        infoSize.setWidth(stackWidth);
+    stackPicker(infoSize.isEmpty() && !scopesStacked ? 0.0 : stackWidth, infoSize.isEmpty() ? 0.0 : stackWidth, infoOwn);
+    // The notices over all of them; over the quality checks' where the window is not tall enough.
+    double noticesUp = stackHeight;
+    if (!messageSize.isEmpty() && scopesStacked)
+        noticesUp = std::max(stackHeight, std::min(m_scopesPlace.up + m_scopesPlace.height(), maxHeight - messageSize.height() - kComponentSpacing));
+    const qreal between = messageSize.isEmpty() || noticesUp <= 0.0 ? 0.0 : kComponentSpacing;
+    const QSizeF logical(std::max(messageSize.width(), infoSize.width()), messageSize.height() + between + noticesUp);
     if (logical.isEmpty()) { // the notices and the panel left no room
         m_panelSize = {};
         m_renderer.setOverlay(Renderer::InfoLayer, QImage());
-        updateInfoBar();
         requestUpdate();
         return;
     }
@@ -448,7 +449,6 @@ void ViewerWindow::updateOverlay()
 
     m_panelSize = overlay.size();
     m_renderer.setOverlay(Renderer::InfoLayer, overlay);
-    updateInfoBar();
     requestUpdate();
 }
 

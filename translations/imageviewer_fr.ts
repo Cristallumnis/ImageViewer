@@ -363,6 +363,23 @@
         <translation>Barre d’outils</translation>
     </message>
     <message>
+        <source>Left</source>
+        <comment>window side</comment>
+        <extracomment>A side of the window: where the waveform and the legend show.</extracomment>
+        <translation>Gauche</translation>
+    </message>
+    <message>
+        <source>Right</source>
+        <comment>window side</comment>
+        <extracomment>A side of the window: where the waveform and the legend show.</extracomment>
+        <translation>Droite</translation>
+    </message>
+    <message>
+        <source>Position of the waveform and the legend:</source>
+        <extracomment>Settings → Color &amp; HDR: the window&apos;s side (Left, Right) where the waveform&apos;s panel and the legend of False Color and the Gamut Warning show.</extracomment>
+        <translation>Position de la forme d’onde et de la légende&#xa0;:</translation>
+    </message>
+    <message>
         <source>About</source>
         <extracomment>The Settings&apos; last tab: about the application.</extracomment>
         <translation>À propos</translation>
@@ -1013,7 +1030,7 @@
     <message>
         <source>Gamut Warning compares with (%1):</source>
         <extracomment>%1: the keyboard shortcut, e.g. &quot;Shift+K&quot;. A list of gamuts follows: sRGB, Display P3, BT.2020.</extracomment>
-        <translation>L’avertissement de gamut compare avec (%1) :</translation>
+        <translation>L’avertissement de gamut compare avec (%1)&#xa0;:</translation>
     </message>
     <message>
         <source>Show the waveform (%1)</source>
