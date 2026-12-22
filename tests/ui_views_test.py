@@ -1258,14 +1258,16 @@ try:
                 if "command ShowGridLines" in log_text()[before:]:
                     fail("L showed the grid lines with no image")
                 # So are the switches with nothing to act on, and what describes the file (the owner, D-152):
-                # the checkerboard, the zoom's lock, the tone mapping, the clipping, the panel, the bar, the gallery.
-                xdotool("key", "b", "z", "ctrl+t", "c", "p", "i", "g")
+                # the checkerboard, the zoom's lock, the tone mapping, the clipping, the panel, the bar, the gallery,
+                # and the quality checks (D-169).
+                xdotool("key", "b", "z", "ctrl+t", "c", "p", "i", "g", "shift+c", "shift+k", "shift+p")
                 time.sleep(0.5)
-                given = [c for c in ("Checkerboard", "LockZoom", "ToneMap", "ClipWarning", "Info", "InfoBar", "Gallery")
+                given = [c for c in ("Checkerboard", "LockZoom", "ToneMap", "ClipWarning", "Info", "InfoBar", "Gallery",
+                                     "FalseColor", "GamutWarning", "Waveform")
                          if f"command {c}" in log_text()[before:]]
                 if given:
                     fail(f"with no image these commands ran: {given}")
-                print("ok   with no image, B, Z, Ctrl+T, C, P, I and G give no command (D-152)")
+                print("ok   with no image, B, Z, Ctrl+T, C, P, I, G, Shift+C, Shift+K and Shift+P give no command (D-152)")
                 xdotool("key", "ctrl+a")
                 dialog = find_dialog("Load Image A")
                 if not dialog:
@@ -1585,8 +1587,8 @@ try:
             xdotool("key", "p")
             wait_until("... with the information panel, the legend over it",
                        lambda: re.match(r"no waveform \| Above .* \| Outside", panels(mark) or "") is not None and placed()[0] == "stacked")
-            xdotool("windowsize", "--sync", wid, "640", "440")
-            wait_until("... and 440 px tall, neither", lambda: panels(mark) == "none")
+            xdotool("windowsize", "--sync", wid, "640", "340")
+            wait_until("... and 340 px tall, neither", lambda: panels(mark) == "none")
             xdotool("windowsize", "--sync", wid, "640", "600")
             xdotool("key", "p")
             wait_until("... without it, both again", lambda: (panels(mark) or "").startswith("Waveform | Above"))

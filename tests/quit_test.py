@@ -86,7 +86,8 @@ ITEMS = {  # the context menu's groups, in its order and its words (D-137), but 
              "Slideshow"],
     "Image": ["Rotate Left", "Rotate Right", "missing value", "Flip Horizontally", "Flip Vertically"],
     "Color & HDR": ["Increase Exposure (+½ EV)", "Decrease Exposure (−½ EV)", "Reset Exposure", "missing value",
-                    "Tone Mapping (BT.2390)", "Highlight Altered Pixels", "missing value", "Color Picker"],
+                    "Tone Mapping (BT.2390)", "Highlight Altered Pixels", "False Color", "Gamut Warning", "Warning Gamut",
+                    "Waveform", "missing value", "Color Picker"],  # the HDR quality checks (D-169)
     "Jump to": ["First Image", "Last Image", "missing value", "Previous Image", "Next Image", "missing value", "Pause",
                 "Previous Frame", "Next Frame"],
     "Window": ["Minimize", "Fill", "Center", "Full Screen"],  # the owner's order (D-152)

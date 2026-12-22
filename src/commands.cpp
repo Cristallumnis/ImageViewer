@@ -564,8 +564,7 @@ void ViewerWindow::toggleInfoBar()
         setPointerAtTop(true);
         setPointerAtTop(false);
     }
-    updateInfoBar();
-    requestUpdate();
+    updateOverlay(); // the bar, and the room it takes from the waveform's and the legend's panels (D-170)
 }
 
 void ViewerWindow::toggleGridLines()
