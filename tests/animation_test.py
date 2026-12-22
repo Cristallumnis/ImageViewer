@@ -373,11 +373,13 @@ try:
                 names = [f"s{i}.svg" for i in range(4)]
                 for i, name in enumerate(names):
                     with open(os.path.join(slow, name), "w") as f:
+                        # Sixteen noises, each of the most octaves the renderer draws.
                         f.write('<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="700">'
-                                '<filter id="f" x="0" y="0" width="1" height="1">'
-                                f'<feTurbulence type="fractalNoise" baseFrequency="0.0{i + 1}" numOctaves="10" seed="{i}"/>'
-                                + '<feMorphology operator="dilate" radius="9"/><feMorphology operator="erode" radius="8"/>' * 3
-                                + '</filter><rect width="1000" height="700" filter="url(#f)"/></svg>')
+                                + "".join(f'<filter id="n{n}" x="0" y="0" width="1" height="1"><feTurbulence '
+                                          f'type="fractalNoise" baseFrequency="0.0{i + 1}" numOctaves="24" seed="{16 * i + n}"/>'
+                                          f'</filter><rect width="1000" height="700" filter="url(#n{n})" opacity="0.5"/>'
+                                          for n in range(16))
+                                + '</svg>')
                 with open(os.path.join(config, "Cristallumnis", "ImageViewer.conf"), "a") as f:
                     f.write("\n[navigation]\nslideshowSeconds=0.5\nloop=false\n")
                 with open(log_path, encoding="utf-8", errors="replace") as f:

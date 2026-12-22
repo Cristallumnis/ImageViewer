@@ -440,7 +440,6 @@ cases = {
     "a morphology": '<filter id="f"><feMorphology operator="dilate" radius="4"/></filter><rect x="40" y="50" width="110" height="90" fill="blue" filter="url(#f)"/>',
     "a noise": '<filter id="f" x="0" y="0" width="1" height="1"><feTurbulence baseFrequency="0.03" numOctaves="3"/></filter><rect width="200" height="200" filter="url(#f)"/>',
     "a blurred mask": '<mask id="m"><rect x="50" y="50" width="100" height="100" fill="white" filter="url(#f)"/></mask><filter id="f"><feGaussianBlur stdDeviation="12"/></filter><rect width="200" height="200" fill="purple" mask="url(#m)"/>',
-    # resvg 0.48.1 displaces by its scale twice (#1157): its reach is scale squared over two.
     "a displacement": '<filter id="f" x="0" y="0" width="1" height="1"><feTurbulence baseFrequency="0.04" numOctaves="2" result="t"/><feDisplacementMap in="SourceGraphic" in2="t" scale="4" xChannelSelector="R" yChannelSelector="G"/></filter><g filter="url(#f)"><rect width="200" height="200" fill="#fff"/>' + "".join(f'<rect x="{x}" width="5" height="200"/>' for x in range(0, 200, 10)) + '</g>',
 }
 areas = [(0, 0, 600, 600), (137, 91, 211, 173), (250, 223, 260, 190), (450, 7, 150, 591)]
@@ -470,9 +469,15 @@ PY
         failures=$((failures + 1))
     fi
     slow="$(mktemp -d)/slow.svg"
-    # Eight different noises over 64 million pixels: none computed twice (D-93 reuses equal ones),
-    # past 30 s on any runner.
-    printf '<svg xmlns="http://www.w3.org/2000/svg" width="8000" height="8000"><filter id="n1" x="0" y="0" width="1" height="1"><feTurbulence baseFrequency="0.9" numOctaves="10" seed="1"/></filter><filter id="n2" x="0" y="0" width="1" height="1"><feTurbulence baseFrequency="0.9" numOctaves="10" seed="2"/></filter><filter id="n3" x="0" y="0" width="1" height="1"><feTurbulence baseFrequency="0.9" numOctaves="10" seed="3"/></filter><filter id="n4" x="0" y="0" width="1" height="1"><feTurbulence baseFrequency="0.9" numOctaves="10" seed="4"/></filter><filter id="n5" x="0" y="0" width="1" height="1"><feTurbulence baseFrequency="0.9" numOctaves="10" seed="5"/></filter><filter id="n6" x="0" y="0" width="1" height="1"><feTurbulence baseFrequency="0.9" numOctaves="10" seed="6"/></filter><filter id="n7" x="0" y="0" width="1" height="1"><feTurbulence baseFrequency="0.9" numOctaves="10" seed="7"/></filter><filter id="n8" x="0" y="0" width="1" height="1"><feTurbulence baseFrequency="0.9" numOctaves="10" seed="8"/></filter><rect width="8000" height="8000" filter="url(#n1)" opacity="0.5"/><rect width="8000" height="8000" filter="url(#n2)" opacity="0.5"/><rect width="8000" height="8000" filter="url(#n3)" opacity="0.5"/><rect width="8000" height="8000" filter="url(#n4)" opacity="0.5"/><rect width="8000" height="8000" filter="url(#n5)" opacity="0.5"/><rect width="8000" height="8000" filter="url(#n6)" opacity="0.5"/><rect width="8000" height="8000" filter="url(#n7)" opacity="0.5"/><rect width="8000" height="8000" filter="url(#n8)" opacity="0.5"/></svg>\n' >"$slow"
+    # 48 different noises of 24 octaves over 64 million pixels: past 30 s on any runner (over ten minutes
+    # on one thread; resvg 0.51.0 draws a noise some seven times faster than 0.50.0).
+    {
+        printf '<svg xmlns="http://www.w3.org/2000/svg" width="8000" height="8000">'
+        for noise in {1..48}; do
+            printf '<filter id="n%d" x="0" y="0" width="1" height="1"><feTurbulence baseFrequency="0.9" numOctaves="24" seed="%d"/></filter><rect width="8000" height="8000" filter="url(#n%d)" opacity="0.5"/>' "$noise" "$noise" "$noise"
+        done
+        printf '</svg>\n'
+    } >"$slow"
     started=$(date +%s)
     said="$("$exe" --info "$slow" 2>/dev/null || true)"
     took=$(($(date +%s) - started))

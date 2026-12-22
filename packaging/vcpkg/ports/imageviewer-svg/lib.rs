@@ -11,16 +11,19 @@
 //!
 //! Everything of resvg's API used below, the list to check at an update (an update whose API
 //! differs fails to compile in its own CI, so the pinned release stays in use):
-//! - `usvg::Options`: `default()`, `resources_dir`, `image_href_resolver`, `fontdb`
+//! - `usvg::Options`: `default()`, `resources_dir`
+//! - `usvg::Resolvers`: `default()` (without fonts), `image_href`, `font`
 //! - `usvg::ImageHrefResolver { resolve_data, resolve_string }` and its `default_data_resolver()`
+//! - `usvg::FontdbResolver::new()`
 //! - `usvg::fontdb::Database`: `new()`, `load_system_fonts()`, `faces()` (`families`, `style`, `weight`,
 //!   `monospaced`), `family_name()`, `set_serif_family()` and the four other generic families
 //! - Linux: `fontconfig_parser::FontConfig` (`merge_config()`, `aliases`), the crate fontdb reads the
 //!   system's font configuration with, at the version resvg's own lock holds
 //! - `usvg::Tree::from_data()`, `Tree::size()`, `Tree::root()`, `Group::children()`, `Group::filters()`,
-//!   `Group::abs_transform()`, `Node::subroots()`, `filter::Filter::primitives()`,
-//!   `filter::Primitive::kind()`, `filter::Turbulence::stitch_tiles()` and the sizes of
-//!   `filter::GaussianBlur`, `DropShadow`, `Offset`, `Morphology` and `DisplacementMap`
+//!   `Group::abs_transform()`, `Node::subroots()`, and of `usvg::filtra_types` (the crate of its
+//!   filters' types) `Filter::nodes()`, `Node::primitive`, `Primitive`, `Turbulence::stitch_tiles`,
+//!   `ConvolveMatrix::edge_mode` and the sizes of `GaussianBlur`, `DropShadow`, `Offset`,
+//!   `Morphology` and `DisplacementMap`
 //! - `resvg::render()`, `tiny_skia::PixmapMut::from_bytes()`, `tiny_skia::Transform::from_row()`
 //!
 //! The crate's version is the resvg release it wraps (Cargo.toml pins it), and names it in
@@ -119,8 +122,9 @@ const MIN_BAND_ROWS: u32 = 32;
 pub struct Document {
     tree: usvg::Tree,
     /// Whether it may be drawn in bands: no filter of it depends on its whole region (`feTile`,
-    /// `feImage`, stitched `feTurbulence`), which resvg would compute whole for every band, and
-    /// differently for a band than for the whole (it bounds such a region by the canvas drawn).
+    /// `feImage`, stitched `feTurbulence`, `feConvolveMatrix` that wraps around it), which resvg would
+    /// compute whole for every band, and differently for a band than for the whole (it bounds such a
+    /// region by the canvas drawn).
     bands: bool,
     /// How far its filters reach at most, in pixels at scale 1 (`reach()`).
     reach: f32,
@@ -130,23 +134,23 @@ pub struct Document {
 /// draws its filtered layers that far beyond its rows, so bands much shorter than that would each
 /// compute most of the others' work again, and hold as much memory.
 fn reach(group: &usvg::Group) -> f32 {
-    use usvg::filter::Kind;
+    use usvg::filtra_types::Primitive;
     let (sx, sy) = group.abs_transform().get_scale();
     let mut reach = group
         .filters()
         .iter()
         .map(|filter| {
-            let blur = |x: usvg::PositiveF32, y: usvg::PositiveF32| 4.0 * x.get().max(y.get());
+            let blur = |x: f32, y: f32| 4.0 * x.max(y).max(0.0);
             let offset = |dx: f32, dy: f32| dx.abs().max(dy.abs());
             let total: f32 = filter
-                .primitives()
+                .nodes()
                 .iter()
-                .map(|primitive| match primitive.kind() {
-                    Kind::GaussianBlur(fe) => blur(fe.std_dev_x(), fe.std_dev_y()),
-                    Kind::DropShadow(fe) => blur(fe.std_dev_x(), fe.std_dev_y()) + offset(fe.dx(), fe.dy()),
-                    Kind::Offset(fe) => offset(fe.dx(), fe.dy()),
-                    Kind::Morphology(fe) => fe.radius_x().get().max(fe.radius_y().get()),
-                    Kind::DisplacementMap(fe) => fe.scale().abs() / 2.0,
+                .map(|node| match &node.primitive {
+                    Primitive::GaussianBlur(fe) => blur(fe.std_dev_x, fe.std_dev_y),
+                    Primitive::DropShadow(fe) => blur(fe.std_dev_x, fe.std_dev_y) + offset(fe.dx, fe.dy),
+                    Primitive::Offset(fe) => offset(fe.dx, fe.dy),
+                    Primitive::Morphology(fe) => fe.radius_x.max(fe.radius_y).max(0.0),
+                    Primitive::DisplacementMap(fe) => fe.scale.abs() / 2.0,
                     _ => 0.0,
                 })
                 .sum();
@@ -165,11 +169,12 @@ fn reach(group: &usvg::Group) -> f32 {
 /// Whether no filter in `group`, its descendants, masks, clip paths, patterns and embedded
 /// documents depends on its whole filter region.
 fn local_filters(group: &usvg::Group) -> bool {
-    use usvg::filter::Kind;
+    use usvg::filtra_types::{EdgeMode, Primitive};
     let local = group.filters().iter().all(|filter| {
-        filter.primitives().iter().all(|primitive| match primitive.kind() {
-            Kind::Tile(_) | Kind::Image(_) => false,
-            Kind::Turbulence(fe) => !fe.stitch_tiles(),
+        filter.nodes().iter().all(|node| match &node.primitive {
+            Primitive::Tile(_) | Primitive::Image(_) => false,
+            Primitive::Turbulence(fe) => !fe.stitch_tiles,
+            Primitive::ConvolveMatrix(fe) => fe.edge_mode != EdgeMode::Wrap,
             _ => true,
         })
     });
@@ -272,16 +277,16 @@ fn fontconfig_order(config: &fontconfig_parser::FontConfig, generic: &str) -> Ve
 
 /// The system's fonts, loaded on the first document with text and kept for the next ones: the
 /// worker serves one document after another (D-94).
-fn system_fonts() -> std::sync::Arc<usvg::fontdb::Database> {
-    static FONTS: std::sync::OnceLock<std::sync::Arc<usvg::fontdb::Database>> = std::sync::OnceLock::new();
-    FONTS
-        .get_or_init(|| {
+fn system_fonts() -> &'static usvg::FontdbResolver {
+    static FONTS: std::sync::OnceLock<usvg::FontdbResolver> = std::sync::OnceLock::new();
+    FONTS.get_or_init(|| {
+        usvg::FontdbResolver::new(|| {
             let mut db = usvg::fontdb::Database::new();
             db.load_system_fonts();
             settle_generic_families(&mut db);
-            std::sync::Arc::new(db)
+            db
         })
-        .clone()
+    })
 }
 
 /// Runs `body`, turning a panic into `FAILED`: nothing unwinds into C.
@@ -325,14 +330,15 @@ pub unsafe extern "C" fn iv_svg_parse(data: *const u8, size: usize, load_fonts: 
         // Nothing outside the document: no directory for relative paths, and an image is an
         // embedded one (data: URL) or none, whatever its href names.
         options.resources_dir = None;
-        options.image_href_resolver = usvg::ImageHrefResolver {
+        let mut resolvers = usvg::Resolvers::default();
+        resolvers.image_href = usvg::ImageHrefResolver {
             resolve_data: usvg::ImageHrefResolver::default_data_resolver(),
-            resolve_string: Box::new(|_, _| None),
+            resolve_string: Box::new(|_, _, _| None),
         };
         if load_fonts != 0 {
-            options.fontdb = system_fonts();
+            resolvers.font = system_fonts();
         }
-        match usvg::Tree::from_data(bytes, &options) {
+        match usvg::Tree::from_data(bytes, &options, &resolvers) {
             Ok(tree) => {
                 let (bands, reach) = (local_filters(tree.root()), reach(tree.root()));
                 // SAFETY: `out` is writable (checked above for null).

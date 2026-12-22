@@ -9,14 +9,11 @@ set(VCPKG_BUILD_TYPE release) # the application is built as Release only
 vcpkg_from_git(
     OUT_SOURCE_PATH SOURCE_PATH
     URL "https://github.com/linebender/resvg"
-    REF 5bdbae64eefadc4bf0caa56dcf91702037929086 # v0.50.0
+    REF b923c756ac3fbbbac9d456a1485bdd8158438b7f # v0.51.0
     FETCH_REF "v${VERSION}"
     HEAD_REF main
-    PATCHES # ours, each removed once a release holds it (docs/PLAN.md section 15)
-        imageviewer-filter-area.patch       # filtered layers only within reach of the view (D-93)
-        imageviewer-turbulence-cache.patch  # equal noise computed once (D-93)
-        imageviewer-reduced-blur.patch      # large blurs at a reduced resolution (D-94)
-        imageviewer-direct-composite.patch  # source-over layers laid directly (D-94)
+    PATCHES # ours, removed once a release holds it (docs/PLAN.md section 15)
+        imageviewer-filter-area.patch # filtered layers only within reach of the view (D-93)
 )
 
 # rustup's cargo: CI installs the pinned toolchain (build.yml) and keeps CARGO_HOME and RUSTUP_HOME
