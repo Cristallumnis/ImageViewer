@@ -403,6 +403,10 @@
         <translation>Padidinti vaizdus, mažesnius už langą</translation>
     </message>
     <message>
+        <source>Magenta</source>
+        <translation>Purpurinė</translation>
+    </message>
+    <message>
         <source>Keep its size</source>
         <translation>Išlaikyti dydį</translation>
     </message>
@@ -765,6 +769,16 @@
         <translation>Kokybės patikros</translation>
     </message>
     <message>
+        <source>Color of the altered pixels:</source>
+        <extracomment>Settings → Color &amp; HDR: what the pixels altered by clipping or tone mapping are painted with. A row of color swatches follows.</extracomment>
+        <translation>Pakeistų pikselių spalva:</translation>
+    </message>
+    <message>
+        <source>Color of the Altered Pixels</source>
+        <extracomment>The title of the window that chooses a color of the user&apos;s own.</extracomment>
+        <translation>Pakeistų pikselių spalva</translation>
+    </message>
+    <message>
         <source>Left</source>
         <comment>window side</comment>
         <extracomment>A side of the window: where the waveform and the legend show.</extracomment>
@@ -1033,9 +1047,9 @@
         <translation>Atlikti tonų atvaizdavimą HDR vaizdams, viršijantiems ekrano galimybes, ITU-R BT.2390 (%1)</translation>
     </message>
     <message>
-        <source>Highlight pixels altered by clipping or tone mapping in magenta (%1)</source>
+        <source>Highlight pixels altered by clipping or tone mapping (%1)</source>
         <extracomment>%1: the keyboard shortcut, e.g. &quot;C&quot;.</extracomment>
-        <translation>Paryškinti purpurine pikselius, kuriuos pakeitė apkirpimas arba tonų atvaizdavimas (%1)</translation>
+        <translation>Paryškinti pikselius, kuriuos pakeitė apkirpimas arba tonų atvaizdavimas (%1)</translation>
     </message>
     <message>
         <source>Gamut Warning compares with (%1):</source>

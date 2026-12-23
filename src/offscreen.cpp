@@ -58,6 +58,7 @@ struct Uniforms {
     // The quality checks (D-169), see image.frag.
     float checks[4];     // x: 1 = False Color, y: the Gamut Warning's gamut + 1 (0: off), z: the stripes' period
     float checksSize[4]; // xy: the image texture's size in texels, zw: the second's
+    float clipColour[4]; // rgb: the altered pixels' colour (linear, times the peak, D-175)
 };
 
 void putRect(const QRectF &r, float *out)
@@ -150,6 +151,7 @@ void setStage(Uniforms *u, const color::OutputStage &s)
     std::copy(s.background, s.background + 3, u->background);
     u->modes[0] = int(s.encoding);
     u->modes[2] = s.clipWarning ? 1 : 0;
+    std::copy(s.clipColour, s.clipColour + 3, u->clipColour);
 }
 
 } // namespace
@@ -305,7 +307,7 @@ void Renderer::recordFrame(QRhiCommandBuffer *cb, QRhiRenderTarget *target, QRhi
     updates->updateDynamicBuffer(m_vertices, 0, sizeof vertices, vertices);
 
     // Eleven layers (D-148, D-169), the picker, the magnifier, the grid lines (D-115, D-116, D-125, D-132), a second
-    // image (D-140), the quality checks (D-169).
+    // image (D-140), the quality checks (D-169), the altered pixels' colour (D-175).
     static_assert(sizeof(Uniforms) == kUniformBytes, "uniform block must match the shaders");
     Uniforms u{};
     std::memcpy(u.clipCorrection, projection.constData(), sizeof u.clipCorrection);

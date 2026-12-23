@@ -229,6 +229,12 @@ int renderHarness(const QString &path, const RenderOptions &opt, QVulkanInstance
     frame.background[0] = frame.background[1] = frame.background[2] = 0.0f; // translucency over black
     frame.exposure = std::exp2(opt.exposureEv);
     frame.toneMap = opt.toneMap;
+    frame.clipWarning = opt.clipColour.isValid();
+    if (frame.clipWarning) {
+        frame.clipColour[0] = float(opt.clipColour.redF());
+        frame.clipColour[1] = float(opt.clipColour.greenF());
+        frame.clipColour[2] = float(opt.clipColour.blueF());
+    }
     frame.contentPeak = image.maxComponent;
     frame.contentLuminancePeak = image.maxLuminance;
     frame.absoluteLuminance = image.colour.isAbsolute();

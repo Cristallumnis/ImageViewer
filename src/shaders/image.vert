@@ -45,6 +45,7 @@ layout(std140, binding = 0) uniform Params {
     vec4 dividerSpan;
     vec4 checks;         // the quality checks: see image.frag
     vec4 checksSize;
+    vec4 clipColour;     // the altered pixels': see image.frag
 };
 
 out gl_PerVertex { vec4 gl_Position; };

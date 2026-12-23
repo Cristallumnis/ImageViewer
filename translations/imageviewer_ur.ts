@@ -315,6 +315,10 @@
         <translation>انٹرفیس کے عناصر کو خودکار طور پر چھپائیں اتنے بعد:</translation>
     </message>
     <message>
+        <source>Magenta</source>
+        <translation>میجنٹا</translation>
+    </message>
+    <message>
         <source>Colors</source>
         <comment>histogram</comment>
         <extracomment>The information panel&apos;s histogram: the red, green and blue channels.</extracomment>
@@ -371,6 +375,16 @@
         <source>Quality checks</source>
         <extracomment>Settings → Color &amp; HDR: the group of the checks of an image&apos;s technical quality (altered pixels, Gamut Warning, waveform).</extracomment>
         <translation>معیار کی جانچ</translation>
+    </message>
+    <message>
+        <source>Color of the altered pixels:</source>
+        <extracomment>Settings → Color &amp; HDR: what the pixels altered by clipping or tone mapping are painted with. A row of color swatches follows.</extracomment>
+        <translation>تبدیل شدہ پکسلز کا رنگ:</translation>
+    </message>
+    <message>
+        <source>Color of the Altered Pixels</source>
+        <extracomment>The title of the window that chooses a color of the user&apos;s own.</extracomment>
+        <translation>تبدیل شدہ پکسلز کا رنگ</translation>
     </message>
     <message>
         <source>Left</source>
@@ -1033,9 +1047,9 @@
         <translation>ڈسپلے کی حد سے تجاوز کرنے والی HDR تصاویر پر ٹون میپنگ لاگو کریں, ITU-R BT.2390 (%1)</translation>
     </message>
     <message>
-        <source>Highlight pixels altered by clipping or tone mapping in magenta (%1)</source>
+        <source>Highlight pixels altered by clipping or tone mapping (%1)</source>
         <extracomment>%1: the keyboard shortcut, e.g. &quot;C&quot;.</extracomment>
-        <translation>کلپنگ یا ٹون میپنگ سے تبدیل شدہ پکسلز میجنٹا رنگ میں نمایاں کریں (%1)</translation>
+        <translation>کلپنگ یا ٹون میپنگ سے تبدیل شدہ پکسلز نمایاں کریں (%1)</translation>
     </message>
     <message>
         <source>Gamut Warning compares with (%1):</source>

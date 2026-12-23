@@ -5,6 +5,7 @@
 
 #include "falsecolor.h"
 
+#include <QColor>
 #include <QString>
 
 class QVulkanInstance;
@@ -15,6 +16,7 @@ struct RenderOptions {
     float peak = 0.0f;                      // nits (scrgb, pq) or headroom (edr); 0 = default
     float exposureEv = 0.0f;
     bool toneMap = true;
+    QColor clipColour;       // valid: the altered pixels painted with it (D-175)
     float tolerance = 1e-3f; // largest accepted GPU-vs-reference error
     QString pfm;             // optional dump of the GPU result
     FalseColor::Checks checks; // the quality checks (D-169) against FalseColor::paint()

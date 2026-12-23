@@ -111,7 +111,8 @@ struct OutputStage {
     float peak = 1.0f;           // brightest output value, in output units
     float nitsPerUnit = kSdrReferenceWhiteNits; // luminance of one output unit, for the EETF
     float sourcePeak = 0.0f;     // > peak: BT.2390 EETF from this content peak (output units); otherwise clip
-    bool clipWarning = false;    // paint values that are not reproduced exactly
+    bool clipWarning = false;    // paint values that are not reproduced exactly, in clipColour at the peak
+    float clipColour[3] = {1.0f, 0.0f, 1.0f}; // linear BT.709 (D-175)
     float background[3] = {0.0f, 0.0f, 0.0f}; // linear, output units; translucent pixels composite over it
 };
 

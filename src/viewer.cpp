@@ -599,6 +599,9 @@ Renderer::Frame ViewerWindow::imageFrame() const
     frame.clipWarning = m_settings.clipWarning && !frame.checks.falseColor; // which shows another image than the one it marks
     frame.contentPeak = m_image.maxComponent;
     frame.contentLuminancePeak = m_image.maxLuminance;
+    frame.clipColour[0] = float(m_settings.clipColor.redF());
+    frame.clipColour[1] = float(m_settings.clipColor.greenF());
+    frame.clipColour[2] = float(m_settings.clipColor.blueF());
     frame.absoluteLuminance = m_image.colour.isAbsolute();
     const QColor background = m_settings.background(activeTheme()); // the theme's own (D-164)
     frame.background[0] = float(background.redF());

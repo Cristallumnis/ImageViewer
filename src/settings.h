@@ -195,7 +195,8 @@ struct Settings {
     QStringList toolbarButtons = defaultToolbarButtons(); // command keys (D-52), kToolbarSeparator between groups
     // Color & HDR
     bool toneMap = true;       // BT.2390 tone mapping (a toggle, Ctrl+T)
-    bool clipWarning = false;  // clipped or tone-mapped pixels shown in magenta (a toggle, C)
+    bool clipWarning = false;  // clipped or tone-mapped pixels painted in clipColor (a toggle, C)
+    QColor clipColor = QColor(255, 0, 255); // a choice of its own, not the interface's highlight (the owner, D-175)
     GamutTarget gamutTarget = GamutTarget::DisplayP3; // what the Gamut Warning compares with (D-169)
     bool showWaveform = false; // the waveform's panel (a toggle, Shift+P, D-169)
     ScopesSide scopesSide = ScopesSide::Opposite; // its place and the legend's (the owner, D-171)
@@ -402,7 +403,8 @@ private:
     void fitInfoBarFields();
     void alignFilterAndSort(); // the filter's list and the sort's as wide, at every font size
     void fitToFont(); // after another font size: the information bar's fields all shown, room for the labels
-    // A row of colour swatches and "Custom…" (the window's background, the interface's highlight).
+    // A row of colour swatches and "Custom…" (the window's background, the interface's highlight, the
+    // altered pixels' colour).
     struct ColorChoice {
         QButtonGroup *group = nullptr; // owned by the dialog, not by a widget
         QToolButton *custom = nullptr;
@@ -413,6 +415,7 @@ private:
     };
     QLayout *colorRow(ColorChoice &choice, const QColor *presets, const QString *names, int count,
                       const QString &dialogTitle);
+    QLayout *accentRow(ColorChoice &choice, int first, const QString &dialogTitle);
     void setColor(ColorChoice &choice, const QColor &color);
     // The background row shows and edits the background of the theme chosen in the list above it, or
     // under "Follow system" of the theme the application is in (D-164).
@@ -475,6 +478,7 @@ private:
     QDoubleSpinBox *m_autoHide = nullptr;
     ColorChoice m_highlight;
     ColorChoice m_background;
+    ColorChoice m_clipColor;
     std::array<QColor, 2> m_backgrounds; // the dark theme's and the light theme's (D-164)
     const Theme *m_backgroundTheme = nullptr; // whose m_background shows; none while the list is set
     QCheckBox *m_checkerboard = nullptr;

@@ -1539,21 +1539,28 @@ try:
             wait_until("... and the two panels where they were, at the right", lambda: placed()[:3] == ("opposite", 0, 0) and traces(range(6)))
             xdotool("key", "k", "p")
             wait_until("... both closed", lambda: stored(r"(?m)^showInfo=false$") and "picker off" in log_text()[mark:])
-            # Color & HDR's groups (D-172, D-174): the altered pixels' box heads the quality checks, the third row,
-            # and the gamut ends them, the sixth; both back as they were at the second turn.
-            for gamut, step, altered in (("p3", "Down", "true"), ("srgb", "Up", "false")):
+            # Color & HDR's groups (D-172, D-174, D-175): the altered pixels' box heads the quality checks, the
+            # third row, their colour is under it, its swatches one stop, at the first (magenta, then ruby), and
+            # the gamut ends them, the seventh; all back as they were at the second turn. The bars above the
+            # display's peak are painted in that colour.
+            RUBY = (224, 17, 95)
+            for gamut, step, altered, swatch, colour in (("p3", "Down", "true", "Right", "#e0115f"),
+                                                         ("srgb", "Up", "false", "space", "#ff00ff")):
                 dialog = open_settings()
                 time.sleep(0.5)
-                for key in ("Tab",) * 3 + ("space",) + ("Tab",) * 3 + (step,):
+                for key in ("Tab",) * 3 + ("space", "Tab", swatch) + ("Tab",) * 3 + (step,):
                     xdotool("key", key)
                     time.sleep(0.05)
                 apply_settings(dialog)
                 wait_until(f"the Settings' quality checks: the altered pixels {altered} first, the gamut {gamut} last",
                            lambda: stored(rf"(?m)^gamutTarget={gamut}$") and stored(rf"(?m)^clipWarning={altered}$"))
                 close_settings()
+                wait_until(f"... their colour {colour}, on the image too",
+                           lambda: stored(rf"(?m)^clipColor={colour}$")
+                           and all((share(bar, RUBY) > 0.99) == (altered == "true") for bar in (1, 2, 3)))
             dialog = open_settings()
             time.sleep(0.5)
-            for key in ("Tab",) * 5 + ("Up",):  # the position, above the gamut, its first choice
+            for key in ("Tab",) * 6 + ("Up",):  # the position, above the gamut, its first choice
                 xdotool("key", key)
                 time.sleep(0.05)
             apply_settings(dialog)

@@ -346,6 +346,9 @@ int main(int argc, char *argv[])
     const QCommandLineOption panelCheckOption(
         QStringLiteral("panel-check"),
         QStringLiteral("Measure the information panels' contrast offscreen for --output, --white, --peak; exit."));
+    const QCommandLineOption clipWarningOption(QStringLiteral("clip-warning"),
+                                               QStringLiteral("--render: paint the pixels altered by clipping or tone mapping (#rrggbb)."),
+                                               QStringLiteral("color"));
     // The quality checks on the image (D-169).
     const QCommandLineOption falseColorOption(QStringLiteral("false-color"), QStringLiteral("--render with False Color."));
     const QCommandLineOption gamutWarningOption(QStringLiteral("gamut-warning"),
@@ -354,7 +357,7 @@ int main(int argc, char *argv[])
     const QCommandLineOption reduceOption(QStringLiteral("reduce"),
                                           QStringLiteral("--render --false-color drawn 1:n (1 to 4)."), QStringLiteral("n"));
     parser.addOptions({renderOption, outputOption, whiteOption, peakOption, exposureOption, noToneMapOption,
-                       toleranceOption, pfmOption, panelCheckOption, falseColorOption, gamutWarningOption, reduceOption});
+                       toleranceOption, pfmOption, panelCheckOption, clipWarningOption, falseColorOption, gamutWarningOption, reduceOption});
 #ifdef IMAGEVIEWER_COMPARISON
     // A/B comparison (D-140): its harness.
     const QCommandLineOption compareOption(QStringLiteral("compare"), QStringLiteral("--render: B, compared with the file."),
@@ -423,6 +426,13 @@ int main(int argc, char *argv[])
             return 2;
         opt.toneMap = !parser.isSet(noToneMapOption);
         opt.pfm = parser.value(pfmOption);
+        if (parser.isSet(clipWarningOption)) {
+            opt.clipColour = QColor::fromString(parser.value(clipWarningOption));
+            if (!opt.clipColour.isValid()) {
+                QTextStream(stderr) << "error: invalid color for --clip-warning: " << parser.value(clipWarningOption) << Qt::endl;
+                return 2;
+            }
+        }
         opt.checks.falseColor = parser.isSet(falseColorOption);
         if (parser.isSet(gamutWarningOption)) {
             // In GamutTarget's order.

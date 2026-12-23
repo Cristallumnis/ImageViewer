@@ -348,10 +348,9 @@ void applyOutputStage(const OutputStage &s, float *rgba)
         v = std::min(v, s.peak);
     if (wide)
         multiply(kBt2020ToBt709, rgb);
-    if (s.clipWarning && altered) {
-        rgb[0] = rgb[2] = s.peak;
-        rgb[1] = 0.0f;
-    }
+    if (s.clipWarning && altered)
+        for (int c = 0; c < 3; ++c)
+            rgb[c] = s.clipColour[c] * s.peak;
 
     // Translucent pixels composite over the background in linear light, whatever the encoding.
     for (int c = 0; c < 3; ++c)

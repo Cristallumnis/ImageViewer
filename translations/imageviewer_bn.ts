@@ -315,6 +315,10 @@
         <translation>ইন্টারফেসের উপাদানগুলো স্বয়ংক্রিয়ভাবে লুকান এর পরে:</translation>
     </message>
     <message>
+        <source>Magenta</source>
+        <translation>ম্যাজেন্টা</translation>
+    </message>
+    <message>
         <source>Colors</source>
         <comment>histogram</comment>
         <extracomment>The information panel&apos;s histogram: the red, green and blue channels.</extracomment>
@@ -371,6 +375,16 @@
         <source>Quality checks</source>
         <extracomment>Settings → Color &amp; HDR: the group of the checks of an image&apos;s technical quality (altered pixels, Gamut Warning, waveform).</extracomment>
         <translation>মান যাচাই</translation>
+    </message>
+    <message>
+        <source>Color of the altered pixels:</source>
+        <extracomment>Settings → Color &amp; HDR: what the pixels altered by clipping or tone mapping are painted with. A row of color swatches follows.</extracomment>
+        <translation>পরিবর্তিত পিক্সেলের রং:</translation>
+    </message>
+    <message>
+        <source>Color of the Altered Pixels</source>
+        <extracomment>The title of the window that chooses a color of the user&apos;s own.</extracomment>
+        <translation>পরিবর্তিত পিক্সেলের রং</translation>
     </message>
     <message>
         <source>Left</source>
@@ -1033,9 +1047,9 @@
         <translation>ডিসপ্লের সীমা ছাড়িয়ে যাওয়া HDR ছবিতে টোন ম্যাপিং প্রয়োগ করুন, ITU-R BT.2390 (%1)</translation>
     </message>
     <message>
-        <source>Highlight pixels altered by clipping or tone mapping in magenta (%1)</source>
+        <source>Highlight pixels altered by clipping or tone mapping (%1)</source>
         <extracomment>%1: the keyboard shortcut, e.g. &quot;C&quot;.</extracomment>
-        <translation>ক্লিপিং বা টোন ম্যাপিংয়ের ফলে পরিবর্তিত পিক্সেল ম্যাজেন্টা রঙে হাইলাইট করুন (%1)</translation>
+        <translation>ক্লিপিং বা টোন ম্যাপিংয়ের ফলে পরিবর্তিত পিক্সেল হাইলাইট করুন (%1)</translation>
     </message>
     <message>
         <source>Gamut Warning compares with (%1):</source>

@@ -349,6 +349,11 @@ void SettingsDialog::buildUi()
     auto *checksForm = new QFormLayout(checksBox);
     m_clipWarning = new QCheckBox; // its text names the command's shortcut (refreshShortcutTexts)
     checksForm->addRow(m_clipWarning);
+    // Their colour under it (the owner, D-175), not waiting for the box: the key switches them on at any time.
+    //: Settings → Color & HDR: what the pixels altered by clipping or tone mapping are painted with. A row of color swatches follows.
+    checksForm->addRow(tr("Color of the altered pixels:"),
+                       //: The title of the window that chooses a color of the user's own.
+                       accentRow(m_clipColor, 0, tr("Color of the Altered Pixels")));
     m_showWaveform = new QCheckBox; // likewise
     checksForm->addRow(m_showWaveform);
     // The first is the side of the other panels, the window's right one in right-to-left languages (D-170).
@@ -493,6 +498,7 @@ void SettingsDialog::rebuildUi()
     delete layout();
     delete m_background.group; // owned by the dialog, not by a widget
     delete m_highlight.group;
+    delete m_clipColor.group;
     qDeleteAll(findChildren<QWidget *>(Qt::FindDirectChildrenOnly));
     buildUi();
     setValues(shown);
@@ -601,6 +607,7 @@ void SettingsDialog::setValues(const Settings &settings)
     m_toolbarAutoHide->setChecked(settings.slideshowToolbarAutoHide);
     m_toneMap->setChecked(settings.toneMap);
     m_clipWarning->setChecked(settings.clipWarning);
+    setColor(m_clipColor, settings.clipColor);
     m_gamutTarget->setCurrentIndex(std::max(0, m_gamutTarget->findData(int(settings.gamutTarget))));
     m_showWaveform->setChecked(settings.showWaveform);
     m_scopesSide->setCurrentIndex(std::max(0, m_scopesSide->findData(int(settings.scopesSide))));
@@ -695,6 +702,7 @@ Settings SettingsDialog::settings() const
     s.toolbarButtons = toolbarButtonsShown();
     s.toneMap = m_toneMap->isChecked();
     s.clipWarning = m_clipWarning->isChecked();
+    s.clipColor = m_clipColor.color;
     s.gamutTarget = GamutTarget(m_gamutTarget->currentData().toInt());
     s.showWaveform = m_showWaveform->isChecked();
     s.scopesSide = ScopesSide(m_scopesSide->currentData().toInt());
