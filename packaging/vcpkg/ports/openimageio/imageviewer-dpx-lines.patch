@@ -1,0 +1,51 @@
+ImageViewer patch (docs/PLAN.md section 15, D-57, D-173): DPX lines padded to 32 bits
+Library: openimageio 3.2.3.0
+Fixes: none (the picture slanted, in wrong colours; no memory error)
+Upstream: none yet: to be proposed to AcademySoftwareFoundation/OpenImageIO; its main has it on 2026-12-23
+Remove when: a release reads tests/data/padded.dpx, or this patch no longer applies
+
+SMPTE 268M starts every line of a DPX image at a 32-bit word, and FFmpeg and ImageMagick write 8-bit
+lines so (FFmpeg those of 16 bits, and of 12 in 16, too), leaving the header's end-of-line padding at
+zero. The reader took the lines one after the other, so that each started one to three bytes further
+from its own start than the one above: every 8-bit RGB image whose width is not a multiple of 4 (1998,
+2K's flat width) and every RGB one of 12 or 16 bits by FFmpeg with an odd width. The padding is now
+deduced when the element has room for it, as FFmpeg does; OpenImageIO's own files, written without
+padding, have no room and are read as before.
+
+diff --git a/src/dpx.imageio/dpxinput.cpp b/src/dpx.imageio/dpxinput.cpp
+index 342d378..755c35a 100644
+--- a/src/dpx.imageio/dpxinput.cpp
++++ b/src/dpx.imageio/dpxinput.cpp
+@@ -257,6 +257,32 @@ DPXInput::seek_subimage(int subimage, int miplevel)
+         return false;
+     }
+ 
++    // SMPTE 268M ends every line at a 32-bit word. libdpx rounds the lines of
++    // packed 10 and 12 bit samples itself, but reads those of 8 and 16 bits (12
++    // in 16 too) one after the other unless the header tells their padding, and
++    // the writers that pad them (FFmpeg, ImageMagick) leave it at zero. Pad when
++    // the element has room for it; a file written without padding has not.
++    const int bits = m_dpx.header.BitDepth(subimage);
++    if (m_dpx.header.ImageEncoding(subimage) == dpx::kNone
++        && m_dpx.header.EndOfLinePadding(subimage) == 0
++        && (bits == 8 || bits == 16
++            || (bits == 12
++                && m_dpx.header.ImagePacking(subimage) != dpx::kPacked))) {
++        const uint64_t start = m_dpx.header.DataOffset(subimage);
++        uint64_t end         = m_filesize;
++        for (int i = 0; i < m_dpx.header.ImageElementCount(); ++i)
++            if (m_dpx.header.DataOffset(i) > start)
++                end = std::min(end, uint64_t(m_dpx.header.DataOffset(i)));
++        const uint64_t line
++            = uint64_t(m_dpx.header.Width())
++              * m_dpx.header.ImageElementComponentCount(subimage)
++              * m_dpx.header.ComponentByteCount(subimage);
++        const uint64_t padded = (line + 3) & ~uint64_t(3);
++        if (padded != line && start < end
++            && padded <= (end - start) / m_dpx.header.Height())
++            m_dpx.header.SetEndOfLinePadding(subimage, uint32_t(padded - line));
++    }
++
+     if ((int)m_dpx.header.xOriginalSize > 0)
+         m_spec.full_width = m_dpx.header.xOriginalSize;
+     if ((int)m_dpx.header.yOriginalSize > 0)

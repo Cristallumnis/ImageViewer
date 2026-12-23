@@ -233,6 +233,50 @@ def bmp_bitfields():
     bmp("bitfields32-x.bmp", (0x00FF0000, 0x0000FF00, 0x000000FF, 0), bytes([0, 128, 255, 0]))
 
 
+# A fourth byte that is not an alpha (D-173): 32-bit BMP with a BITMAPINFOHEADER and BI_RGB, whose
+# fourth byte the format does not use, and a 32-bit Targa that declares no attribute bits, both
+# orange with that byte at zero throughout: opaque. gray-alpha.tga: 8-bit gray 128 with the 8
+# attribute bits the header declares, 64, its alpha.
+def fourth_byte():
+    width, height = 6, 4
+    pixels = bytes([0, 128, 255, 0]) * (width * height)
+    header = struct.pack("<IiiHHIIiiII", 40, width, height, 1, 32, 0, len(pixels), 2835, 2835, 0, 0)
+    write("alpha0.bmp", b"BM" + struct.pack("<IHHI", 54 + len(pixels), 0, 0, 54) + header + pixels)
+
+    def targa(name, kind, bits, attributes, pixel):  # rows from the top (0x20)
+        write(name, struct.pack("<BBBHHBHHHHBB", 0, 0, kind, 0, 0, 0, 0, 0, width, height, bits, attributes | 0x20)
+              + pixel * (width * height))
+    targa("alpha0.tga", 2, 32, 0, bytes([0, 128, 255, 0]))
+    targa("gray-alpha.tga", 3, 16, 8, bytes([128, 64]))
+
+
+# What OpenImageIO 3.2.3.0 refused or misread before our patches (D-173): an RLE8 BMP whose last row
+# ends with its own end of line before the end of the bitmap; a 32-bit BMP with a BITMAPINFOHEADER
+# and BI_BITFIELDS, its bytes R, G, B and an unused one at 64; a 24-bit BMP that suggests a palette
+# of two colours; all three orange. padded.dpx: 8-bit RGB, 5 pixels wide, so every line of 15 bytes
+# ends with one of padding, which the header does not declare; every pixel is 64, every padding byte
+# 255, which must not be drawn.
+def lines_and_masks():
+    width, height = 6, 4
+
+    def bmp(name, bits, compression, colours, extra, pixels):
+        header = struct.pack("<IiiHHIIiiII", 40, width, height, 1, bits, compression, len(pixels), 2835, 2835,
+                             colours, 0) + extra
+        offset = 14 + len(header)
+        write(name, b"BM" + struct.pack("<IHHI", offset + len(pixels), 0, 0, offset) + header + pixels)
+    palette = bytes([255, 0, 0, 0]) + bytes([0, 128, 255, 0])  # blue, orange
+    bmp("rle8.bmp", 8, 1, 2, palette, bytes([width, 1, 0, 0]) * height + bytes([0, 1]))
+    bmp("masks32.bmp", 32, 3, 0, struct.pack("<III", 0x000000FF, 0x0000FF00, 0x00FF0000),
+        bytes([255, 128, 0, 64]) * (width * height))
+    bmp("palette24.bmp", 24, 0, 2, palette, (bytes([0, 128, 255]) * width + bytes(2)) * height)
+
+    lines = (bytes([64] * 15) + b"\xff") * height
+    element = struct.pack(">IIfIfBBBBHHIII", 0, 0, 0.0, 255, 1.0, 50, 0, 0, 8, 0, 0, 2048, 0, 0)  # RGB, 8 bits
+    header = struct.pack(">4sI8sII", b"SDPX", 2048, b"V1.0", 2048 + len(lines), 1).ljust(768, b"\0")
+    header += struct.pack(">HHII", 0, 1, 5, height) + element
+    write("padded.dpx", header.ljust(2048, b"\xff") + lines)
+
+
 def svg():
     orange = (b'<svg xmlns="http://www.w3.org/2000/svg" width="6" height="4">'
               b'<rect width="6" height="4" fill="#ff8000"/></svg>\n')
@@ -246,5 +290,6 @@ def svg():
                       '</svg>\n'.encode())
 
 
-for make in (xcf, dicom, tim, cut, macpaint, pix, softimage, cursor, fits, ppm, png_gamma, bmp_bitfields, svg):
+for make in (xcf, dicom, tim, cut, macpaint, pix, softimage, cursor, fits, ppm, png_gamma, bmp_bitfields, fourth_byte,
+             lines_and_masks, svg):
     make()

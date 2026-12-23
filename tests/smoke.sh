@@ -116,6 +116,11 @@ check alpha8.png 'pixel\[0,0\]: +0\.577[0-9]* 0\.127[0-9]* 0\.031[0-9]* a=0\.50'
 for f in alpha8.bmp alpha8.sgi; do
     check "$f" 'pixel\[0,0\]: +0\.577[0-9]* 0\.127[0-9]* 0\.031[0-9]* a=0\.50' "straight alpha kept straight"
 done
+# A fourth byte the file does not use as alpha, zero throughout, is no alpha: the image was shown wholly
+# transparent up to 1.5 (D-173). A gray Targa's attribute byte is its alpha; it was dropped.
+check alpha0.bmp 'pixel\[0,0\]: +1 0\.215[89][0-9]* 0 a=1' "32-bit BMP whose unused byte is zero is opaque"
+check alpha0.tga 'pixel\[0,0\]: +1 0\.215[89][0-9]* 0 a=1' "32-bit Targa without attribute bits, zero there, is opaque"
+check gray-alpha.tga 'pixel\[0,0\]: +0\.215[89][0-9]* 0\.215[89][0-9]* 0\.215[89][0-9]* a=0\.25' "gray Targa with its alpha"
 # A 32-bit BMP with BI_BITFIELDS in a V5 header is read through its masks (OpenImageIO 3.2.3.0,
 # #5650; tests/longtail_data.py): the same pixel as alpha8.bmp stored in R, G, B, A byte order, and
 # orange with a zero fourth byte and no alpha mask, which is opaque. CI pins that OpenImageIO; the
@@ -123,8 +128,15 @@ done
 if [ -n "${CI:-}" ]; then
     check bitfields32.bmp 'pixel\[0,0\]: +0\.577[0-9]* 0\.127[0-9]* 0\.031[0-9]* a=0\.50' "32-bit BITFIELDS read through its masks"
     check bitfields32-x.bmp 'pixel\[0,0\]: +1 0\.215[89][0-9]* 0 a=1' "32-bit BITFIELDS without an alpha mask is opaque"
+    # Our patches of it (D-173; tests/longtail_data.py): RLE whose last row has an end of line of its own,
+    # masks after a BITMAPINFOHEADER, a palette suggested at 24 bits, and DPX lines padded to 32 bits,
+    # whose padding (white here) was drawn as pixels, slanting the picture.
+    for f in rle8.bmp masks32.bmp palette24.bmp; do
+        check "$f" 'pixel\[0,0\]: +1 0\.215[89][0-9]* 0 a=1' "BMP that OpenImageIO refused or misread"
+    done
+    check padded.dpx '^max: +0\.0512[0-9]*x' "DPX lines padded to 32 bits without the header saying so"
 else
-    echo "skip bitfields32.bmp: its masks are read from OpenImageIO 3.2.3.0 on, which CI pins"
+    echo "skip bitfields32.bmp, rle8.bmp, masks32.bmp, palette24.bmp and padded.dpx: read by the OpenImageIO CI pins and patches"
 fi
 # A palette GIF whose colour 0 is transparent (OpenImageIO gives the alpha channel index as 4
 # of 4; it was dropped up to 0.3-dev).

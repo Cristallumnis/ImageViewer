@@ -4,6 +4,8 @@ set(PATCHES
     fix-openimageio_include_dir.patch
     fix-openexr-target-missing.patch
     imageviewer-gif-frames.patch # ours: a GIF's frames over the ones before (docs/PLAN.md section 15, D-173)
+    imageviewer-bmp-forms.patch # ours: RLE, masks and suggested palettes of BMP (docs/PLAN.md section 15, D-173)
+    imageviewer-dpx-lines.patch # ours: DPX lines padded to 32 bits (docs/PLAN.md section 15, D-173)
 )
 
 if(VCPKG_TARGET_IS_OSX)
