@@ -153,12 +153,11 @@ int panelCheck(const RenderOptions &opt, QVulkanInstance *vulkan)
         std::vector<float> levels = dark ? std::vector<float>{1.0f} : std::vector<float>{0.0f, 1.0f};
         if (peak > 1.0f)
             levels.push_back(peak); // an SDR output's peak is SDR white
-        const std::size_t relative = levels.size();
-        if (output.absoluteScale != output.scale) // the same levels again, from content of absolute luminance
-            levels.insert(levels.end(), levels.begin(), levels.end());
-        for (std::size_t l = 0; l < levels.size(); ++l) {
-            const float level = levels[l];
-            frame.absoluteLuminance = l >= relative;
+        // The same levels again, from content of absolute luminance, where it has a scale of its own.
+        const std::size_t passes = levels.size() * (output.absoluteScale != output.scale ? 2 : 1);
+        for (std::size_t l = 0; l < passes; ++l) {
+            const float level = levels[l % levels.size()];
+            frame.absoluteLuminance = l >= levels.size();
             const float content = level * output.scale / Renderer::stageFor(output, frame).scale;
             auto pixels = std::make_shared<std::vector<qfloat16>>(std::size_t(size.width()) * size.height() * 4);
             for (std::size_t i = 0; i < pixels->size(); i += 4) {
