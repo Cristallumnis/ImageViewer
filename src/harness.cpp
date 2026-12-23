@@ -58,12 +58,27 @@ bool harnessOutput(const RenderOptions &opt, Renderer::Output *output)
     return true;
 }
 
+// What the output shows at the device pixel (x, y) for a texel drawn 1:1, in its place: with the quality
+// checks (D-169) where they change it, else the output stage alone.
+void reference(const FalseColor::Checks &checks, const color::OutputStage &stage, float white, int x, int y, float texel[4])
+{
+    float painted[3];
+    if (!FalseColor::paint(checks, stage, white, x, y, texel, painted)) {
+        color::applyOutputStage(stage, texel);
+        return;
+    }
+    std::copy(painted, painted + 3, texel);
+    texel[3] = 1.0f;
+}
+
 } // namespace
 
 // `imageviewer --panel-check`: the legibility of the information panels (D-49), in each theme (D-164).
 // Draws the panels' default style over a uniform image, at the level each theme reads worst on and at
 // the output's peak, through the real shader and blending, reads the target back and measures, as
 // luminance relative to SDR white, the panel's background and its label, value and outline pixels.
+// Over content of absolute luminance (PQ) too, where that has a scale of its own: the interface keeps the
+// system's SDR white (H3, D-169).
 int panelCheck(const RenderOptions &opt, QVulkanInstance *vulkan)
 {
     QTextStream out(stdout);
@@ -89,15 +104,14 @@ int panelCheck(const RenderOptions &opt, QVulkanInstance *vulkan)
     frame.imageRect = QRectF(QPointF(0, 0), QSizeF(size));
     frame.nearest = true;
     frame.overlayRects[Renderer::InfoLayer] = QRectF(QPointF(0, 0), QSizeF(size));
-    const color::OutputStage stage = Renderer::stageFor(output, frame);
     const auto relativeLuminance = [&](const float *rgba) {
         if (output.mode == Renderer::OutputMode::Sdr)
             return double(color::luminance(color::srgbToLinear(rgba[0]), color::srgbToLinear(rgba[1]),
                                            color::srgbToLinear(rgba[2])));
         if (output.mode == Renderer::OutputMode::Pq) // BT.2020 primaries, nits
             return (0.2627 * color::pqToNits(rgba[0]) + 0.6780 * color::pqToNits(rgba[1])
-                    + 0.0593 * color::pqToNits(rgba[2])) / stage.scale;
-        return double(color::luminance(rgba[0], rgba[1], rgba[2])) / stage.scale;
+                    + 0.0593 * color::pqToNits(rgba[2])) / output.scale;
+        return double(color::luminance(rgba[0], rgba[1], rgba[2])) / output.scale;
     };
     const auto contrast = [](double a, double b) { return (std::max(a, b) + 0.05) / (std::min(a, b) + 0.05); };
 
@@ -135,18 +149,23 @@ int panelCheck(const RenderOptions &opt, QVulkanInstance *vulkan)
         // and over SDR white too. Over the brightest content the output can show, against their outline
         // (off by default, D-58: over HDR highlights the dark theme's labels then need it; its option is
         // dormant, D-139). Every cell must come out as SDR would show it.
-        const float peak = stage.peak / stage.scale;
+        const float peak = output.peak / output.scale;
         std::vector<float> levels = dark ? std::vector<float>{1.0f} : std::vector<float>{0.0f, 1.0f};
         if (peak > 1.0f)
             levels.push_back(peak); // an SDR output's peak is SDR white
-        for (const float level : levels) {
+        // The same levels again, from content of absolute luminance, where it has a scale of its own.
+        const std::size_t passes = levels.size() * (output.absoluteScale != output.scale ? 2 : 1);
+        for (std::size_t l = 0; l < passes; ++l) {
+            const float level = levels[l % levels.size()];
+            frame.absoluteLuminance = l >= levels.size();
+            const float content = level * output.scale / Renderer::stageFor(output, frame).scale;
             auto pixels = std::make_shared<std::vector<qfloat16>>(std::size_t(size.width()) * size.height() * 4);
             for (std::size_t i = 0; i < pixels->size(); i += 4) {
-                (*pixels)[i] = (*pixels)[i + 1] = (*pixels)[i + 2] = qfloat16(level);
+                (*pixels)[i] = (*pixels)[i + 1] = (*pixels)[i + 2] = qfloat16(content);
                 (*pixels)[i + 3] = qfloat16(1.0f);
             }
             renderer.setImage(pixels, size);
-            frame.contentPeak = frame.contentLuminancePeak = std::max(level, 1.0f);
+            frame.contentPeak = frame.contentLuminancePeak = std::max(content, 1.0f);
             std::vector<float> rgba;
             if (!renderer.renderToBuffer(frame, output, size, &rgba, &error)) {
                 out << "error: " << error << Qt::endl;
@@ -157,7 +176,7 @@ int panelCheck(const RenderOptions &opt, QVulkanInstance *vulkan)
                 y[c] = relativeLuminance(&rgba[(std::size_t(cell / 2) * size.width() + c * cell + cell / 2) * 4]);
             const bool againstOutline = level > 1.0f;
             const double labelContrast = contrast(y[1], againstOutline ? y[3] : y[0]);
-            out << "under " << level << ": background " << y[0] << ", label " << y[1] << ", value " << y[2]
+            out << "under " << level << (frame.absoluteLuminance ? " (absolute)" : "") << ": background " << y[0] << ", label " << y[1] << ", value " << y[2]
                 << ", outline " << y[3] << ", glyph edge " << y[4] << ", half-opaque text " << y[5]
                 << ", label contrast " << labelContrast << " against the " << (againstOutline ? "outline" : "background")
                 << '\n';
@@ -196,9 +215,17 @@ int renderHarness(const QString &path, const RenderOptions &opt, QVulkanInstance
         return 2;
     }
 
+    if (opt.reduce > 1
+        && (!opt.checks.falseColor || opt.checks.gamutWarning || image.width % opt.reduce || image.height % opt.reduce)) {
+        out << "error: --reduce needs --false-color alone and an image whose sides it divides" << Qt::endl;
+        return 2;
+    }
+    const QSize size(image.width / opt.reduce, image.height / opt.reduce);
+
     Renderer::Frame frame;
-    frame.imageRect = QRectF(0, 0, image.width, image.height);
+    frame.imageRect = QRectF(QPointF(0, 0), QSizeF(size));
     frame.nearest = true;
+    frame.checks = opt.checks;
     frame.background[0] = frame.background[1] = frame.background[2] = 0.0f; // translucency over black
     frame.exposure = std::exp2(opt.exposureEv);
     frame.toneMap = opt.toneMap;
@@ -215,8 +242,7 @@ int renderHarness(const QString &path, const RenderOptions &opt, QVulkanInstance
         return 4;
     }
     const std::vector<qfloat16> &source = *image.pixels; // shared with the renderer, never modified
-    const QSize size(image.width, image.height);
-    renderer.setImage(image.pixels, size);
+    renderer.setImage(image.pixels, QSize(image.width, image.height));
     std::vector<float> gpu;
     if (!renderer.renderToBuffer(frame, output, size, &gpu, &error)) {
         out << "error: " << error << Qt::endl;
@@ -227,9 +253,21 @@ int renderHarness(const QString &path, const RenderOptions &opt, QVulkanInstance
     std::size_t worstAt = 0;
     float expected[4];
     for (std::size_t i = 0; i < gpu.size(); i += 4) {
-        for (int c = 0; c < 4; ++c)
-            expected[c] = float(source[i + c]);
-        color::applyOutputStage(stage, expected);
+        const int x = int(i / 4) % size.width(), y = int(i / 4) / size.width();
+        float brightest = -1.0f;
+        for (int t = 0; t < opt.reduce * opt.reduce; ++t) { // 1:1: the pixel's one texel
+            float texel[4];
+            const std::size_t at = (std::size_t(y * opt.reduce + t / opt.reduce) * std::size_t(image.width)
+                                    + std::size_t(x * opt.reduce + t % opt.reduce)) * 4;
+            for (int c = 0; c < 4; ++c)
+                texel[c] = float(source[at + c]);
+            const float luminance = texel[3] > 0.0f ? color::luminance(texel[0], texel[1], texel[2]) / texel[3] : 0.0f;
+            if (t == 0 || luminance > brightest) {
+                brightest = luminance;
+                std::copy(texel, texel + 4, expected);
+            }
+        }
+        reference(opt.checks, stage, output.scale, x, y, expected);
         for (int c = 0; c < 4; ++c) {
             // A NaN or infinity on either side is the worst possible error, never a silent pass.
             const double e = std::isfinite(gpu[i + c]) && std::isfinite(expected[c])
@@ -340,6 +378,8 @@ int compareHarness(const QString &pathA, const RenderOptions &opt, QVulkanInstan
     frame.secondContentPeak = b.maxComponent;
     frame.secondContentLuminancePeak = b.maxLuminance;
     frame.secondAbsoluteLuminance = b.colour.isAbsolute();
+    if (!layout.difference) // which shows neither image
+        frame.checks = opt.checks;
     const color::OutputStage stageA = Renderer::stageFor(output, frame), stageB = Renderer::stageFor(output, frame, true);
 
     Renderer renderer(nullptr);
@@ -384,7 +424,7 @@ int compareHarness(const QString &pathA, const RenderOptions &opt, QVulkanInstan
                     const std::array<float, 3> colour = Comparison::bandColour(band);
                     std::array<float, 4> e = {0.0f, 0.0f, 0.0f, 1.0f};
                     for (int c = 0; c < 3; ++c)
-                        e[c] = color::srgbToLinear(colour[c]) * float(stageA.scale); // the interface's colours
+                        e[c] = color::srgbToLinear(colour[c]) * output.scale; // the interface's colours
                     color::encodeOutput(stageA.encoding, e.data());
                     accepted.push_back(e);
                 }
@@ -397,7 +437,7 @@ int compareHarness(const QString &pathA, const RenderOptions &opt, QVulkanInstan
                 std::array<float, 4> e;
                 for (int c = 0; c < 4; ++c)
                     e[c] = float((*image.pixels)[t + c]);
-                color::applyOutputStage(which == 'B' ? stageB : stageA, e.data());
+                reference(frame.checks, which == 'B' ? stageB : stageA, output.scale, x, y, e.data());
                 accepted.push_back(e);
             }
             double best = std::numeric_limits<double>::infinity();

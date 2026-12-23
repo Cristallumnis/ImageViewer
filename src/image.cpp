@@ -3,6 +3,7 @@
 #include "decoders.h"
 #include "folder.h"
 #include "histogram.h"
+#include "waveform.h"
 
 #include <QColorSpace>
 #include <QCoreApplication>
@@ -226,17 +227,21 @@ struct Converted {
     float maxComponent = 0.0f;
     float maxLuminance = 0.0f;
     std::shared_ptr<const Histogram> histogram; // with a counter
+    std::shared_ptr<const Waveform> waveform;   // ...likewise
 };
 
 // One fused, parallel pass: native samples -> linear scRGB -> premultiplied half floats; then
 // the orientation, applied once, and the reduction by `factor` (1: none). With a `counter`, the
-// histogram on the way, from the native samples and the converted floats (D-115).
+// histogram on the way, from the native samples and the converted floats (D-115), and the waveform
+// (D-169).
 Converted convertFrame(Decoded &dec, const color::Converter &converter, int factor,
                        const HistogramCounter *counter = nullptr)
 {
     Converted out;
     const std::size_t pixelCount = std::size_t(dec.width) * dec.height;
     std::vector<qfloat16> pixels(pixelCount * 4);
+    // The waveform (D-169) wherever the histogram is counted, of the colours as the screen gets them.
+    std::unique_ptr<WaveformCounter> waves = counter ? std::make_unique<WaveformCounter>(dec.width, dec.height) : nullptr;
     std::vector<Range> ranges;
     forEachRange(pixelCount, std::size_t(1) << 15, [&](Range &range) {
         const std::size_t n = range.end - range.begin;
@@ -275,6 +280,8 @@ Converted convertFrame(Decoded &dec, const color::Converter &converter, int fact
             for (int c = 0; c < 3; ++c)
                 p[c] *= a;
         }
+        if (waves)
+            waves->count(range.begin, rgba.get(), n);
         qFloatToFloat16(pixels.data() + range.begin * 4, rgba.get(), qsizetype(n * 4));
         range.max = maxComponent;
         range.maxLuminance = maxLuminance;
@@ -283,6 +290,8 @@ Converted convertFrame(Decoded &dec, const color::Converter &converter, int fact
         out.maxComponent = std::max(out.maxComponent, r.max);
         out.maxLuminance = std::max(out.maxLuminance, r.maxLuminance);
     }
+    if (waves)
+        out.waveform = std::make_shared<const Waveform>(waves->finish().oriented(dec.orientation));
     if (counter) {
         Histogram counted = counter->empty();
         for (const Range &r : ranges)
@@ -345,7 +354,7 @@ Image decode(const QString &path, int maxTextureSize, qint64 maxPixels, bool ani
         converter = std::make_unique<color::Converter>(dec.colour, integerBits, dec.cmyk);
     }
     const bool littleCms = converter->usesLittleCms();
-    // The histogram (D-115), but for a thumbnail and an SVG's detail.
+    // The histogram (D-115) and the waveform (D-169), but for a thumbnail and an SVG's detail.
     std::shared_ptr<const HistogramCounter> counter;
     if (!options.fill && !(options.scale > 0.0))
         counter = std::make_shared<const HistogramCounter>(dec.colour, dec.cmyk, integerBits);
@@ -386,10 +395,11 @@ Image decode(const QString &path, int maxTextureSize, qint64 maxPixels, bool ani
     result.maxLuminance = first.maxLuminance;
     result.pixels = std::make_shared<const std::vector<qfloat16>>(std::move(first.pixels));
     result.histogram = first.histogram;
+    result.waveform = first.waveform;
     if (frames)
         result.animation = std::make_shared<Animation>(std::move(frames), std::move(converter), factor, result.width,
                                                        result.height, result.pixels, firstDurationMs, counter,
-                                                       first.histogram);
+                                                       first.histogram, first.waveform);
     result.decodeMs = double(timer.nsecsElapsed()) / 1e6;
     qCInfo(lcDecode).nospace() << QFileInfo(path).fileName() << ": " << dec.width << "x" << dec.height << ", read "
                                << readNs / 1000000 << " ms, convert " << (convertNs - readNs) / 1000000 << " ms"
@@ -397,11 +407,17 @@ Image decode(const QString &path, int maxTextureSize, qint64 maxPixels, bool ani
     return result;
 }
 
+// What a kept frame takes: its pixels and its waveform, which outweighs them in a small one.
+qint64 bytesOf(const Animation::Frame &frame)
+{
+    return qint64(frame.pixels->size() * sizeof(qfloat16)) + (frame.waveform ? qint64(frame.waveform->bytes()) : 0);
+}
 } // namespace
 
 Animation::Animation(std::unique_ptr<FrameReader> reader, std::unique_ptr<color::Converter> converter, int factor,
                      int width, int height, PixelBuffer first, int firstDurationMs,
-                     std::shared_ptr<const HistogramCounter> counter, std::shared_ptr<const Histogram> firstHistogram)
+                     std::shared_ptr<const HistogramCounter> counter, std::shared_ptr<const Histogram> firstHistogram,
+                     std::shared_ptr<const Waveform> firstWaveform)
     : m_reader(std::move(reader)), m_converter(std::move(converter)), m_counter(std::move(counter)), m_factor(factor),
       m_width(width),
       m_height(height), m_loops(m_reader->loopCount()), m_firstDurationMs(firstDurationMs),
@@ -410,8 +426,8 @@ Animation::Animation(std::unique_ptr<FrameReader> reader, std::unique_ptr<color:
       m_budget(std::clamp(physicalMemoryBytes() / 8, qint64(128) << 20, qint64(1) << 30))
 {
     m_count = m_reader->frameCount();
-    m_kept.push_back({0, std::move(first), firstDurationMs, 0.0f, 0.0f, std::move(firstHistogram)});
-    m_keptBytes = qint64(m_kept.front().pixels->size() * sizeof(qfloat16));
+    m_kept.push_back({0, std::move(first), firstDurationMs, 0.0f, 0.0f, std::move(firstHistogram), std::move(firstWaveform)});
+    m_keptBytes = bytesOf(m_kept.front());
 }
 
 Animation::~Animation() = default;
@@ -434,7 +450,7 @@ void Animation::trim()
     const std::lock_guard<std::mutex> lock(m_mutex);
     m_kept.resize(1);
     m_kept.shrink_to_fit();
-    m_keptBytes = qint64(m_kept.front().pixels->size() * sizeof(qfloat16));
+    m_keptBytes = bytesOf(m_kept.front());
     // Played again, it starts from its first frame: the reader goes back to it now, and lets go of
     // what it decoded (a canvas, a decoder's frames). Failing, the next frame asked for tries again.
     QString why;
@@ -491,8 +507,8 @@ bool Animation::frameLocked(int index, Frame *out, QString *error)
             return false;
         }
         Frame frame{at, std::make_shared<const std::vector<qfloat16>>(std::move(c.pixels)), durationMs, c.maxComponent,
-                    c.maxLuminance, c.histogram};
-        const qint64 bytes = qint64(frame.pixels->size() * sizeof(qfloat16));
+                    c.maxLuminance, c.histogram, c.waveform};
+        const qint64 bytes = bytesOf(frame);
         if (m_keepAll && m_keptBytes + bytes <= m_budget) {
             if (int(m_kept.size()) <= at)
                 m_kept.resize(std::size_t(at) + 1);
@@ -501,7 +517,7 @@ bool Animation::frameLocked(int index, Frame *out, QString *error)
         } else if (m_keepAll) { // too many to keep: only the first stays, for showing it at once
             m_keepAll = false;
             m_kept.resize(1);
-            m_keptBytes = qint64(m_kept.front().pixels->size() * sizeof(qfloat16));
+            m_keptBytes = bytesOf(m_kept.front());
         }
         if (at == index) {
             *out = std::move(frame);

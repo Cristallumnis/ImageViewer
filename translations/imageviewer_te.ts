@@ -363,6 +363,33 @@
         <translation>టూల్‌బార్</translation>
     </message>
     <message>
+        <source>Display</source>
+        <extracomment>Settings → Color &amp; HDR: the group of how images are put on the display (its output, the tone mapping); a noun, the screen.</extracomment>
+        <translation>డిస్‌ప్లే</translation>
+    </message>
+    <message>
+        <source>Quality checks</source>
+        <extracomment>Settings → Color &amp; HDR: the group of the checks of an image&apos;s technical quality (altered pixels, Gamut Warning, waveform).</extracomment>
+        <translation>నాణ్యత తనిఖీలు</translation>
+    </message>
+    <message>
+        <source>Left</source>
+        <comment>window side</comment>
+        <extracomment>A side of the window: where the waveform and the legend show.</extracomment>
+        <translation>ఎడమ</translation>
+    </message>
+    <message>
+        <source>Right</source>
+        <comment>window side</comment>
+        <extracomment>A side of the window: where the waveform and the legend show.</extracomment>
+        <translation>కుడి</translation>
+    </message>
+    <message>
+        <source>Position of the waveform and the legend:</source>
+        <extracomment>Settings → Color &amp; HDR: the window&apos;s side (Left, Right) where the waveform&apos;s panel and the legend of False Color and the Gamut Warning show.</extracomment>
+        <translation>వేవ్‌ఫారమ్ మరియు లెజెండ్ స్థానం:</translation>
+    </message>
+    <message>
         <source>About</source>
         <extracomment>The Settings&apos; last tab: about the application.</extracomment>
         <translation>గురించి</translation>
@@ -1011,6 +1038,16 @@
         <translation>క్లిప్పింగ్ లేదా టోన్ మ్యాపింగ్ వల్ల మార్చబడిన పిక్సెల్‌లను మెజెంటా రంగులో హైలైట్ చేయి (%1)</translation>
     </message>
     <message>
+        <source>Gamut Warning compares with (%1):</source>
+        <extracomment>%1: the keyboard shortcut, e.g. &quot;Shift+K&quot;. A list of gamuts follows: sRGB, Display P3, BT.2020.</extracomment>
+        <translation>గ్యామట్ హెచ్చరిక దీనితో పోలుస్తుంది (%1):</translation>
+    </message>
+    <message>
+        <source>Show the waveform (%1)</source>
+        <extracomment>The video waveform monitor. %1: the keyboard shortcut, e.g. &quot;Shift+P&quot;.</extracomment>
+        <translation>వేవ్‌ఫారమ్ చూపు (%1)</translation>
+    </message>
+    <message>
         <source>Keep the zoom for the next images (%1)</source>
         <extracomment>%1: the keyboard shortcut, e.g. &quot;Z&quot;. The zoom of the image shown stays for the next ones.</extracomment>
         <translation>తదుపరి చిత్రాలకు జూమ్ కొనసాగించు (%1)</translation>
@@ -1500,6 +1537,21 @@
         <translation>మార్చబడిన పిక్సెల్‌లను హైలైట్ చేయి</translation>
     </message>
     <message>
+        <source>False Color</source>
+        <extracomment>The image&apos;s luminance in zones of colour, as a camera&apos;s or a monitor&apos;s false colour (exposure, HDR).</extracomment>
+        <translation>ఫాల్స్ కలర్</translation>
+    </message>
+    <message>
+        <source>Gamut Warning</source>
+        <extracomment>Stripes over the colours outside a gamut (sRGB, Display P3 or BT.2020).</extracomment>
+        <translation>గ్యామట్ హెచ్చరిక</translation>
+    </message>
+    <message>
+        <source>Waveform</source>
+        <extracomment>The video waveform monitor: a graph of the image&apos;s luminance, column by column.</extracomment>
+        <translation>వేవ్‌ఫారమ్</translation>
+    </message>
+    <message>
         <source>Pause</source>
         <extracomment>Space: pauses the running slideshow, otherwise the animation.</extracomment>
         <translation>పాజ్</translation>
@@ -1891,6 +1943,26 @@
         <source>Don&apos;t show again</source>
         <extracomment>Under the A/B comparison&apos;s hint: ticked, the hint is not shown again (Settings → General turns it on again).</extracomment>
         <translation>మళ్లీ చూపవద్దు</translation>
+    </message>
+    <message>
+        <source>Warning Gamut</source>
+        <extracomment>The Color &amp; HDR menu&apos;s submenu that chooses the gamut (sRGB, Display P3, BT.2020) the Gamut Warning compares the image&apos;s colours with.</extracomment>
+        <translation>హెచ్చరిక గ్యామట్</translation>
+    </message>
+    <message>
+        <source>not measured</source>
+        <extracomment>After the display&apos;s peak luminance, where the system does not tell it and a usual value stands for it: &quot;1000 cd/m² · not measured&quot;.</extracomment>
+        <translation>కొలవబడలేదు</translation>
+    </message>
+    <message>
+        <source>Above this display&apos;s peak</source>
+        <extracomment>False Color&apos;s legend: what its stripes mark. Followed by a luminance, e.g. &quot;1000 cd/m²&quot;.</extracomment>
+        <translation>ఈ డిస్‌ప్లే గరిష్ఠం కంటే పైన</translation>
+    </message>
+    <message>
+        <source>Outside gamut</source>
+        <extracomment>The Gamut Warning&apos;s legend: what its stripes mark. Followed by a gamut&apos;s name, e.g. &quot;Display P3&quot;.</extracomment>
+        <translation>గ్యామట్ వెలుపల</translation>
     </message>
 </context>
 </TS>

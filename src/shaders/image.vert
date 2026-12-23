@@ -9,7 +9,7 @@ layout(location = 0) out vec2 v_texcoord;
 // OpenGL program links the two stages' blocks of one name only when they are declared alike).
 layout(std140, binding = 0) uniform Params {
     mat4 clipCorrection; // pixels -> clip space, includes QRhi::clipSpaceCorrMatrix()
-    vec4 adjust;         // x: exposure multiplier, y: output scale, z: output peak, w: unused
+    vec4 adjust;         // x: exposure multiplier, y: output scale, z: output peak, w: the interface's scale
     vec4 tone;           // tone mapping parameters, see image.frag
     vec4 background;     // see image.frag
     vec4 checker;        // see image.frag
@@ -19,7 +19,7 @@ layout(std140, binding = 0) uniform Params {
     vec4 imageRect;
     vec4 uvMap;
     vec4 uvMapY;
-    vec4 layers[10];
+    vec4 layers[11];
     vec4 detailRect;
     vec4 loupeRect;      // the color picker: see image.frag
     vec4 loupeStep;
@@ -42,6 +42,9 @@ layout(std140, binding = 0) uniform Params {
     vec4 firstToSecondY;
     vec4 divider;
     vec4 dividerLook;
+    vec4 dividerSpan;
+    vec4 checks;         // the quality checks: see image.frag
+    vec4 checksSize;
 };
 
 out gl_PerVertex { vec4 gl_Position; };

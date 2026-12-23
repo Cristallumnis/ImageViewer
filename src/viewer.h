@@ -1,11 +1,12 @@
 // The main window: a QWindow presented through QRhi so it can use an HDR
-// swapchain (decision D-09). ViewerWindow is implemented in eleven files, and two more with the A/B
+// swapchain (decision D-09). ViewerWindow is implemented in twelve files, and two more with the A/B
 // comparison (D-140, D-142):
 //   viewer.cpp      display and view state;
 //   windowstates.cpp the window's states: the session's place, full screen (the image gliding), minimized;
 //   navigation.cpp  the folder, loading, preloading (D-33) and watching for changes;
-//   overlays.cpp    what is drawn over the image: information panel, information bar (D-34),
-//                   navigation buttons;
+//   overlays.cpp    what is drawn over the image: information bar (D-34), navigation buttons, an
+//                   error's message;
+//   infopanel.cpp   the information panel with its histogram (D-34, D-115), and the notices;
 //   toolbars.cpp    the toolbar at the top (D-87, D-112) and the slideshow's (D-65), and the hiding
 //                   of those and of the gallery while the pointer is still;
 //   commands.cpp    the command table and dialogs (D-30);
@@ -86,9 +87,12 @@ inline constexpr QSize kMinWindowSize(320, 240);
 // File sizes as the platform's file manager shows them: Explorer counts in 1024s, Finder and the
 // Linux desktops in 1000s (overlays.cpp).
 QString fileSizeText(qint64 bytes, const QLocale &locale);
+// A zoom as the information bar writes it: "100" only when the image really is shown 1:1 (nearest
+// sampling); otherwise one decimal (overlays.cpp).
+QString zoomNumber(double zoom, const QLocale &locale);
 // Between the information bar's facts, the title's and a gallery tooltip's.
 inline const QString kFieldSeparator = QStringLiteral("   ·   ");
-// The panels' painting, shared by overlays.cpp and comparing.cpp: a transparent canvas of `logical`
+// The panels' painting, shared by overlays.cpp, infopanel.cpp and comparingview.cpp: a transparent canvas of `logical`
 // pixels at the screen's ratio; text in the panels' look (D-49), with its optional outline; a text
 // isolated from the layout's direction.
 class QPainter;
@@ -140,7 +144,7 @@ public:
         Comparison, Compare, CompareWipe, CompareToggle, CompareSideBySide, CompareDifference, LoadComparisonA,
         LoadComparisonB, SwapComparison,
 #endif
-        ExposureUp, ExposureDown, ExposureReset, ToneMap, ClipWarning,
+        ExposureUp, ExposureDown, ExposureReset, ToneMap, ClipWarning, FalseColor, GamutWarning, Waveform,
         PlayPause, PreviousFrame, NextFrame, Slideshow,
         About, CheckForUpdates, AboutQt,
     };
@@ -391,6 +395,36 @@ private:
     void updateNavigationButtons();
     void showNotice(const QString &text); // brief message, in a panel over the information panel
     const Image &panelImage() const; // the image the information panel describes: the one under the pointer (D-140)
+    // A plot's dark well in `plot`, the same in both themes (D-164), and the ink on it: the histogram's, the waveform's.
+    QColor drawPlotWell(QPainter &painter, const QRectF &plot) const;
+
+    // qualitycheck.cpp: False Color, the Gamut Warning and the waveform (O7, D-169). The first two change
+    // the image, so they last as long as the session; the waveform is a panel, a preference.
+    void setUpQualityChecks(); // the constructor
+    bool qualityChecksAvailable() const; // an image on screen, and not the A/B comparison's difference
+    void setFalseColor(bool on);
+    void setGamutWarning(bool on);
+    void toggleWaveform();
+    void chooseGamut(GamutTarget target); // ...and the warning on
+    QString gamutMenuTitle() const;
+    void fillGamutMenu(QMenu *menu);
+    FalseColor::Checks qualityChecks() const; // as a frame draws them now
+    QString displayLimitText(const QLocale &locale) const; // the legend's: the display's peak in the content's cd/m²
+    // The waveform's and the legend's panels: what they are to show, measured; where they go, once the
+    // panels stacked at the window's side are measured (updateOverlay()); drawn when what they show changes.
+    struct Scopes {
+        FalseColor::Legend legend;
+        std::shared_ptr<const Waveform> waveform;
+        QString title;           // the waveform's
+        double width = 0;        // both panels', logical pixels, as the rest
+        double waveformHeight = 0; // 0: not shown
+        double legendHeight = 0;   // likewise
+        double room = 0;         // the window's height they may take: above the gallery, below what shows at its top
+    };
+    Scopes scopesWanted() const;
+    double placeScopes(const Scopes &wanted, const QSizeF &stack); // returns the width the stack is drawn at (D-150)
+    void drawScopes(const Scopes &wanted);
+    QRectF scopesRect() const; // device pixels; empty: neither shows
 
     // commands.cpp
     struct CommandInfo {
@@ -485,6 +519,7 @@ private:
     int m_frameIndex = 0;       // the frame on screen
     PixelBuffer m_framePixels;  // ...its pixels (none for the first frame, which m_image's file gives), for the clipboard
     std::shared_ptr<const Histogram> m_frameHistogram; // ...and its histogram (none for the first frame)
+    std::shared_ptr<const Waveform> m_frameWaveform; // ...and its waveform (likewise)
     int m_frameDurationMs = 0;  // ...and how long it stays
     QElapsedTimer m_panelRefreshed; // while playing, the panel's frame number follows at intervals
     int m_wantedFrame = -1;     // the frame to show next; -1: none
@@ -632,6 +667,23 @@ private:
     QFutureWatcher<std::shared_ptr<const FileSamples>> m_samplesWatcher;
     bool m_samplesBusy = false;    // as m_decodeBusy
     QString m_samplesPath;         // the file being read
+
+    // The quality checks (D-169, qualitycheck.cpp).
+    bool m_falseColor = false;
+    bool m_gamutWarning = false;
+    QTimer m_headroomTimer;        // macOS: the display's headroom read again while False Color is on
+    QSize m_scopesSize;            // the texture of the waveform's and the legend's panels, device pixels; empty: none
+    QString m_scopesKey;           // what it shows...
+    std::shared_ptr<const Waveform> m_scopesWaveform; // ...and the waveform drawn
+    struct ScopesPlace { // logical pixels
+        enum class At { Nowhere, Stack, Beside, Opposite }; // over the panels at the window's side, next to them, or at the other side
+        At at = At::Nowhere;
+        double width = 0, waveformHeight = 0, legendHeight = 0; // as drawn; a height of 0: that panel has no room
+        double inward = 0;     // from the window's side, its margin aside
+        double up = 0;         // from the gallery or the window's bottom, likewise
+        double height() const { return waveformHeight + legendHeight + (waveformHeight > 0 && legendHeight > 0 ? kComponentSpacing : 0.0); }
+        bool operator==(const ScopesPlace &) const = default;
+    } m_scopesPlace;
 
 #ifdef IMAGEVIEWER_COMPARISON
     // comparing.cpp: the A/B comparison (m_comparison, D-138, D-140). B beside the image shown (A): chosen

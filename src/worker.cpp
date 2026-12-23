@@ -357,7 +357,14 @@ int runDecodeWorker(int argc, char **argv)
     // GraphicsMagick looks for its configuration files (delegates.mgk, log.mgk) around the
     // directory of the "client" it is given: an empty file in the private working directory
     // the viewer made for this decode (decodeInWorker()), so it finds none.
+#if defined(Q_OS_WIN)
+    // Relative to that directory: its full path may hold characters the system's code page, GraphicsMagick's
+    // own, cannot write (%TEMP% has the user's name in it), and path::string() throws at them. On Unix
+    // GraphicsMagick takes a full path only, and a path is bytes.
+    const std::string client = ".\\bin\\ImageViewer";
+#else
     const std::string client = (std::filesystem::current_path() / "bin" / "ImageViewer").string();
+#endif
     InitializeMagick(std::filesystem::exists(client) ? client.c_str() : argv[0]);
     if (const char *why = keepOnlyAllowedCoders()) {
         std::fprintf(stderr, "cannot restrict the coders and delegates: %s\n", why);
@@ -580,8 +587,10 @@ bool runWorker(const Format &format, const QString &path, qint64 maxPixels, Deco
         client.close();
         worker.setWorkingDirectory(sandbox->path());
         const QString place = QDir::toNativeSeparators(sandbox->path());
-        for (const char *variable : {"MAGICK_TMPDIR", "TMPDIR", "TMP", "TEMP", "HOME", "MAGICK_CODER_MODULE_PATH"})
+        for (const char *variable : {"TMPDIR", "TMP", "TEMP", "HOME", "MAGICK_CODER_MODULE_PATH"})
             environment.insert(QString::fromLatin1(variable), place);
+        // The first of GraphicsMagick's places for its files, by a name any code page can write.
+        environment.insert(QStringLiteral("MAGICK_TMPDIR"), QStringLiteral("."));
         worker.setProcessEnvironment(environment);
         worker.setArguments({QStringLiteral("--decode-worker"), QString::fromLatin1(format.id).toUpper(), QString::number(limit)});
         worker.setProgram(QCoreApplication::applicationFilePath());

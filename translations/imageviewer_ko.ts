@@ -755,6 +755,33 @@
         <translation>갤러리 자동 숨기기</translation>
     </message>
     <message>
+        <source>Display</source>
+        <extracomment>Settings → Color &amp; HDR: the group of how images are put on the display (its output, the tone mapping); a noun, the screen.</extracomment>
+        <translation>디스플레이</translation>
+    </message>
+    <message>
+        <source>Quality checks</source>
+        <extracomment>Settings → Color &amp; HDR: the group of the checks of an image&apos;s technical quality (altered pixels, Gamut Warning, waveform).</extracomment>
+        <translation>품질 검사</translation>
+    </message>
+    <message>
+        <source>Left</source>
+        <comment>window side</comment>
+        <extracomment>A side of the window: where the waveform and the legend show.</extracomment>
+        <translation>왼쪽</translation>
+    </message>
+    <message>
+        <source>Right</source>
+        <comment>window side</comment>
+        <extracomment>A side of the window: where the waveform and the legend show.</extracomment>
+        <translation>오른쪽</translation>
+    </message>
+    <message>
+        <source>Position of the waveform and the legend:</source>
+        <extracomment>Settings → Color &amp; HDR: the window&apos;s side (Left, Right) where the waveform&apos;s panel and the legend of False Color and the Gamut Warning show.</extracomment>
+        <translation>파형 및 범례 위치:</translation>
+    </message>
+    <message>
         <source>About</source>
         <extracomment>The Settings&apos; last tab: about the application.</extracomment>
         <translation>정보</translation>
@@ -1009,6 +1036,16 @@
         <source>Highlight pixels altered by clipping or tone mapping in magenta (%1)</source>
         <extracomment>%1: the keyboard shortcut, e.g. &quot;C&quot;.</extracomment>
         <translation>클리핑 또는 톤 매핑으로 변경된 픽셀을 마젠타로 강조 표시(%1)</translation>
+    </message>
+    <message>
+        <source>Gamut Warning compares with (%1):</source>
+        <extracomment>%1: the keyboard shortcut, e.g. &quot;Shift+K&quot;. A list of gamuts follows: sRGB, Display P3, BT.2020.</extracomment>
+        <translation>색역 경고 비교 대상(%1):</translation>
+    </message>
+    <message>
+        <source>Show the waveform (%1)</source>
+        <extracomment>The video waveform monitor. %1: the keyboard shortcut, e.g. &quot;Shift+P&quot;.</extracomment>
+        <translation>파형 표시(%1)</translation>
     </message>
     <message>
         <source>Keep the zoom for the next images (%1)</source>
@@ -1508,6 +1545,21 @@
         <translation>변경된 픽셀 강조 표시</translation>
     </message>
     <message>
+        <source>False Color</source>
+        <extracomment>The image&apos;s luminance in zones of colour, as a camera&apos;s or a monitor&apos;s false colour (exposure, HDR).</extracomment>
+        <translation>폴스 컬러</translation>
+    </message>
+    <message>
+        <source>Gamut Warning</source>
+        <extracomment>Stripes over the colours outside a gamut (sRGB, Display P3 or BT.2020).</extracomment>
+        <translation>색역 경고</translation>
+    </message>
+    <message>
+        <source>Waveform</source>
+        <extracomment>The video waveform monitor: a graph of the image&apos;s luminance, column by column.</extracomment>
+        <translation>파형</translation>
+    </message>
+    <message>
         <source>Pause</source>
         <extracomment>Space: pauses the running slideshow, otherwise the animation.</extracomment>
         <translation>일시 정지</translation>
@@ -1891,6 +1943,26 @@
         <source>Don&apos;t show again</source>
         <extracomment>Under the A/B comparison&apos;s hint: ticked, the hint is not shown again (Settings → General turns it on again).</extracomment>
         <translation>다시 표시 안 함</translation>
+    </message>
+    <message>
+        <source>Warning Gamut</source>
+        <extracomment>The Color &amp; HDR menu&apos;s submenu that chooses the gamut (sRGB, Display P3, BT.2020) the Gamut Warning compares the image&apos;s colours with.</extracomment>
+        <translation>경고 색역</translation>
+    </message>
+    <message>
+        <source>not measured</source>
+        <extracomment>After the display&apos;s peak luminance, where the system does not tell it and a usual value stands for it: &quot;1000 cd/m² · not measured&quot;.</extracomment>
+        <translation>측정되지 않음</translation>
+    </message>
+    <message>
+        <source>Above this display&apos;s peak</source>
+        <extracomment>False Color&apos;s legend: what its stripes mark. Followed by a luminance, e.g. &quot;1000 cd/m²&quot;.</extracomment>
+        <translation>이 디스플레이의 최대 밝기 초과</translation>
+    </message>
+    <message>
+        <source>Outside gamut</source>
+        <extracomment>The Gamut Warning&apos;s legend: what its stripes mark. Followed by a gamut&apos;s name, e.g. &quot;Display P3&quot;.</extracomment>
+        <translation>색역 벗어남</translation>
     </message>
 </context>
 </TS>

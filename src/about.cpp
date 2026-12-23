@@ -173,7 +173,7 @@ QWidget *aboutPanel(AboutPlace place)
                         "with the application.");
     auto *legal = label(
         QStringLiteral("<p>© 2026 Cristallumnis, Lda.<br>%1</p><p style=\"color:%3\">%2</p>"
-                       "<p><a href=\"https://github.com/njardim/ImageViewer\">github.com/njardim/ImageViewer</a></p>")
+                       "<p><a href=\"https://github.com/Cristallumnis/ImageViewer\">github.com/Cristallumnis/ImageViewer</a></p>")
             .arg(licence, thirdParty, grey));
     legal->setTextInteractionFlags(Qt::TextBrowserInteraction);
     legal->setOpenExternalLinks(true);
@@ -224,5 +224,5 @@ QWidget *aboutPanel(AboutPlace place)
 
 void openReleasesPage()
 {
-    QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/njardim/ImageViewer/releases")));
+    QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/Cristallumnis/ImageViewer/releases")));
 }

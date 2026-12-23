@@ -19,6 +19,10 @@ decoded light against ST 2084 and BT.2100, within 0.1 %), and on a PQ output wit
 A local build whose decoders cannot read a file's colour (OpenImageIO 2.4 ignores cICP) or
 depth skips it; CI ($CI set) fails instead.
 
+False Color and the Gamut Warning (O7, D-169) on those ramps in each output: the GPU against
+FalseColor::paint() (the harness) and against this file's own zones, stripes and gamuts; reduced, the
+brightest texel under each pixel; and in the A/B comparison's modes.
+
 SVG (D-71, D-90): files that name an image, a style sheet or an SVG outside the document (beside
 it, by path, by entity, by an ATTLIST default, inside an embedded SVG) must draw nothing from it;
 embedded PNG, JPEG, GIF and WebP images must still show; an svgz inflating past the limit fails.
@@ -227,6 +231,7 @@ try:
     pngs = hdr.write_pngs(work)
     hdr_files = [(pngs["pq"], "pq", 16), (pngs["hlg"], "hlg", 16)] + \
         [(os.path.join(data_dir, name), kind, bits) for name, kind, bits in hdr.DATA_FILES]
+    read_whole = []  # those this build reads at their full depth
     for path, kind, bits in hdr_files:
         name = os.path.basename(path)
         info = subprocess.run([exe, "--info", path], env=dict(env, QT_QPA_PLATFORM="offscreen"), capture_output=True,
@@ -241,6 +246,7 @@ try:
             else:
                 print(f"--- {name}: skipped, this build reads it as {seen}")
             continue
+        read_whole.append((path, kind, bits))
         reference = hdr.reference_nits(kind, hdr.codes(bits), bits)  # BT.2020 linear, nits
         brightness = np.maximum(reference.max(axis=-1, keepdims=True), 0.05)
         for case, args, to_nits, limit in (
@@ -261,6 +267,106 @@ try:
                   f"({reference[row, level].round(3)} nits, got {nits[row, level].round(3)})")
             if error.max() > limit:
                 failures.append(f"{name} {case}: error {error.max():.3g} above {limit} at level {level} of row {row}")
+
+    # False Color and the Gamut Warning (D-169) on the same files, computed here from the reference light
+    # alone: BT.2408's 203 cd/m² for SDR white, the zones' bounds and the display's peak with the 0.5 %
+    # they allow, the stripes' diagonals, each gamut by its primaries. Pixels within 0.2 % of a bound, or
+    # within twice the Gamut Warning's tolerance of a gamut's surface, are left out: RGBA16F rounds there.
+    SDR_WHITE = hdr.REFERENCE_WHITE_NITS
+    ZONES = [(4000.0, (215, 25, 28)), (1000.0, (255, 138, 0)), (SDR_WHITE, (255, 214, 10))]
+    GAMUTS = {"srgb": [(0.64, 0.33), (0.30, 0.60), (0.15, 0.06)], "p3": [(0.68, 0.32), (0.265, 0.69), (0.15, 0.06)],
+              "bt2020": [(0.708, 0.292), (0.170, 0.797), (0.131, 0.046)]}
+    FROM_BT2020 = {name: np.linalg.solve(hdr.rgb_to_xyz(primaries, hdr.D65), hdr.rgb_to_xyz(GAMUTS["bt2020"], hdr.D65))
+                   for name, primaries in GAMUTS.items()}
+    srgb_encoded = lambda v: np.where(v <= 0.0031308, v * 12.92, 1.055 * np.maximum(v, 0) ** (1 / 2.4) - 0.055)
+
+    def checked(nits, limit, false_color, gamut):
+        """What the checks draw for BT.2020 light in nits, relative to SDR white; NaN: the image itself. And which
+        pixels are far enough from every bound to be judged."""
+        luminance = nits @ hdr.BT2020_LUMA
+        rows, columns = np.indices(luminance.shape)
+        shown = np.full(nits.shape, np.nan)
+        sure = np.ones(luminance.shape, dtype=bool)
+        if false_color:
+            coded = np.repeat(srgb_encoded(np.minimum(luminance / SDR_WHITE, 1.0))[..., None], 3, axis=2)
+            for bound, colour in reversed(ZONES):
+                coded = np.where((luminance > bound * 1.005)[..., None], np.array(colour) / 255, coded)
+            for bound in [b for b, _ in ZONES] + [limit]:
+                sure &= np.abs(luminance / (bound * 1.005) - 1) > 2e-3
+            striped = (luminance > limit * 1.005) & ((rows + columns + 1) % 8 < 4)
+            shown = srgb_decode(np.where(striped[..., None], coded * 0.45, coded))
+        if gamut:
+            inside = nits @ FROM_BT2020[gamut].T
+            low, high = inside.min(axis=-1), np.maximum(inside.max(axis=-1), 0)
+            outside = low < -(1e-3 * high + 1e-6 * SDR_WHITE)
+            sure &= (np.abs(low + 1e-3 * high) > 1e-3 * high) | (high == 0)
+            shown = np.where((outside & ((columns - rows) % 8 < 3))[..., None], srgb_decode(np.array([0, 213, 255]) / 255), shown)
+        return shown, sure
+
+    check_cases = 0
+    CHECK_OUTPUTS = [  # name, arguments, decoder to linear BT.709, SDR white, and in nits SDR white and the peak
+        ("sdr", ["--output", "sdr"], srgb_decode, 1.0, SDR_WHITE, SDR_WHITE),
+        ("edr", ["--output", "edr", "--peak", "4"], linear, 1.0, SDR_WHITE, 4 * SDR_WHITE),
+        ("scrgb", ["--output", "scrgb", "--white", "240", "--peak", "600"], linear, 3.0, 240.0, 600.0),
+        ("pq", ["--output", "pq", "--white", "250", "--peak", "1500"], pq_decode_bt709, 250.0, 250.0, 1500.0),
+    ]
+    for path, kind, bits in read_whole:
+        name = os.path.basename(path)
+        reference = hdr.reference_nits(kind, hdr.codes(bits), bits)
+        for output, args, decode, white, white_nits, peak_nits in CHECK_OUTPUTS:
+            # PQ light is shown as it is where the output has nits; relative light at the system's SDR white.
+            limit = peak_nits if kind == "pq" and output in ("scrgb", "pq") else peak_nits / white_nits * SDR_WHITE
+            for false_color, gamut in ((True, None), (True, "p3"), (False, "srgb"), (False, "p3"), (False, "bt2020")):
+                options = (["--false-color"] if false_color else []) + (["--gamut-warning", gamut] if gamut else [])
+                label = f"{name} {output} {' '.join(options)}"
+                pfm = os.path.join(work, f"{rhi}-checks.pfm")
+                run = subprocess.run([exe, "--render", path, "--pfm", pfm, *args, *options], env=env, capture_output=True,
+                                     text=True, encoding="utf-8", errors="replace", timeout=120)
+                check_cases += 1
+                if run.returncode != 0:
+                    failures.append(f"{label}: harness exit {run.returncode} {run.stdout.strip()[-300:]} {run.stderr.strip()[-300:]}")
+                    continue
+                got = decode(read_pfm(pfm)) / white
+                expected, sure = checked(reference, limit, false_color, gamut)
+                painted = ~np.isnan(expected[..., 0])
+                judged = painted & sure
+                error = np.abs(got - expected)[judged].max() if judged.any() else 0.0
+                # Where the Gamut Warning alone draws nothing the image shows, as the harness has compared.
+                plain = np.abs(got - srgb_decode(np.array([0, 213, 255]) / 255)).max(axis=-1)[~painted & sure]
+                print(f"--- {rhi} {label}: {judged.sum()} of {painted.sum()} pixels judged, max error {error:.2g}")
+                if error > 4e-3:
+                    failures.append(f"{label}: {error:.3g} from this file's own calculation")
+                if plain.size and plain.min() < 1e-3:
+                    failures.append(f"{label}: a stripe where the colour is inside the gamut")
+                if judged.sum() < 0.8 * painted.sum() or (gamut != "bt2020" and not painted.any()) \
+                        or (gamut == "bt2020" and painted.any()):
+                    failures.append(f"{label}: {painted.sum()} pixels drawn, {judged.sum()} judged")
+    # Reduced views (D-169): highlights of one pixel at 4000 cd/m² on 100 keep their zone, orange, where
+    # their mean with what surrounds them would be yellow; one orange pixel each, none beside them.
+    dots = np.full((96, 144, 3), 100.0 / SDR_WHITE)
+    at = [(5, 7), (18, 33), (50, 90), (61, 2), (95, 143), (0, 100)]
+    for y, x in at:
+        dots[y, x] = 4000.0 / SDR_WHITE
+    dots_path = os.path.join(work, "dots.pfm")
+    write_pfm(dots_path, dots)
+    for reduce in (1, 2, 3, 4):
+        pfm = os.path.join(work, f"{rhi}-dots.pfm")
+        run = subprocess.run([exe, "--render", dots_path, "--pfm", pfm, "--output", "edr", "--peak", "40", "--false-color",
+                              "--reduce", str(reduce)], env=env, capture_output=True, text=True, encoding="utf-8",
+                             errors="replace", timeout=120)
+        check_cases += 1
+        if run.returncode != 0:
+            failures.append(f"False Color at 1:{reduce}: harness exit {run.returncode} {run.stdout.strip()[-300:]} "
+                            f"{run.stderr.strip()[-300:]}")
+            continue
+        got = read_pfm(pfm)
+        orange = np.abs(got - srgb_decode(np.array([255, 138, 0]) / 255)).max(axis=-1) < 1e-3
+        wanted = np.zeros(got.shape[:2], dtype=bool)
+        for y, x in at:
+            wanted[y // reduce, x // reduce] = True
+        print(f"--- {rhi} False Color at 1:{reduce}: {orange.sum()} orange pixels of {len(at)} highlights")
+        if not np.array_equal(orange, wanted):
+            failures.append(f"False Color at 1:{reduce}: {orange.sum()} orange pixels, not one for each of {len(at)} highlights")
 
     # The SVG cases need the renderer (scripts/build-svg.sh): a build without it skips them, CI
     # ($CI set) fails instead.
@@ -517,16 +623,33 @@ try:
                             failures.append(f"A/B {label}: expected {differing[b_path]} px differing, "
                                             f"{run.stdout.strip()[-300:]}")
 
+                # False Color and the Gamut Warning on A and B (D-169), each measured at its own scale.
+                if mode != "difference":
+                    for output_name, args in outputs:
+                        run = subprocess.run([exe, "--render", a_path, "--compare", b_path, "--compare-mode", mode,
+                                              "--false-color", "--gamut-warning", "p3", *args], env=env, capture_output=True,
+                                             text=True, encoding="utf-8", errors="replace", timeout=120)
+                        compare_cases += 1
+                        last = run.stdout.strip().splitlines()
+                        label = f"{os.path.basename(b_path)} {mode} {output_name} with the quality checks"
+                        print(f"--- {rhi} A/B {label}: {last[-1] if last else run.stderr.strip()[-300:]}")
+                        if run.returncode != 0:
+                            failures.append(f"A/B {label}: exit {run.returncode} {run.stdout.strip()[-300:]} "
+                                            f"{run.stderr.strip()[-300:]}")
+
     # The information panels (D-49): their background darkens SDR white as in SDR in every
     # output, their labels keep 4.5:1 against it, and against their outline over the brightest
-    # content the output shows (the harness measures and judges; exit 3 is a failed check).
+    # content the output shows (the harness measures and judges; exit 3 is a failed check). At an SDR
+    # white other than 203 cd/m² also over PQ content, whose scale is its own, not the panels' (D-169).
     for name, args in (("sdr", []), ("edr", ["--peak", "4"]), ("scrgb", ["--white", "240", "--peak", "600"]),
-                       ("pq", ["--white", "203", "--peak", "1000"])):
+                       ("pq", ["--white", "203", "--peak", "1000"]), ("pq", ["--white", "320", "--peak", "1000"])):
         run = subprocess.run([exe, "--panel-check", "--output", name, *args], env=env, capture_output=True,
                              text=True, encoding="utf-8", errors="replace", timeout=120)
         print(f"--- {rhi} panels {name}\n{run.stdout.strip()}")
         if run.returncode != 0:
             failures.append(f"panels {name}: exit {run.returncode} {run.stdout.strip()[-300:]} {run.stderr.strip()[-300:]}")
+        elif ("(absolute)" in run.stdout) != (name in ("scrgb", "pq") and "203" not in args):
+            failures.append(f"panels {name} {args}: over absolute content or not, the other way round")
 finally:
     if server:
         xvfb.stop(server)
@@ -534,5 +657,5 @@ finally:
 if failures:
     print("FAIL\n  " + "\n  ".join(failures))
     sys.exit(1)
-print(f"{rhi}: all {len(CASES)} output-stage cases, the wide-gamut case, the PQ/HLG files, {compare_cases} A/B cases"
+print(f"{rhi}: all {len(CASES)} output-stage cases, the wide-gamut case, the PQ/HLG files, {check_cases} quality checks, {compare_cases} A/B cases"
       + (" and the SVG cases pass" if svg_renderer else " pass (SVG skipped)"))

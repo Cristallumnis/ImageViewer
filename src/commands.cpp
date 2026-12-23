@@ -143,6 +143,10 @@ const QList<ViewerWindow::CommandInfo> &ViewerWindow::commands()
         {C::ExposureReset, {K(Qt::CTRL | Qt::Key_E)}, false},
         {C::ToneMap, {K(Qt::CTRL | Qt::Key_T)}, false}, // T is the toolbar's (the owner, 2026-11-18)
         {C::ClipWarning, {K(Qt::Key_C)}, false},
+        // The quality checks (the owner's keys, D-147): the second commands of the keys of what each is near to.
+        {C::FalseColor, {K(Qt::SHIFT | Qt::Key_C)}, false},
+        {C::GamutWarning, {K(Qt::SHIFT | Qt::Key_K)}, false},
+        {C::Waveform, {K(Qt::SHIFT | Qt::Key_P)}, false},
         {C::PlayPause, {K(Qt::Key_Space)}, false},
         {C::PreviousFrame, {K(Qt::CTRL | Qt::Key_Left)}, true},
         {C::NextFrame, {K(Qt::CTRL | Qt::Key_Right)}, true},
@@ -241,6 +245,12 @@ QString ViewerWindow::commandText(Command command) const
     case Command::ExposureReset: return tr("Reset Exposure");
     case Command::ToneMap: return tr("Tone Mapping (BT.2390)");
     case Command::ClipWarning: return tr("Highlight Altered Pixels");
+    //: The image's luminance in zones of colour, as a camera's or a monitor's false colour (exposure, HDR).
+    case Command::FalseColor: return tr("False Color");
+    //: Stripes over the colours outside a gamut (sRGB, Display P3 or BT.2020).
+    case Command::GamutWarning: return tr("Gamut Warning");
+    //: The video waveform monitor: a graph of the image's luminance, column by column.
+    case Command::Waveform: return tr("Waveform");
     //: Space: pauses the running slideshow, otherwise the animation.
     case Command::PlayPause: return tr("Pause");
     case Command::PreviousFrame: return tr("Previous Frame");
@@ -303,6 +313,9 @@ bool ViewerWindow::isCommandEnabled(Command command) const
     case Command::Checkerboard:
     case Command::ToneMap:
     case Command::ClipWarning: return hasImage;
+    case Command::FalseColor:
+    case Command::GamutWarning:
+    case Command::Waveform: return qualityChecksAvailable(); // nor over the A/B comparison's difference (D-169)
     // What describes or lists the file: also one that failed to decode, none without a file (D-152).
     case Command::Info:
     case Command::InfoBar:
@@ -355,6 +368,9 @@ bool ViewerWindow::isCommandOn(Command command, bool *checkable) const
     case Command::Toolbar: return m_settings.showToolbar;
     case Command::ToneMap: return m_settings.toneMap;
     case Command::ClipWarning: return m_settings.clipWarning;
+    case Command::FalseColor: return m_falseColor;
+    case Command::GamutWarning: return m_gamutWarning;
+    case Command::Waveform: return m_settings.showWaveform;
     case Command::ColorPicker: return m_pickerOn;
     case Command::Magnifier: return m_magnifier.on();
     case Command::PlayPause: return m_slideshow.running() ? m_slideshow.paused() : m_animationPaused;
@@ -446,6 +462,9 @@ void ViewerWindow::execute(Command command)
     case Command::ExposureReset: resetExposure(); break;
     case Command::ToneMap: toggleToneMap(); break;
     case Command::ClipWarning: toggleClipWarning(); break;
+    case Command::FalseColor: setFalseColor(!m_falseColor); break;
+    case Command::GamutWarning: setGamutWarning(!m_gamutWarning); break;
+    case Command::Waveform: toggleWaveform(); break;
     case Command::PlayPause: m_slideshow.running() ? toggleSlideshowPause() : togglePause(); break;
     case Command::PreviousFrame: stepFrame(-1); break;
     case Command::NextFrame: stepFrame(+1); break;
@@ -545,8 +564,7 @@ void ViewerWindow::toggleInfoBar()
         setPointerAtTop(true);
         setPointerAtTop(false);
     }
-    updateInfoBar();
-    requestUpdate();
+    updateOverlay(); // the bar, and the room it takes from the waveform's and the legend's panels (D-170)
 }
 
 void ViewerWindow::toggleGridLines()
@@ -620,6 +638,8 @@ void ViewerWindow::showSettings()
     connect(&dialog, &SettingsDialog::defaultsApplied, this, [this] {
         if (m_pickerOn)
             togglePicker();
+        setFalseColor(false); // the quality checks no setting holds (D-169); the waveform's is one of the defaults
+        setGamutWarning(false);
 #ifdef IMAGEVIEWER_COMPARISON
         if (m_comparison.on()) // A/B comparison (D-140)
             run(Command::Compare);

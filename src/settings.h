@@ -65,6 +65,10 @@ enum class GridLineSize { Small, Medium, Large };
 // stays, the bar at the components' spacing from the window's bottom; or about the bar's middle line, the
 // bar risen so that the enlarged tile touches the bottom (D-61, D-151).
 enum class GalleryZoomPosition { Above, Center };
+
+// Where the waveform's and the legend's panels go (the owner, D-170, D-171): the window's side of the other panels,
+// its left, or the other one, the default; mirrored in right-to-left languages.
+enum class ScopesSide { Panels, Opposite };
 // The application's theme (the owner, D-164): the system's own, light or dark, followed as it changes;
 // or one of the two whatever the system's.
 enum class ThemeMode { System, Light, Dark };
@@ -192,6 +196,9 @@ struct Settings {
     // Color & HDR
     bool toneMap = true;       // BT.2390 tone mapping (a toggle, Ctrl+T)
     bool clipWarning = false;  // clipped or tone-mapped pixels shown in magenta (a toggle, C)
+    GamutTarget gamutTarget = GamutTarget::DisplayP3; // what the Gamut Warning compares with (D-169)
+    bool showWaveform = false; // the waveform's panel (a toggle, Shift+P, D-169)
+    ScopesSide scopesSide = ScopesSide::Opposite; // its place and the legend's (the owner, D-171)
     Renderer::OutputPreference output = Renderer::OutputPreference::Automatic;
     // Shortcuts (D-52): the user's own, per command key; a command not listed has its defaults.
     QMap<QString, QList<QKeySequence>> shortcuts;
@@ -412,6 +419,14 @@ private:
     const Theme &backgroundTheme() const;
     void showBackgroundOf(const Theme &theme);
     void moveInfoBarField(int delta);
+    // The fields every tab makes numbers with: sizes by Settings::kSizeStep (the magnifier's radius by its
+    // own), times by half a second (D-61), and their units.
+    static QSpinBox *sizeBox(int minimum, int maximum, const QString &suffix, int step = Settings::kSizeStep);
+    static QDoubleSpinBox *secondsBox(double minimum, double maximum);
+    static QString percent();
+    static QString pixels();
+    // windowsettings.cpp: the Window tab (D-114), with colorRow() to showBackgroundOf().
+    QWidget *buildWindowTab();
     // formatsettings.cpp: the Image Formats tab (D-58).
     QWidget *buildFormatsTab();
     // toolbarsettings.cpp: the Toolbar tab (D-112).
@@ -511,5 +526,9 @@ private:
     QDoubleSpinBox *m_slideshowSeconds = nullptr;
     QCheckBox *m_toneMap = nullptr;
     QCheckBox *m_clipWarning = nullptr;
+    QLabel *m_gamutTargetLabel = nullptr;
+    QComboBox *m_gamutTarget = nullptr;
+    QCheckBox *m_showWaveform = nullptr;
+    QComboBox *m_scopesSide = nullptr;
     QComboBox *m_output = nullptr;
 };

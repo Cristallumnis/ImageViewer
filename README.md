@@ -13,7 +13,7 @@
 
 ## Download
 
-Get the latest version from [Releases](https://github.com/njardim/ImageViewer/releases):
+Get the latest version from [Releases](https://github.com/Cristallumnis/ImageViewer/releases):
 
 | System | Package | Requirements |
 |---|---|---|
@@ -21,7 +21,7 @@ Get the latest version from [Releases](https://github.com/njardim/ImageViewer/re
 | macOS (Apple silicon) | `ImageViewer-<version>-macos-arm64.dmg` — drag `ImageViewer.app` to Applications | macOS 14.4 or later |
 | Linux x64 | `ImageViewer-<version>-linux-x64.tar.gz` — extract and run `bin/ImageViewer` | glibc 2.39 (Ubuntu 24.04 or newer distributions), X11 or XWayland, `libopengl0`, `libegl1`, `libxcb-cursor0` |
 
-`SHA256SUMS` lists the checksums of the packages. Each package is built and tested by CI on a clean machine, and on public releases it carries a GitHub build provenance attestation (`gh attestation verify <file> --repo njardim/ImageViewer`).
+`SHA256SUMS` lists the checksums of the packages. Each package is built and tested by CI on a clean machine, and on public releases it carries a GitHub build provenance attestation (`gh attestation verify <file> --repo Cristallumnis/ImageViewer`).
 
 The packages are **not signed yet**:
 - **Windows:** SmartScreen asks for confirmation. Choose *More info → Run anyway*.
@@ -40,6 +40,7 @@ The packages are **not signed yet**:
 - **Magnifier:** a round lens under the pointer (Y) that shows the image's pixels at 2:1, 4:1, 8:1, 16:1 or 32:1, drawn from the image itself and exact in SDR and HDR. The wheel or a trackpad's two-finger scroll over it changes its zoom, Ctrl+wheel (⌘ on macOS) its radius from 50 to 250 px; both are kept for next time and set in *Settings → Window → Zoom*.
 - **Color picker:** a mode (K) in which a click picks the pixel under the pointer, with a loupe and swatches drawn from the image itself, exact in SDR, HDR and wide gamut; its values in HEX, RGB, HSL, HSV and CMYK (sRGB) and CIE Lab, the value stored in the file, read again from the file itself, and the luminance in cd/m² of an HDR image; a click copies any of them.
 - **A/B comparison:** the image open (A) against another (B), of the same size or not, in four modes: a wipe whose divider you drag across the two images, a toggle (a click or Shift+A shows the other), side by side, and a map of their colour difference in ΔE<sub>ITP</sub> (ITU-R BT.2124), measured on the files, not the screen; in HDR both go through the same exposure and tone mapping. B follows A by name through another folder (the same name, or with a prefix or suffix such as `_4x`), or stays a reference that the arrows move through its folder while A stays. The color picker, the magnifier and the information panel read the image under the pointer.
+- **HDR quality checks:** False Color (Shift+C) shows the image's luminance in zones, a grey up to SDR white (203 cd/m²), then yellow, orange and red from 1,000 and 4,000 cd/m², striped where it passes the display's peak; the Gamut Warning (Shift+K) stripes the colors outside sRGB, Display P3 or BT.2020; the Waveform (Shift+P) plots the luminance of every column on a PQ scale up to 10,000 cd/m². All three measure what the file holds, before exposure and tone mapping, on the image alone or on the two compared; their legend and the waveform show at the right of the window, or at its left with the other panels, as you choose.
 - **Information:** a compact line at the top (I) with the fields you choose; a panel (P) with everything about the file, the image, its color, its peak luminance, the camera (EXIF), the view and the output, and at its top a histogram of the colors or the luminance on the image's own signal scale (sRGB, Display P3, PQ or HLG), counted from the decoder's own samples; neither ever moves the image, and both stay legible over any image, in SDR and HDR.
 - **Auto-hide:** the toolbars, the gallery, the information bar and the panel can each hide while the pointer is still, and the pointer itself too; what hides gives up its space.
 - **Navigation:** folders filtered to the formats you choose (camera RAW or everything else, JPEG, PNG, GIF, SVG, or the extensions you write) and sorted by name (natural order), date or size; previous and next by keyboard, mouse side buttons or the window's sides; the neighbours loaded in advance; the folder watched, so files changed by other programs show up at once; optional looping.
@@ -81,6 +82,7 @@ The packages are **not signed yet**:
 | E / Shift+E / Ctrl+E | Exposure +½ / −½ EV / reset |
 | Ctrl+T | Tone mapping on/off (off: clip at the display's peak) |
 | C | Highlight altered (clipped or tone-mapped) pixels |
+| Shift+C / Shift+K / Shift+P | False Color / Gamut Warning / Waveform |
 | Ctrl+C / Ctrl+Shift+C | Copy image / copy file path |
 | F2 or Return | Rename |
 | Delete (⌘⌫ on macOS) / Ctrl+Z | Move to the trash / undo |
@@ -99,7 +101,7 @@ On macOS, Ctrl is ⌘. Every shortcut can be changed in *Settings → Shortcuts*
 
 Every change is built and tested on Windows, macOS and Linux; the on-screen and interaction tests need a display server and run on Linux (Xvfb, with Vulkan and OpenGL). The references are the standards themselves, computed independently in the tests, never the viewer's own code.
 - **PQ and HLG:** ramps from 0 to 10,000 nits in BT.2020, as 16-bit PNG (cICP), JPEG XL and 12-bit AVIF, are decoded and drawn, and the GPU's output is compared with SMPTE ST 2084 and ITU-R BT.2100: within 0.1 %, in absolute nits on a PQ display.
-- **Output stage:** the GPU output is read back for SDR, EDR, scRGB and HDR10, with and without tone mapping, and compared with a CPU reference and with BT.2390 computed independently: identity below the knee, the content peak on the display peak, monotonic output, hues preserved. The A/B comparison's four modes are compared with a reference pixel by pixel.
+- **Output stage:** the GPU output is read back for SDR, EDR, scRGB and HDR10, with and without tone mapping, and compared with a CPU reference and with BT.2390 computed independently: identity below the knee, the content peak on the display peak, monotonic output, hues preserved. The A/B comparison's four modes are compared with a reference pixel by pixel. False Color and the Gamut Warning are compared with zones and gamuts computed independently, on PQ and HLG ramps in every output.
 - **On screen:** an 8-bit image shown at 100 % must be identical to the file, bit for bit.
 - **Decoding:** a Display P3 red keeps its value outside sRGB, an EXR its values above SDR white, a 16-bit JPEG XL all 16 bits; every format with a test file decodes it exactly; every frame of the test animations has the right color and duration. The same tests run again on the packaged application on a clean machine.
 - **Damaged files:** every test file, corrupted a dozen ways, must decode or fail cleanly within a time limit.

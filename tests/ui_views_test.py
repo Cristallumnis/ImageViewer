@@ -33,7 +33,14 @@ image's own pixels (D-102: split from tests/ui_test.py, whose harness tests/ui_d
      and file watched on disk, A off, Ctrl+A (with B chosen, and with none: B learnt against the A
      chosen); a B in A's folder moved by the arrows, Home and End, A staying, replaced when deleted (D-142);
      with A alone in its folder, B moved by the side zones and the slideshow; the magnifier and the
-     picker's loupe beside B.
+     picker's loupe beside B;
+  9. the HDR quality checks (O7, D-169): Shift+C gives each luminance its zone's colour, striped above the
+     display's peak, Shift+K the stripes of the colours outside the gamut the menu chooses, saved, their
+     legend at the bottom right (D-171); Shift+P the waveform above it, saved for the next launch, each of
+     the image's columns at its luminance; at the left, where the Settings say so, both over the information
+     panel and the color picker, all as wide as the widest, next to them where the window is not tall
+     enough (D-170); the waveform, then the legend, gone without room; both themes; in the comparison, on A and B, the waveform the pointer's image's,
+     none of them in the difference; Restore Defaults turns the three off.
 3 and 4 need the SVG renderer (scripts/build-svg.sh): a build without it skips them, CI fails.
 The application runs with its own HOME, XDG_CONFIG_HOME and XDG_DATA_HOME (trash), so the
 user's settings and trash are never touched.
@@ -741,19 +748,26 @@ try:
                 kept = f.read()
             mark = len(log_text())
 
-            def restore_defaults():
-                """Ctrl+, then Restore Defaults and Apply, the dialog left open."""
+            def open_settings():
                 xdotool("key", "ctrl+comma")
                 dialog = find_dialog("Settings")
                 if not dialog:
                     fail("Ctrl+, did not open the Settings dialog")
                 xdotool("windowfocus", "--sync", dialog)
+                return dialog
+
+            def apply_settings(dialog, defaults=False):
+                """Apply, after Restore Defaults if asked to, the dialog left open."""
                 info = dict(line.split("=", 1) for line in xdotool("getwindowgeometry", "--shell", dialog).stdout.split())
                 button_y = str(int(info["Y"]) + int(info["HEIGHT"]) - 24)
-                xdotool("mousemove", "--sync", str(int(info["X"]) + 60), button_y)
-                xdotool("click", "1")  # Restore Defaults, the leftmost button
+                if defaults:
+                    xdotool("mousemove", "--sync", str(int(info["X"]) + 60), button_y)
+                    xdotool("click", "1")  # Restore Defaults, the leftmost button
                 xdotool("mousemove", "--sync", str(int(info["X"]) + int(info["WIDTH"]) - 50), button_y)
                 xdotool("click", "1")  # Apply, the rightmost
+
+            def restore_defaults():
+                apply_settings(open_settings(), defaults=True)
 
             def close_settings():
                 xdotool("key", "Escape")
@@ -1244,14 +1258,16 @@ try:
                 if "command ShowGridLines" in log_text()[before:]:
                     fail("L showed the grid lines with no image")
                 # So are the switches with nothing to act on, and what describes the file (the owner, D-152):
-                # the checkerboard, the zoom's lock, the tone mapping, the clipping, the panel, the bar, the gallery.
-                xdotool("key", "b", "z", "ctrl+t", "c", "p", "i", "g")
+                # the checkerboard, the zoom's lock, the tone mapping, the clipping, the panel, the bar, the gallery,
+                # and the quality checks (D-169).
+                xdotool("key", "b", "z", "ctrl+t", "c", "p", "i", "g", "shift+c", "shift+k", "shift+p")
                 time.sleep(0.5)
-                given = [c for c in ("Checkerboard", "LockZoom", "ToneMap", "ClipWarning", "Info", "InfoBar", "Gallery")
+                given = [c for c in ("Checkerboard", "LockZoom", "ToneMap", "ClipWarning", "Info", "InfoBar", "Gallery",
+                                     "FalseColor", "GamutWarning", "Waveform")
                          if f"command {c}" in log_text()[before:]]
                 if given:
                     fail(f"with no image these commands ran: {given}")
-                print("ok   with no image, B, Z, Ctrl+T, C, P, I and G give no command (D-152)")
+                print("ok   with no image, B, Z, Ctrl+T, C, P, I, G, Shift+C, Shift+K and Shift+P give no command (D-152)")
                 xdotool("key", "ctrl+a")
                 dialog = find_dialog("Load Image A")
                 if not dialog:
@@ -1384,6 +1400,311 @@ try:
                 app.wait(15)
                 with open(settings_file, "w", encoding="utf-8") as f:
                     f.write(kept)
+
+            # 9. The HDR quality checks (O7, D-169), on an output of SDR white alone (203 cd/m² its peak):
+            # six bars 80 px wide of 60, 500, 2000 and 8000 cd/m², then Display P3's green and BT.2020's.
+            bars_dir = os.path.join(work, "bars")
+            os.makedirs(bars_dir)
+            NITS = [60.0, 500.0, 2000.0, 8000.0]
+            bars = [(n / 203.0,) * 3 for n in NITS] + [(-0.22494, 1.04206, -0.07864), (-0.58764, 1.13290, -0.10058)]
+
+            def write_bars(name, order):
+                row = np.repeat(np.array([bars[i] for i in order], dtype="<f4"), 80, axis=0)
+                with open(os.path.join(bars_dir, name), "wb") as f:
+                    f.write(b"PF\n480 240\n-1.0\n" + np.repeat(row[None], 240, axis=0).tobytes())
+            write_bars("bars.pfm", range(6))
+            edit_settings(("toolbar", "show", "false"), ("window", "showInfoBar", "false"), ("gallery", "show", "false"),
+                          ("window", "showInfo", "false"), ("window", "gridLines", "none"), ("session", "settingsTab", "5"))
+            before = len(log_text())
+            app = launch([os.path.join(bars_dir, "bars.pfm")], log)
+            wait_until("bars.pfm shown", lambda: "decoded for display: bars.pfm" in log_text()[before:])
+            focus_viewer()
+            wid = xdotool("search", "--onlyvisible", "--name", "ImageViewer$").stdout.split()[0]
+            xdotool("windowsize", "--sync", wid, "1280", "800")
+            wait_until("the window is 1280 px wide", lambda: window_geometry()[2] == 1280)
+            x, y, w, h = window_geometry()
+            cx, cy = x + w // 2, y + h // 2
+            CYAN, YELLOW, ORANGE, RED = (0, 213, 255), (255, 214, 10), (255, 138, 0), (215, 25, 28)
+
+            def share(bar, colour, left=None):
+                """How much of a bar shows a colour, within 2 levels: of its inner 60 x 200 px."""
+                shot = grab()
+                if shot is None:
+                    return -1.0
+                start = (cx - 240 if left is None else left) + 80 * bar + 10
+                part = shot[cy - 100:cy + 100, start:start + 60, :3].astype(int)
+                return float((np.abs(part - np.array(colour)).max(axis=2) <= 2).mean())
+
+            def striped(bar, colour, left=None):
+                """The colour and, darker, its stripes, half and half: above the display's peak."""
+                dark = [round(c * 0.45) for c in colour]
+                return abs(share(bar, colour, left) - 0.5) < 0.05 and abs(share(bar, dark, left) - 0.5) < 0.05
+
+            def panels(since):
+                """What the checks' panels showed last: their waveform's title, their legend, their size."""
+                found = re.findall(r"quality: panels: (.*)", log_text()[since:])
+                return found[-1] if found else None
+            mark = len(log_text())
+            xdotool("key", "shift+c")
+            wait_until("Shift+C: 500, 2000 and 8000 cd/m² yellow, orange and red, striped above the display's peak",
+                       lambda: striped(1, YELLOW) and striped(2, ORANGE) and striped(3, RED))
+            grey_level = round(255 * (1.055 * (60 / 203) ** (1 / 2.4) - 0.055))
+            wait_until("... 60 cd/m² grey, as its luminance", lambda: share(0, (grey_level,) * 3) > 0.99)
+            wait_until("... and the legend says what the stripes mark",
+                       lambda: (panels(mark) or "").startswith("no waveform | Above this display's peak 203 cd/m² | no gamut |"))
+
+            def placed():
+                """Where the checks' panels are (over the panels at the window's side, next to them, at the other
+                side), how far from that side and up, and their rectangle on the screen."""
+                found = re.findall(r"panels placed: (\w+), \d+ px wide, (\d+) px in, (\d+) px up", log_text())
+                size = re.search(r"\| (\d+)x(\d+) plot", panels(0) or "")
+                if not found or not size:
+                    return None
+                where, inward, up = found[-1][0], int(found[-1][1]), int(found[-1][2])
+                width, height = map(int, size.groups())
+                left = x + w - SPACING - inward - width if where == "opposite" else x + SPACING + inward
+                return where, inward, up, left, y + h - SPACING - up - height, width, height
+
+            def legend_colours():
+                """The three zones' swatches on the panel at the window's bottom right (D-171)."""
+                shot, at = grab(), placed()
+                if shot is None or at is None or at[:3] != ("opposite", 0, 0):
+                    return False
+                left, top, width, height = at[3:]
+                part = shot[top:top + height, left:left + width, :3].astype(int)
+                return all((np.abs(part - np.array(c)).max(axis=2) <= 3).sum() > 100 for c in (YELLOW, ORANGE, RED))
+            wait_until("... with the zones' colours, at the window's bottom right", legend_colours)
+            mark = len(log_text())
+            xdotool("key", "shift+k")
+            wait_until("Shift+K: stripes on BT.2020's green, outside Display P3, none on P3's own",
+                       lambda: abs(share(5, CYAN) - 3 / 8) < 0.05 and share(4, CYAN) == 0 and share(3, CYAN) == 0)
+            wait_until("... and the legend names the gamut",
+                       lambda: "| Outside gamut Display P3 |" in (panels(mark) or ""))
+            xdotool("key", "shift+c")
+            wait_until("Shift+C again: False Color off, the gamut's stripes stay",
+                       lambda: "no zones | Outside gamut" in (panels(mark) or "") and share(3, (255, 255, 255)) > 0.99
+                       and abs(share(5, CYAN) - 3 / 8) < 0.05)
+            # Color & HDR's Warning Gamut (the fifth entry up from the menu's end, then the third up from the
+            # submenu's), its first choice, sRGB.
+            xdotool("mousemove", "--sync", str(x + 200), str(y + 100))
+            xdotool("click", "3")
+            time.sleep(0.5)
+            for key in ("Up",) * 5 + ("Right",) + ("Up",) * 3 + ("Right", "Return"):
+                xdotool("key", key)
+                time.sleep(0.15)
+            wait_until("the menu's Warning Gamut, sRGB: P3's green outside it too, and the choice saved",
+                       lambda: stored(r"(?m)^gamutTarget=srgb$") and abs(share(4, CYAN) - 3 / 8) < 0.05
+                       and "| Outside gamut sRGB |" in (panels(mark) or ""))
+            focus_viewer()
+            mark = len(log_text())
+            xdotool("key", "shift+p")
+            wait_until("Shift+P: the waveform above the legend, saved",
+                       lambda: stored(r"(?m)^showWaveform=true$") and (panels(mark) or "").startswith("Waveform | no zones |"))
+
+            def plot():
+                """The waveform's plot on the screen: its brightness, by rows and columns."""
+                inside = re.search(r"plot (\d+),(\d+) (\d+)x(\d+)$", panels(0) or "")
+                shot, at = grab(), placed()
+                if not inside or shot is None or at is None:
+                    return None
+                left, top, across, down = map(int, inside.groups())
+                left, top = at[3] + left, at[4] + top
+                return shot[top:top + down, left:left + across, :3].astype(int).sum(axis=2) / 3
+
+            def traces(order):
+                """Each grey bar of the image, in its columns, as a line at its luminance and nothing beside it."""
+                p = plot()
+                if p is None:
+                    return False
+                for column, bar in enumerate(order):
+                    if bar >= len(NITS):
+                        continue
+                    middle = p[:, int((column + 0.5) * p.shape[1] / 6)]
+                    at = (1 - PQ(NITS[bar])) * p.shape[0]
+                    if abs(int(np.argmax(middle)) - at) > 2 or middle.max() < 180 or np.median(middle) > 80:
+                        return False
+                return True
+
+            def PQ(nits):  # SMPTE ST 2084
+                v = (nits / 10000) ** (2610 / 16384)
+                return ((3424 / 4096 + 2413 / 128 * v) / (1 + 2392 / 128 * v)) ** (2523 / 32)
+            wait_until("... each bar at its luminance in its columns", lambda: traces(range(6)))
+            xdotool("key", "shift+w")  # mirrored
+            wait_until("... mirrored as the image is", lambda: traces(range(5, -1, -1)))
+            xdotool("key", "shift+w")
+            wait_until("... and back", lambda: traces(range(6)))
+            xdotool("key", "k", "p")
+            wait_until("K and P: the color picker and the information panel, at the left",
+                       lambda: stored(r"(?m)^showInfo=true$") and "picker on" in log_text()[mark:])
+            wait_until("... and the two panels where they were, at the right", lambda: placed()[:3] == ("opposite", 0, 0) and traces(range(6)))
+            xdotool("key", "k", "p")
+            wait_until("... both closed", lambda: stored(r"(?m)^showInfo=false$") and "picker off" in log_text()[mark:])
+            # Color & HDR's groups (D-172): the gamut heads the quality checks, the third row, the altered pixels'
+            # box follows it; both back as they were at the second turn.
+            for gamut, step, altered in (("p3", "Down", "true"), ("srgb", "Up", "false")):
+                dialog = open_settings()
+                time.sleep(0.5)
+                for key in ("Tab",) * 3 + (step, "Tab", "space"):
+                    xdotool("key", key)
+                    time.sleep(0.05)
+                apply_settings(dialog)
+                wait_until(f"the Settings' quality checks: the gamut {gamut}, then the altered pixels {altered}",
+                           lambda: stored(rf"(?m)^gamutTarget={gamut}$") and stored(rf"(?m)^clipWarning={altered}$"))
+                close_settings()
+            dialog = open_settings()
+            time.sleep(0.5)
+            for key in ("Tab",) * 6 + ("Up",):  # Color & HDR's last row, its first choice
+                xdotool("key", key)
+                time.sleep(0.05)
+            apply_settings(dialog)
+            wait_until("the Settings' left for the panels: at the window's left, saved",
+                       lambda: stored(r"(?m)^waveformSide=panels$") and (placed() or [None])[0] == "stacked")
+            close_settings()
+            wait_until("... each bar at its luminance there too", lambda: traces(range(6)))
+            # Over the panels at the window's side, all at the widest one's width (D-150, D-170): in the padding
+            # at both their edges, the panels one over the other, SPACING apart.
+
+            def column_of_panels(count, at_least=340):
+                at, shot = placed(), grab()
+                if at is None or shot is None or at[0] != "stacked" or at[5] < at_least:
+                    return False
+                spans = []
+                for column in (at[3] + 4, at[3] + at[5] - 5):
+                    dark = shot[at[4] + 10:y + h, column, :3].max(axis=1) < 24  # black at 75 % over #212121
+                    edges = np.nonzero(np.diff(np.concatenate(([False], dark, [False])).astype(int)))[0]
+                    spans.append([(int(a), int(b)) for a, b in zip(edges[::2], edges[1::2])])
+                gaps = [after[0] - before[1] for before, after in zip(spans[0], spans[0][1:])]
+                # Their rounded corners take a pixel or two of each end in these columns.
+                return spans[0] == spans[1] and len(spans[0]) == count and all(SPACING <= gap <= SPACING + 6 for gap in gaps)
+            xdotool("windowsize", "--sync", wid, "1600", "960")  # the image right of the widest one
+            wait_until("the window is 1600 x 960", lambda: window_geometry()[2:] == (1600, 960))
+            x, y, w, h = window_geometry()
+            wait_until("the waveform and the legend alone at the window's side", lambda: column_of_panels(2))
+            xdotool("key", "k")
+            wait_until("K: over the color picker, all as wide", lambda: column_of_panels(3) and placed()[2] > 0)
+            xdotool("key", "p")
+            wait_until("P: over the information panel and the picker, all as wide", lambda: column_of_panels(4))
+            stack = placed()[2]
+            xdotool("windowsize", "--sync", wid, "1600", str(2 * SPACING + stack))
+            wait_until("a window without the height for it: next to them, SPACING apart",
+                       lambda: window_geometry()[3] == 2 * SPACING + stack and (placed() or [None])[0] == "beside")
+            x, y, w, h = window_geometry()
+
+            def next_to_them():
+                at, shot = placed(), grab()
+                if at is None or shot is None or at[0] != "beside" or at[2] != 0:
+                    return False
+                dark = shot[y + h - SPACING - 20, x:at[3] + at[5], :3].max(axis=1) < 24
+                gap = dark[at[1] - SPACING:at[1] + SPACING]  # around the gap, SPACING wide, that ends at the panel's edge
+                return not gap[SPACING:].any() and gap[:SPACING - 1].all() and bool(dark[at[1] + SPACING:at[1] + SPACING + 6].all())
+            wait_until("... at the window's bottom", next_to_them)
+            xdotool("key", "k", "p")
+            xdotool("windowsize", "--sync", wid, "1280", "800")
+            wait_until("the window is 1280 x 800 again", lambda: window_geometry()[2:] == (1280, 800))
+            x, y, w, h = window_geometry()
+            wait_until("both closed: at the window's side again", lambda: column_of_panels(2))
+            # Without room the waveform goes first, then the legend.
+            xdotool("key", "shift+c")
+            wait_until("False Color, the Gamut Warning and the waveform at once",
+                       lambda: re.match(r"Waveform \| Above .* \| Outside gamut sRGB \|", panels(mark) or "") is not None)
+            xdotool("windowsize", "--sync", wid, "1280", "340")
+            wait_until("a window 340 px tall: the legend alone",
+                       lambda: re.match(r"no waveform \| Above .* \| Outside", panels(mark) or "") is not None)
+            xdotool("windowsize", "--sync", wid, "640", "600")
+            wait_until("a window 640 px wide, no information panel: both", lambda: (panels(mark) or "").startswith("Waveform | Above"))
+            xdotool("key", "p")
+            wait_until("... with the information panel, the legend over it",
+                       lambda: re.match(r"no waveform \| Above .* \| Outside", panels(mark) or "") is not None and placed()[0] == "stacked")
+            xdotool("windowsize", "--sync", wid, "640", "340")
+            wait_until("... and 340 px tall, neither", lambda: panels(mark) == "none")
+            xdotool("windowsize", "--sync", wid, "640", "600")
+            xdotool("key", "p")
+            wait_until("... without it, both again", lambda: (panels(mark) or "").startswith("Waveform | Above"))
+            xdotool("windowsize", "--sync", wid, "1280", "800")
+            wait_until("the window is 1280 px wide again", lambda: window_geometry()[2] == 1280)
+            xdotool("key", "q")
+            app.wait(15)
+
+            # The next launch, in the light theme: the waveform shown and the gamut kept, both checks off; the
+            # panels white, the plot on the dark theme's well in both themes, as the histogram's (D-164 (5)).
+            edit_settings(("window", "theme", "light"), ("session", "settingsTab", "5"))
+            before = mark = len(log_text())
+            app = launch([os.path.join(bars_dir, "bars.pfm")], log)
+            wait_until("launched again in the light theme: the waveform alone",
+                       lambda: (panels(before) or "").startswith("Waveform | no zones | no gamut |"))
+            focus_viewer()
+            x, y, w, h = window_geometry()
+            cx, cy = x + w // 2, y + h // 2
+            wait_until("... each bar at its luminance, light on the dark well", lambda: traces(range(6)))
+
+            def panel_is(value):
+                shot, at = grab(), placed()  # the panel's padding, between its left edge and its text
+                part = shot[at[4] + 20:at[4] + at[6] - 20, at[3] + 4].astype(int)
+                return bool((np.abs(part[:, :3] - value) <= 3).all())
+            white_panel = round(255 * round(75 * 2.55) / 255 + 0xd0 * (1 - round(75 * 2.55) / 255))
+            wait_until(f"... on a white panel at 75 % over the light background ({white_panel})", lambda: panel_is(white_panel))
+            xdotool("key", "shift+k")
+            wait_until("Shift+K: the gamut chosen before, sRGB", lambda: "| Outside gamut sRGB |" in (panels(before) or ""))
+            with open(settings_file, encoding="utf-8") as f:
+                kept = f.read()
+            xdotool("key", "shift+c")
+            wait_until("False Color with the rest", lambda: (panels(before) or "").startswith("Waveform | Above"))
+            restore_defaults()
+            wait_until("Restore Defaults, applied, turns the three off, their panels at the right again (D-171)",
+                       lambda: panels(before) == "none" and stored(r"(?m)^showWaveform=false$") and share(5, CYAN) == 0
+                       and stored(r"(?m)^waveformSide=opposite$"))
+            close_settings()
+            xdotool("key", "q")
+            app.wait(15)
+            with open(settings_file, "w", encoding="utf-8") as f:
+                f.write(kept)
+            edit_settings(("window", "theme", "system"), ("color", "showWaveform", "false"), ("color", "gamutTarget", "p3"),
+                          ("color", "waveformSide", "opposite"))
+
+            # In the comparison (D-140): B the bars in the other order.
+            if "--compare" in subprocess.run([exe, "--help"], capture_output=True, text=True,
+                                             env=dict(os.environ, QT_QPA_PLATFORM="offscreen"), timeout=60).stdout:
+                write_bars("mirrored.pfm", range(5, -1, -1))
+                edit_settings(("shortcuts", "CompareSideBySide", "Alt+3"), ("shortcuts", "CompareDifference", "Alt+4"))
+                before = mark = len(log_text())
+                app = launch([os.path.join(bars_dir, "bars.pfm")], log)
+                wait_until("bars.pfm shown", lambda: "decoded for display: bars.pfm" in log_text()[before:])
+                focus_viewer()
+                x, y, w, h = window_geometry()
+                cx, cy = x + w // 2, y + h // 2
+                xdotool("key", "a")
+                dialog = find_dialog("Load Image B")
+                if not dialog:
+                    fail("A with no B chosen did not open B's dialog")
+                xdotool("windowfocus", "--sync", dialog)
+                xdotool("type", "--delay", "20", os.path.join(bars_dir, "mirrored.pfm"))
+                xdotool("key", "Return")
+                wait_until("B shown", lambda: "B shown: mirrored.pfm" in log_text()[before:])
+                focus_viewer()
+                xdotool("key", "shift+c", "shift+k", "shift+p")
+                # The divider in the middle: A's bars 0 to 2 left of it, B's (5 to 0) 3 to 5 right.
+                wait_until("the wipe: False Color and the Gamut Warning on A and on B",
+                           lambda: striped(1, YELLOW) and striped(2, ORANGE) and striped(3, ORANGE) and striped(4, YELLOW)
+                           and share(0, (grey_level,) * 3) > 0.99 and share(5, (grey_level,) * 3) > 0.99)
+                xdotool("mousemove", "--sync", str(cx - 150), str(cy - 150))
+                xdotool("mousemove", "--sync", str(cx - 150), str(cy - 60))
+                wait_until("the pointer on A: A's waveform", lambda: (panels(before) or "").startswith("Waveform · A |") and traces(range(6)))
+                xdotool("mousemove", "--sync", str(cx + 150), str(cy - 60))
+                wait_until("the pointer on B: B's",
+                           lambda: (panels(before) or "").startswith("Waveform · B |") and traces(range(5, -1, -1)))
+                xdotool("key", "alt+4")
+                wait_until("the difference: none of the three", lambda: panels(before) == "none")
+                mark = len(log_text())
+                xdotool("key", "shift+p")
+                time.sleep(1)
+                if "command Waveform" in log_text()[mark:] or not stored(r"(?m)^showWaveform=true$"):
+                    fail("the difference took Shift+P, which it has no use for")
+                xdotool("key", "alt+3")
+                wait_until("side by side: all of them again", lambda: re.match(r"Waveform · [AB] \| Above .* \| Outside", panels(before) or "") is not None)
+                xdotool("key", "shift+c", "shift+k", "shift+p")
+                wait_until("the three off", lambda: panels(before) == "none" and stored(r"(?m)^showWaveform=false$"))
+                xdotool("key", "q")
+                app.wait(15)
 
             # 3 and 4 need the SVG renderer (scripts/build-svg.sh): a build without it skips them,
             # CI ($CI set) fails instead.

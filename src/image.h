@@ -45,6 +45,7 @@ class FrameReader;
 class Animation;
 class HistogramCounter;
 struct Histogram;
+struct Waveform;
 
 struct Image {
     QString path;
@@ -80,6 +81,8 @@ struct Image {
     // Its values counted from the decoder's own samples (D-115, histogram.h), the first frame's;
     // null for a gallery's thumbnail and an SVG's detail.
     std::shared_ptr<const Histogram> histogram;
+    // ...and its waveform (D-169, waveform.h), as the image is oriented; null likewise.
+    std::shared_ptr<const Waveform> waveform;
 
     bool isValid() const { return error.isEmpty() && pixels && !pixels->empty(); }
     qint64 pixelBytes() const { return pixels ? qint64(pixels->size() * sizeof(qfloat16)) : 0; }
@@ -98,11 +101,13 @@ public:
         float maxComponent = 0.0f; // as Image::maxComponent, for this frame
         float maxLuminance = 0.0f;
         std::shared_ptr<const Histogram> histogram; // as Image::histogram, for this frame
+        std::shared_ptr<const Waveform> waveform;   // as Image::waveform, likewise
     };
 
     Animation(std::unique_ptr<FrameReader> reader, std::unique_ptr<color::Converter> converter, int factor,
               int width, int height, PixelBuffer first, int firstDurationMs,
-              std::shared_ptr<const HistogramCounter> counter, std::shared_ptr<const Histogram> firstHistogram);
+              std::shared_ptr<const HistogramCounter> counter, std::shared_ptr<const Histogram> firstHistogram,
+              std::shared_ptr<const Waveform> firstWaveform);
     ~Animation();
     Animation(const Animation &) = delete;
     Animation &operator=(const Animation &) = delete;

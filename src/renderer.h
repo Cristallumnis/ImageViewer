@@ -2,6 +2,7 @@
 #pragma once
 
 #include "color.h"
+#include "falsecolor.h"
 
 #include <QtGui/qtguiglobal.h>
 
@@ -46,6 +47,7 @@ public:
         float absoluteScale = 1.0f; // same, for absolute-luminance content (PQ): 203 nits per working unit
         float peak = 1.0f;          // brightest representable value, in output units
         float nitsPerUnit = color::kSdrReferenceWhiteNits; // luminance of one output unit (EETF domain)
+        bool measured = true; // the peak and SDR white come from the system, not Qt's defaults
         QString description;
     };
 
@@ -61,15 +63,19 @@ public:
     // drawn from the image under the layers that follow it.
     // The A/B comparison's labels and its difference's legend (D-140) over the gallery; the previous and
     // the next image's buttons in one layer, as they never show together (D-140).
+    // The quality checks' waveform and legend (D-169) in one layer, under every other: a long notice, or
+    // the gallery's enlarged thumbnail, lies over them.
     // The tooltip (D-116) over everything else. The menus are windows of their own (D-148).
     enum OverlayLayer {
-        InfoLayer, PickerLayer, InfoBarLayer, GalleryLayer, ComparisonLayer, NavigationButtonLayer, SlideshowLayer,
-        ToolbarLayer, MessageLayer, TooltipLayer,
-        OverlayLayerCount // ten: the shaders' layers[] and overlay samplers follow
+        ScopesLayer, InfoLayer, PickerLayer, InfoBarLayer, GalleryLayer, ComparisonLayer, NavigationButtonLayer,
+        SlideshowLayer, ToolbarLayer, MessageLayer, TooltipLayer,
+        OverlayLayerCount // eleven: the shaders' layers[] and overlay samplers follow
     };
+    static_assert(PickerLayer == 2, "image.frag shows the picker's colours under this layer by its number");
     // image.frag samples the image, each overlay layer, the zoom's detail and a second image (bindings 1 to
     // 3 + OverlayLayerCount): Direct3D 11 and Metal give a shader stage 16 samplers, as many as
-    // Vulkan promises at least. Thirteen now: three more layers at most, or another way to draw.
+    // Vulkan promises at least. Fourteen now: two more at most, or another way to draw; a gain map (O1)
+    // takes the detail's place for the image, which never has both, and one more for the second (D-169).
     static constexpr int kSamplersPerStage = 16;
     static_assert(1 + OverlayLayerCount + 1 + 1 <= kSamplersPerStage, "image.frag's samplers must fit one shader stage");
 
@@ -84,7 +90,8 @@ public:
         bool nearest = false;  // magnification without interpolation
         float exposure = 1.0f; // linear multiplier
         bool toneMap = true;   // BT.2390 EETF when the content exceeds the output peak; otherwise clip
-        bool clipWarning = false;
+        bool clipWarning = false; // not drawn with False Color, which shows another image (D-169)
+        FalseColor::Checks checks; // the quality checks on the image (D-169), before exposure and tone mapping
         float contentPeak = 0.0f;          // brightest RGB component, working units
         float contentLuminancePeak = 0.0f; // brightest luminance, working units
         bool absoluteLuminance = false;    // PQ content: keep absolute nits where the output allows it
@@ -230,7 +237,7 @@ public:
 private:
     static constexpr int kVertexStride = 4 * sizeof(float); // x, y, u, v
     static constexpr int kQuadBytes = 4 * kVertexStride;
-    static constexpr int kUniformBytes = 752; // the shaders' uniform block (offscreen.cpp's Uniforms)
+    static constexpr int kUniformBytes = 800; // the shaders' uniform block (offscreen.cpp's Uniforms)
     // The image's, one per layer, the magnifier's (D-125), the window's while two images are compared (D-140).
     static constexpr int kQuads = 3 + OverlayLayerCount;
 
@@ -241,7 +248,8 @@ private:
     bool ensureSwapChain();
     void updateOutput();
     bool outputIsMeasured() const; // hdrInfo comes from the OS, not Qt's built-in defaults
-    QRhiGraphicsPipeline *createPipeline(QRhiRenderPassDescriptor *renderPass);
+    // `checks`: with the quality checks (D-169), a second build of the same shader.
+    QRhiGraphicsPipeline *createPipeline(QRhiRenderPassDescriptor *renderPass, bool checks);
     QRhiResourceUpdateBatch *takeUpdates(); // pending uploads for this frame
     void bindImageTexture(QRhiTexture *texture); // with the overlay textures
     // `outside`: what the clear colour is in linear output units (overlay quads need it).
@@ -256,6 +264,7 @@ private:
     QRhiSwapChain *m_swapChain = nullptr;
     QRhiRenderPassDescriptor *m_renderPass = nullptr;
     QRhiGraphicsPipeline *m_pipeline = nullptr;
+    QRhiGraphicsPipeline *m_checksPipeline = nullptr; // made by the first frame with a quality check on
     QRhiBuffer *m_vertices = nullptr;
     QRhiBuffer *m_imageUniforms = nullptr;
     QRhiSampler *m_linearSampler = nullptr;

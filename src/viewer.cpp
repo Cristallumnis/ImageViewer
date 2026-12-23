@@ -129,6 +129,7 @@ ViewerWindow::ViewerWindow(QVulkanInstance *vulkan)
     connect(&m_folderTimer, &QTimer::timeout, this, &ViewerWindow::refreshFolder);
     connect(&m_folderWatcher, &QFileSystemWatcher::directoryChanged, &m_folderTimer, qOverload<>(&QTimer::start));
     connect(&m_folderWatcher, &QFileSystemWatcher::fileChanged, &m_folderTimer, qOverload<>(&QTimer::start));
+    setUpQualityChecks(); // (D-169)
 #ifdef IMAGEVIEWER_COMPARISON
     setUpComparison(); // A/B comparison (D-142): B's folder and file watched as A's
 #endif
@@ -594,7 +595,8 @@ Renderer::Frame ViewerWindow::imageFrame() const
     Renderer::Frame frame;
     frame.exposure = std::exp2(m_exposureEv);
     frame.toneMap = m_settings.toneMap;
-    frame.clipWarning = m_settings.clipWarning;
+    frame.checks = qualityChecks(); // (D-169)
+    frame.clipWarning = m_settings.clipWarning && !frame.checks.falseColor; // which shows another image than the one it marks
     frame.contentPeak = m_image.maxComponent;
     frame.contentLuminancePeak = m_image.maxLuminance;
     frame.absoluteLuminance = m_image.colour.isAbsolute();
@@ -714,6 +716,7 @@ void ViewerWindow::recoverFromDeviceLoss()
         m_slideshowBarTexture = 0;
         m_mainToolbarTexture = 0;
         m_pickerTexture = 0;
+        m_scopesKey.clear();
 #ifdef IMAGEVIEWER_COMPARISON
         m_comparisonLabelsKey.clear(); // A/B comparison (D-140): its labels' texture and B's are gone too
         m_secondStale = true;

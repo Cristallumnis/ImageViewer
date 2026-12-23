@@ -1,0 +1,89 @@
+ImageViewer patch (docs/PLAN.md section 15, D-57, D-173): BMP files refused or misread
+Library: openimageio 3.2.3.0
+Fixes: none (files refused, or drawn in wrong colours; no memory error)
+Upstream: none yet: to be proposed to AcademySoftwareFoundation/OpenImageIO; its main has all three on 2026-12-23
+Remove when: a release reads tests/data/rle8.bmp, masks32.bmp and palette24.bmp, or this patch no longer applies
+
+Three of the format's usual forms. RLE4 and RLE8 whose last row ends with an end of line of its own
+before the end of the bitmap, as many programs write it, were refused as a coordinate out of the image:
+only pixels need a row to go to, so only they are checked; the compressed data also starts at the header's
+offset, not right after the palette. The masks after a BITMAPINFOHEADER were read at 16 bits a pixel and
+not at 32, whose bytes were taken as B, G, R and alpha whatever the masks said (#5650 did it for the V4
+and V5 headers). And a palette at 24 or 32 bits, which only suggests colours to a display that shows few,
+was refused as corruption.
+
+diff --git a/src/bmp.imageio/bmp_pvt.cpp b/src/bmp.imageio/bmp_pvt.cpp
+index 8f2b7a3..6981e77 100644
+--- a/src/bmp.imageio/bmp_pvt.cpp
++++ b/src/bmp.imageio/bmp_pvt.cpp
+@@ -101,14 +101,16 @@ DibInformationHeader::read_header(Filesystem::IOProxy* fd)
+             return false;
+         }
+ 
+-        if ((size == WINDOWS_V3 && bpp == 16 && compression == 3)
++        if ((size == WINDOWS_V3 && (bpp == 16 || bpp == 32) && compression == 3)
+             || size == WINDOWS_V4 || size == WINDOWS_V5 || size == UNDOCHEADER52
+             || size == UNDOCHEADER56) {
+             if (!fread(fd, &red_mask) || !fread(fd, &green_mask)
+                 || !fread(fd, &blue_mask)) {
+                 return false;
+             }
+-            if (size != UNDOCHEADER52 && !fread(fd, &alpha_mask)) {
++            // A V3 header is followed by three masks, without one for alpha.
++            if (size != UNDOCHEADER52 && size != WINDOWS_V3
++                && !fread(fd, &alpha_mask)) {
+                 return false;
+             }
+         }
+diff --git a/src/bmp.imageio/bmpinput.cpp b/src/bmp.imageio/bmpinput.cpp
+index ec1b252..d68db5b 100644
+--- a/src/bmp.imageio/bmpinput.cpp
++++ b/src/bmp.imageio/bmpinput.cpp
+@@ -267,13 +267,8 @@ BmpInput::open(const std::string& name, ImageSpec& newspec,
+     case WINDOWS_V5: m_spec.attribute("bmp:version", 5); break;
+     }
+ 
+-    if (m_dib_header.cpalete && !m_colortable.size()) {
+-        errorfmt(
+-            "BMP error: bad BPP ({}) for palette image -- presumed corrupt file",
+-            m_dib_header.bpp);
+-        close();
+-        return false;
+-    }
++    // A palette at 16 bits or more only suggests colours to a display that
++    // shows few: it is not read, and the pixels are found by their offset.
+ 
+     // Default presumption is that a BMP file is meant to look reasonable on a
+     // display, so assume it's sRGB. This is not really correct -- see the
+@@ -318,7 +313,7 @@ BmpInput::read_rle_image()
+     m_uncompressed.clear();
+     m_uncompressed.resize(m_spec.image_pixels());
+     // Note: the clear+resize zeroes out the buffer
+-    bool ok   = true;
++    bool ok   = ioseek(m_bmp_header.offset);
+     int64_t y = 0, x = 0;
+     while (ok) {
+         // Strutil::print("currently at {},{}\n", x, y);
+@@ -328,7 +323,10 @@ BmpInput::read_rle_image()
+             // Strutil::print("hit end of file at {},{}\n", x, y);
+             break;
+         }
+-        if (y >= m_spec.height) {  // out of y bounds
++        // Only pixels need a row: the last row may end with an end of line
++        // of its own before the end of the bitmap.
++        if (y >= m_spec.height
++            && (rle_pair[0] != 0 || rle_pair[1] > 2)) {  // out of y bounds
+             errorfmt(
+                 "BMP might be corrupted, it is referencing an out-of-bounds pixel coordinate ({},{})",
+                 x, y);
+@@ -457,9 +455,7 @@ BmpInput::read_native_scanline(int subimage, int miplevel, int y, int /*z*/,
+         return false;  // Read failed
+     }
+ 
+-    if (m_dib_header.bpp == 32 && m_dib_header.compression == 3
+-        && (m_dib_header.size == WINDOWS_V4
+-            || m_dib_header.size == WINDOWS_V5)) {
++    if (m_dib_header.bpp == 32 && m_dib_header.compression == 3) {
+         for (unsigned int i = 0, j = 0; j < scanline_bytes; i += 4, j += 4) {
+             uint32_t pixel = *(uint32_t*)&fscanline[i];
+             mscanline[j + 0]

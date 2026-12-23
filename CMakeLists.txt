@@ -86,12 +86,13 @@ endif()
 
 qt_add_executable(imageviewer
     src/main.cpp src/harness.h src/harness.cpp
-    src/viewer.h src/viewer.cpp src/navigation.cpp src/overlays.cpp src/commands.cpp src/menus.cpp src/files.cpp src/playback.cpp src/input.cpp src/pointertools.cpp src/toolbars.cpp src/windowstates.cpp
+    src/viewer.h src/viewer.cpp src/navigation.cpp src/overlays.cpp src/infopanel.cpp src/commands.cpp src/menus.cpp src/files.cpp src/playback.cpp src/input.cpp src/pointertools.cpp src/toolbars.cpp src/windowstates.cpp
     src/gallery.h src/gallery.cpp src/slideshow.h src/slideshow.cpp src/detail.h src/detail.cpp
     src/toolbar.h src/toolbar.cpp src/glyphs.h src/glyphs.cpp src/menustyle.h src/menustyle.cpp
     src/colorpicker.h src/colorpicker.cpp src/histogram.h src/histogram.cpp src/magnifier.h src/magnifier.cpp
+    src/falsecolor.h src/falsecolor.cpp src/waveform.h src/waveform.cpp src/qualitycheck.cpp
     src/cache.h src/cache.cpp
-    src/settings.h src/settings.cpp src/settingsdialog.cpp src/shortcuts.cpp src/toolbarsettings.cpp src/formatsettings.cpp
+    src/settings.h src/settings.cpp src/settingsdialog.cpp src/windowsettings.cpp src/shortcuts.cpp src/toolbarsettings.cpp src/formatsettings.cpp
     src/about.h src/about.cpp
     src/appearance.h src/appearance.cpp
     src/renderer.h src/renderer.cpp src/offscreen.cpp
@@ -129,6 +130,15 @@ qt_add_shaders(imageviewer "shaders"
     FILES
         src/shaders/image.vert
         src/shaders/image.frag
+)
+# The fragment shader again with the quality checks (D-169), for the frames that show one: without them it is
+# as it was, no longer to compile when the window opens.
+qt_add_shaders(imageviewer "checkshaders"
+    PREFIX "/shaders"
+    BASE src/shaders
+    DEFINES QUALITY_CHECKS=1
+    FILES src/shaders/image.frag
+    OUTPUTS imagechecks.frag.qsb
 )
 
 # translations/imageviewer_<lang>.ts, compiled into the executable under :/i18n.
@@ -327,6 +337,7 @@ if(IMAGEVIEWER_UNIT_TESTS)
         src/gallery.h src/gallery.cpp src/slideshow.h src/slideshow.cpp src/detail.h src/detail.cpp
         src/toolbar.h src/toolbar.cpp src/glyphs.h src/glyphs.cpp src/menustyle.h src/menustyle.cpp
         src/colorpicker.h src/colorpicker.cpp src/histogram.h src/histogram.cpp src/color.h src/color.cpp
+        src/falsecolor.h src/falsecolor.cpp src/waveform.h src/waveform.cpp
         src/magnifier.h src/magnifier.cpp src/appearance.h src/appearance.cpp
         ${IMAGEVIEWER_COMPARISON_SOURCES}
     )
