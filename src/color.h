@@ -43,7 +43,11 @@ inline constexpr Chromaticities kAcesAp1 = {{0.713, 0.293}, {0.165, 0.830}, {0.1
 // Describes how the decoded RGB(A) values must be interpreted.
 struct Descriptor {
     enum class Source { Assumed, Icc, Cicp, FormatAttributes };
+    // The channels are CIE L*, a* and b* over D50 (a TIFF's, D-175), not R, G and B, in codes of 8 or 16
+    // bits: Cie with a* and b* signed, Icc with them offset (TIFF's photometric interpretations 8 and 9).
+    enum class Lab { None, Cie, Icc };
     Source source = Source::Assumed;
+    Lab lab = Lab::None;                // then no other field describes the values
     QByteArray icc;                     // valid when source == Icc
     Chromaticities primaries = kBt709;  // used when source != Icc
     Transfer transfer = Transfer::Srgb; // used when source != Icc
@@ -89,6 +93,9 @@ inline float luminance(float r, float g, float b) { return 0.2126f * r + 0.7152f
 // CIE L*a*b* of linear scRGB, relative to D50 as CSS Color 4's lab() is (Bradford adaptation from
 // D65): L 100 at SDR white, beyond it for HDR values (the color picker, D-115).
 std::array<double, 3> scRgbToLab(double r, double g, double b);
+
+// Its inverse: a Lab file's own values (D-175).
+std::array<double, 3> labToScRgb(double l, double a, double b);
 
 // The HLG OETF (BT.2100): scene light in [0, 1] to the signal.
 float hlgOetf(float e);
@@ -165,6 +172,8 @@ private:
     Transfer m_transfer = Transfer::Srgb;
     float m_gamma = 2.2f;
     bool m_cmyk = false;
+    Descriptor::Lab m_lab = Descriptor::Lab::None;
+    int m_labBits = 8;
     void *m_iccTransform = nullptr;     // cmsHTRANSFORM (general ICC path)
     std::array<void *, 3> m_curves{};   // cmsToneCurve * (matrix/TRC path)
     std::vector<float> m_lut;           // 3 x 65536 entries for integer sources
@@ -178,7 +187,7 @@ private:
 // signal, as the file stores it, normalised: 0 to 1 from black to white (narrow-range codes are
 // the caller's), beyond for values outside the file's range. For the color picker's value of the
 // file and the histogram's axis. Analytic descriptors and ICC matrix/TRC profiles (RGB or gray);
-// a profile with a LUT and a CMYK source have no inverse here: valid() is false.
+// a profile with a LUT, a CMYK source and a Lab one have no inverse here: valid() is false.
 class Encoder {
 public:
     Encoder(const Descriptor &d, bool cmyk);

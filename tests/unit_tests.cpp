@@ -1472,6 +1472,47 @@ private Q_SLOTS:
         QVERIFY(near(color::scRgbToLab(1, 1, 1), 100.0, 0.0, 0.0));
     }
 
+    // A Lab file's own codes (D-175), in the four encodings of TIFF: photometric interpretation 8, a* and
+    // b* signed, and 9, the ICC's, both of 8 and 16 bits. Libtiff's RGB showed white at D50, yellowish.
+    void aLabFilesCodes()
+    {
+        for (const std::array<double, 3> &rgb : {std::array{1.0, 1.0, 1.0}, std::array{0.2, 0.5, 0.05}, std::array{0.0, 0.0, 0.0},
+                                                std::array{1.0, 0.0, 0.0}, std::array{0.001, 0.002, 0.0005}}) {
+            const auto lab = color::scRgbToLab(rgb[0], rgb[1], rgb[2]);
+            const auto back = color::labToScRgb(lab[0], lab[1], lab[2]);
+            for (std::size_t c = 0; c < 3; ++c)
+                QVERIFY(std::abs(back[c] - rgb[c]) < 1e-9);
+        }
+        using Lab = color::Descriptor::Lab;
+        struct Case {
+            Lab lab;
+            int bits;
+            int code[3]; // L* 100, 50 (or the nearest code), 0; a* and b* below
+            int minus10, plus20;
+        };
+        for (const Case &k : {Case{Lab::Cie, 8, {255, 128, 0}, 246, 20}, Case{Lab::Icc, 8, {255, 128, 0}, 118, 148},
+                              Case{Lab::Cie, 16, {65535, 32768, 0}, 62976, 5120},
+                              Case{Lab::Icc, 16, {65280, 32640, 0}, 30208, 37888}}) {
+            color::Descriptor d;
+            d.source = color::Descriptor::Source::FormatAttributes;
+            d.lab = k.lab;
+            const color::Converter converter(d, k.bits);
+            const float most = k.bits == 8 ? 255.0f : 65535.0f;
+            const int zero = k.lab == Lab::Cie ? 0 : k.bits == 8 ? 128 : 32768;
+            float px[] = {k.code[0] / most, zero / most, zero / most, 0.5f,           // white
+                          k.code[2] / most, zero / most, zero / most, 1.0f,           // black
+                          k.code[1] / most, k.minus10 / most, k.plus20 / most, 1.0f}; // L* 50 or so, a* -10, b* 20
+            converter.apply(px, 3);
+            for (int c = 0; c < 3; ++c)
+                QVERIFY(std::abs(px[c] - 1.0f) < 1e-5f && std::abs(px[4 + c]) < 1e-6f);
+            QCOMPARE(px[3], 0.5f); // the alpha as it came
+            const auto lab = color::scRgbToLab(double(px[8]), double(px[9]), double(px[10]));
+            QVERIFY(std::abs(lab[0] - (k.bits == 8 ? 100.0 * 128 / 255 : 50.0)) < 1e-3);
+            QVERIFY(std::abs(lab[1] + 10.0) < 1e-3 && std::abs(lab[2] - 20.0) < 1e-3);
+            QVERIFY(!color::Encoder(d, false).valid()); // no signal of its own on the histogram's axis
+        }
+    }
+
     void theHistogramCountsTheFilesCodes()
     {
         // 8-bit sRGB samples: each colour in the bin of its code; a transparent pixel left out; the

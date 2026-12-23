@@ -96,9 +96,28 @@ bool isRawCmyk(const OIIO::ImageSpec &spec)
     return spec.nchannels >= 4 && n.size() >= 4 && n[0] == "C" && n[1] == "M" && n[2] == "Y" && n[3] == "K";
 }
 
+// The encoding of a Lab TIFF's own samples (opened with "oiio:RawColor"): L*, a* and b* first, in whole
+// codes of 8 or 16 bits. None for anything else, the RGB libtiff makes of them included.
+Descriptor::Lab rawLab(const OIIO::ImageSpec &spec)
+{
+    const std::string space = spec.get_string_attribute("oiio:ColorSpace");
+    const int bits = spec.get_int_attribute("oiio:BitsPerSample", 0);
+    const bool whole = (bits == 8 && spec.format == OIIO::TypeDesc::UINT8)
+                       || (bits == 16 && spec.format == OIIO::TypeDesc::UINT16);
+    if (spec.nchannels < 3 || !whole)
+        return Descriptor::Lab::None;
+    return space == "CIELAB" ? Descriptor::Lab::Cie : space == "ICCLAB" ? Descriptor::Lab::Icc : Descriptor::Lab::None;
+}
+
 // Fills `d` from the metadata OpenImageIO attached to the image.
 void describeOiio(const OIIO::ImageSpec &spec, bool isFloat, const char *format, Descriptor *d)
 {
+    if (const Descriptor::Lab lab = rawLab(spec); lab != Descriptor::Lab::None) { // whatever profile lies beside it
+        d->source = Descriptor::Source::FormatAttributes;
+        d->lab = lab;
+        d->description = QStringLiteral("CIE L*a*b* (D50)");
+        return;
+    }
     // CICP first: HDR JPEG XL and PNG (3rd edition) carry it next to an ICC profile,
     // which for PQ/HLG is only an SDR approximation; the PNG specification gives cICP
     // precedence over iCCP.
@@ -154,6 +173,11 @@ void describeOiio(const OIIO::ImageSpec &spec, bool isFloat, const char *format,
     const bool pnm = std::strcmp(format, "pnm") == 0;
     const QString cs = pnm ? QString() : QString::fromStdString(spec.get_string_attribute("oiio:ColorSpace"));
     bool known = parseOiioColorSpace(cs, d);
+    // FFmpeg (libavcodec, "Lavc60.31.102" as the file's creator) declares linear light in every DPX it
+    // writes, whatever it holds, video as a rule: no declaration at all (D-175).
+    if (known && d->transfer == Transfer::Linear && std::strcmp(format, "dpx") == 0
+        && QByteArray::fromStdString(spec.get_string_attribute("Software")).startsWith("Lavc"))
+        known = false;
     // A gamma name ("g22_rec709", "Gamma2.2") is rounded, and odd exponents (PNG gAMA of γ 0.5 or
     // 12.5) give names it cannot parse: the exact exponent is in "oiio:Gamma".
     static const QRegularExpression gammaName(QStringLiteral("^(g\\d|gamma)"), QRegularExpression::CaseInsensitiveOption);
@@ -272,9 +296,33 @@ std::unique_ptr<unsigned char[]> readReducedJpeg(const QString &path, int side, 
     return nullptr;
 }
 
-// Reads the first subimage of an opened file. With `frames`, a file of several subimages is
-// read as an animation (GIF); `memory`, if the file was opened from memory, then goes to the
-// frame reader.
+// The image of an icon file to show (D-175): the largest, and of several as large the one of the most
+// bits. Leaves the reader on it; false, on the first, where that is the one.
+bool seekLargestIcon(OIIO::ImageInput *in)
+{
+    int best = 0;
+    std::pair<qint64, int> most(-1, 0);
+    for (int i = 0; i < kMaxIconImages; ++i) {
+        if (!in->seek_subimage(i, 0)) {
+            if (in->geterror().empty())
+                break; // past the last
+            continue; // a damaged one
+        }
+        const OIIO::ImageSpec &spec = in->spec();
+        const std::pair<qint64, int> size(qint64(spec.width) * spec.height, spec.get_int_attribute("oiio:BitsPerSample", 0));
+        if (size > most) {
+            most = size;
+            best = i;
+        }
+    }
+    if (!in->seek_subimage(best, 0))
+        (void)in->geterror(); // the read reports it
+    return best > 0;
+}
+
+// Reads the subimage an opened file is on, the first unless another was sought. With `frames`, a file
+// of several subimages is read as an animation (GIF); `memory`, if the file was opened from memory,
+// then goes to the frame reader.
 // `reducePath` and `reduceSide`: the file and the side of the thumbnail it is read for (readReducedJpeg()).
 bool readOiio(std::unique_ptr<OIIO::ImageInput> in, qint64 maxPixels, Decoded *out, QString *error,
               std::unique_ptr<FrameReader> *frames, std::unique_ptr<OiioMemory> *memory = nullptr,
@@ -341,7 +389,7 @@ bool readOiio(std::unique_ptr<OIIO::ImageInput> in, qint64 maxPixels, Decoded *o
             return false;
         const qint64 pixels = qint64(w) * h * depth;
         out->data.reset(new unsigned char[std::size_t(pixels) * std::size_t(readChannels * out->sampleBytes())]);
-        if (!in->read_image(0, 0, 0, readChannels, request, out->data.get())) {
+        if (!in->read_image(in->current_subimage(), 0, 0, readChannels, request, out->data.get())) {
             *error = libraryError("OpenImageIO:", in->geterror());
             return false;
         }
@@ -377,10 +425,12 @@ bool readOiio(std::unique_ptr<OIIO::ImageInput> in, qint64 maxPixels, Decoded *o
     out->gray = gray;
     out->cmyk = cmyk;
     out->inkInverted = cmyk && format == "psd"; // Photoshop stores 1 - ink; TIFF the ink itself
-    if (cmyk)
-        out->associatedAlpha = false; // a CMYK file's alpha is straight (OpenImageIO drops a TIFF's)
+    if (cmyk || rawLab(spec) != Descriptor::Lab::None)
+        out->associatedAlpha = false; // a CMYK file's alpha is straight (OpenImageIO drops a TIFF's), and a Lab one's
     // Some readers give the bits of a whole pixel (DDS: 32 for 8-bit RGBA).
     out->bits = std::min(spec.get_int_attribute("oiio:BitsPerSample", int(stored.size() * 8)), int(stored.size() * 8));
+    if (format == "ico") // a quarter of a pixel's, whatever they are (7 for 24 bits, 2 for a PNG's 8): 8, as read
+        out->bits = 8;
     // 1 to 8 only (F7): a JPEG's or PNG's EXIF may hold anything, and nothing else is applied or shown.
     const int orientation = spec.get_int_attribute("Orientation", 1);
     out->orientation = orientation >= 1 && orientation <= 8 ? orientation : 1;
@@ -427,9 +477,38 @@ bool decodeWithOiio(const QString &path, const Format *format, qint64 maxPixels,
     const std::string name = path.toUtf8().toStdString();
     const OIIO::ImageSpec config = oiioConfig();
     auto in = OIIO::ImageInput::open(name, &config);
+    const std::string why = in ? std::string() : OIIO::geterror();
+    // A TIFF in CIE L*a*b* (D-175): its own samples, converted here. Libtiff's RGB leaves white at D50,
+    // yellowish on every display, and only it reads 8 bits, no alpha and not the ICC encoding: such a
+    // file does not open without this.
+    const bool mayBeLab =
+        in ? in->format_name() == std::string_view("tiff")
+                 && QByteArray::fromStdString(in->spec().get_string_attribute("tiff:ColorSpace")).endsWith("LAB")
+           : format && std::strcmp(format->id, "tiff") == 0;
+    if (mayBeLab) {
+        OIIO::ImageSpec raw = oiioConfig();
+        raw.attribute("oiio:RawColor", 1);
+        if (auto lab = OIIO::ImageInput::open(name, &raw); lab && rawLab(lab->spec()) != Descriptor::Lab::None)
+            in = std::move(lab);
+        else
+            (void)OIIO::geterror(); // as opened first
+    }
     if (!in) {
-        *error = libraryError("OpenImageIO:", OIIO::geterror());
+        *error = libraryError("OpenImageIO:", why);
         return false;
+    }
+    // An icon file opens on its largest image; one that is damaged leaves the first, as before.
+    if (in->format_name() == std::string_view("ico") && seekLargestIcon(in.get())) {
+        if (readOiio(std::move(in), maxPixels, out, error, nullptr))
+            return true;
+        if (out->overLimit)
+            return false;
+        *out = Decoded();
+        in = OIIO::ImageInput::open(name, &config);
+        if (!in) {
+            *error = libraryError("OpenImageIO:", OIIO::geterror());
+            return false;
+        }
     }
     // CMYK with a CMYK profile (D-100): its ink, converted through the profile, never the RGB
     // OpenImageIO makes of it by the textbook formula. A JPEG's ink comes from libjpeg-turbo (OpenImageIO

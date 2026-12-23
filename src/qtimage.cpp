@@ -67,12 +67,30 @@ bool decodeWithQt(const QString &path, const Format *format, qint64 maxPixels, D
     reader.setFileName(path);
     reader.setFormat((suffixes.contains(suffix) ? suffix : suffixes.constFirst()).toLatin1());
     reader.setAutoDetectImageFormat(false);
-    // The limits, and this decode's memory reserved among the others' (D-111), before Qt allocates the
-    // image, where the plugin reads its size from the header.
-    if (const QSize size = reader.size(); size.isValid() && !checkDimensions(size.width(), size.height(), 4, 16, maxPixels, out, error))
-        return false;
     reader.setAutoTransform(true); // orientation is applied by Qt
-    QImage image = reader.read();
+    // A cursor or an Apple icon holds one picture in several sizes: the largest, and of several as large
+    // the one of the most bits (D-175). Neither plugin tells every one's size and depth without reading
+    // it (Apple icons' PNGs, a cursor's bits); one that cannot be read is passed over.
+    QImage image;
+    std::pair<qint64, int> most(-1, 0);
+    const int count = std::min(reader.imageCount(), kMaxIconImages);
+    for (int i = 0; i < std::max(count, 1); ++i) {
+        if (i > 0 && !reader.jumpToImage(i))
+            break;
+        // The limits, and this decode's memory reserved among the others' (D-111), before Qt allocates the
+        // image, where the plugin reads its size from the header.
+        if (const QSize size = reader.size();
+            size.isValid() && !checkDimensions(size.width(), size.height(), 4, 16, maxPixels, out, error))
+            return false;
+        QImage read = reader.read();
+        // The bits of a cursor's image as Qt's reader notes them (QIcon's own use); 0 where it does not.
+        const std::pair<qint64, int> size(qint64(read.width()) * read.height(),
+                                          read.text(QStringLiteral("_q_icoOrigDepth")).toInt());
+        if (!read.isNull() && size > most) {
+            most = size;
+            image = std::move(read);
+        }
+    }
     if (image.isNull()) {
         *error = libraryError("Qt:", reader.errorString().toStdString());
         return false;

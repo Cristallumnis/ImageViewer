@@ -277,6 +277,78 @@ def lines_and_masks():
     write("padded.dpx", header.ljust(2048, b"\xff") + lines)
 
 
+# What the owner had corrected in D-175.
+#
+# FFmpeg writes "linear" (2) as the transfer characteristic of every DPX, whatever it holds
+# (libavcodec's dpxenc.c), with its name as the creator: ffmpeg.dpx, 8-bit RGB, every pixel 128.
+#
+# TIFF in CIE L*a*b*, every pixel (60, -60, 40), outside sRGB: photometric interpretation 8, a* and b*
+# signed (lab-cie8.tif, lab-cie16.tif), and 9, the ICC's, from 128 and from 32768, L* 100 at 65280
+# (lab-icc8.tif, and lab-icc16a.tif with an alpha of a half, unassociated).
+#
+# Icons of several sizes, orange in the one to show and blue in the others: sizes.ico and sizes.cur,
+# 16, 48 and 32 pixels wide at 32 bits, a 48 of 1 bit before them; sizes.icns, 16 and 32 before 128, all PNG;
+# damaged.ico, whose largest, 256, is a PNG cut short: the first, orange, is shown.
+def ffmpeg_lab_icons():
+    width, height = 6, 4
+    line = (bytes([128] * 3 * width)).ljust((3 * width + 3) // 4 * 4, b"\0")
+    header = struct.pack(">4sI8sII", b"SDPX", 2048, b"V1.0", 2048 + len(line) * height, 1).ljust(160, b"\0")
+    header = (header + b"Lavc62.11.100").ljust(768, b"\0") + struct.pack(">HHII", 0, 1, width, height)
+    header += struct.pack(">IIfIfBBBBHHIII", 0, 0, 0.0, 255, 1.0, 50, 2, 2, 8, 0, 0, 2048, 0, 0)
+    write("ffmpeg.dpx", header.ljust(2048, b"\xff") + line * height)
+
+    def lab(name, bits, photometric, codes):
+        samples = len(codes)
+        data = struct.pack("<%d%s" % (samples, "B" if bits == 8 else "H"), *codes) * (width * height)
+        tags = [(256, 3, [width]), (257, 3, [height]), (258, 3, [bits] * samples), (259, 3, [1]), (262, 3, [photometric]),
+                (273, 4, [8]), (277, 3, [samples]), (278, 3, [height]), (279, 4, [len(data)]), (284, 3, [1])]
+        if samples == 4:
+            tags.append((338, 3, [2]))  # unassociated alpha
+        directory, beyond = struct.pack("<H", len(tags)), b""
+        after = 8 + len(data) + 2 + 12 * len(tags) + 4
+        for tag, kind, values in tags:
+            value = struct.pack("<%d%s" % (len(values), "H" if kind == 3 else "I"), *values)
+            if len(value) > 4:
+                value, beyond = struct.pack("<I", after + len(beyond)), beyond + value
+            directory += struct.pack("<HHI", tag, kind, len(values)) + value.ljust(4, b"\0")
+        write(name, struct.pack("<2sHI", b"II", 42, 8 + len(data)) + data + directory + bytes(4) + beyond)
+    lab("lab-cie8.tif", 8, 8, [153, 256 - 60, 40])
+    lab("lab-icc8.tif", 8, 9, [153, 128 - 60, 128 + 40])
+    lab("lab-cie16.tif", 16, 8, [39321, 65536 - 60 * 256, 40 * 256])
+    lab("lab-icc16a.tif", 16, 9, [39168, 32768 - 60 * 256, 32768 + 40 * 256, 32768])
+
+    orange, blue = (255, 128, 0), (0, 0, 255)
+
+    def png(side, rgb):
+        def chunk(kind, body):
+            return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+        rows = (b"\0" + bytes(rgb + (255,)) * side) * side
+        return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", side, side, 8, 6, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
+
+    def dib(side, rgb, bits=32):
+        mask = bytes((side + 31) // 32 * 4) * side
+        if bits == 32:
+            palette, pixels = b"", bytes(rgb[::-1] + (255,)) * (side * side)
+        else:  # one bit: every pixel the palette's second colour
+            palette, pixels = bytes(4) + bytes(rgb[::-1] + (0,)), b"\xff" * len(mask)
+        return struct.pack("<IiiHHIIiiII", 40, side, 2 * side, 1, bits, 0, len(pixels), 0, 0, len(palette) // 4, 0) + palette + pixels + mask
+
+    def icon(name, kind, images):  # 1: an icon, its planes and bits; 2: a cursor, its hotspot
+        entries, data = struct.pack("<HHH", 0, kind, len(images)), b""
+        for side, bits, image in images:
+            entries += struct.pack("<BBBBHHII", side & 255, side & 255, 2 if bits == 1 else 0, 0, 1, bits if kind == 1 else 1,
+                                   len(image), 6 + 16 * len(images) + len(data))
+            data += image
+        write(name, entries + data)
+    for name, kind in (("sizes.ico", 1), ("sizes.cur", 2)):
+        icon(name, kind, [(48, 1, dib(48, blue, 1)), (16, 32, dib(16, blue)), (48, 32, dib(48, orange)), (32, 32, dib(32, blue))])
+    icon("damaged.ico", 1, [(16, 32, dib(16, orange)), (256, 32, png(256, blue)[:80]), (32, 32, dib(32, blue))])
+    entries = b"".join(kind + struct.pack(">I", 8 + len(image)) + image for kind, image in
+                       ((b"icp4", png(16, blue)), (b"ic11", png(32, blue)), (b"ic07", png(128, orange))))
+    write("sizes.icns", b"icns" + struct.pack(">I", 8 + len(entries)) + entries)
+
+
 def svg():
     orange = (b'<svg xmlns="http://www.w3.org/2000/svg" width="6" height="4">'
               b'<rect width="6" height="4" fill="#ff8000"/></svg>\n')
@@ -291,5 +363,5 @@ def svg():
 
 
 for make in (xcf, dicom, tim, cut, macpaint, pix, softimage, cursor, fits, ppm, png_gamma, bmp_bitfields, fourth_byte,
-             lines_and_masks, svg):
+             lines_and_masks, ffmpeg_lab_icons, svg):
     make()

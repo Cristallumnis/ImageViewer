@@ -135,9 +135,27 @@ if [ -n "${CI:-}" ]; then
         check "$f" 'pixel\[0,0\]: +1 0\.215[89][0-9]* 0 a=1' "BMP that OpenImageIO refused or misread"
     done
     check padded.dpx '^max: +0\.0512[0-9]*x' "DPX lines padded to 32 bits without the header saying so"
+    # TIFF in CIE L*a*b* (D-175; tests/longtail_data.py), (60, -60, 40) in its four encodings, converted by
+    # us: linear scRGB (-0.0298, 0.3968, 0.0556). Libtiff's RGB showed white yellowish, and 16 bits, an
+    # alpha and the ICC's encoding did not open. An older OpenImageIO does not give the samples themselves.
+    for f in lab-cie8.tif lab-icc8.tif lab-cie16.tif lab-icc16a.tif; do
+        check "$f" 'colour: +CIE L\*a\*b\* \(D50\)$' "recognised as Lab"
+        check "$f" 'pixel\[0,0\]: +-0\.029[0-9]* 0\.39[67][0-9]* 0\.055[0-9]* a=(1|0\.5[0-9]*)$' "Lab colour"
+    done
 else
-    echo "skip bitfields32.bmp, rle8.bmp, masks32.bmp, palette24.bmp and padded.dpx: read by the OpenImageIO CI pins and patches"
+    echo "skip bitfields32.bmp, rle8.bmp, masks32.bmp, palette24.bmp, padded.dpx and lab-*.tif: read by the OpenImageIO CI pins and patches"
 fi
+# FFmpeg declares linear light in every DPX it writes (D-175): 128 is sRGB's, 0.2158, not 0.502.
+check ffmpeg.dpx 'pixel\[0,0\]: +0\.215[89][0-9]* 0\.215[89][0-9]* 0\.215[89][0-9]* a=1' "a DPX of FFmpeg's is not linear"
+# An icon opens on its largest image, of two as large the one of the most bits (D-175): orange, the
+# others blue; damaged.ico's largest is cut short, and its first is shown.
+for f in "sizes.ico 48x48" "damaged.ico 16x16" "sizes.cur 48x48" "sizes.icns 128x128"; do
+    name="${f% *}"
+    if "$exe" --formats 2>/dev/null | grep -q "^ *${name#*.} | .* | yes | "; then
+        check "$name" "size: +${f#* }\$" "the largest image that can be read"
+        check "$name" 'pixel\[0,0\]: +1 0\.215[89][0-9]* 0 a=1' "its colour"
+    fi
+done
 # A palette GIF whose colour 0 is transparent (OpenImageIO gives the alpha channel index as 4
 # of 4; it was dropped up to 0.3-dev).
 check transparent.gif 'pixel\[0,0\]: +0 0 0 a=0$' "GIF transparency kept"

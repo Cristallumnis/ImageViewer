@@ -66,6 +66,8 @@ struct Decoded {
 inline constexpr qint64 kMaxPixels = qint64(1) << 30;
 // The largest file read into memory (readWholeFile(), the decode worker's input).
 inline constexpr qint64 kMaxFileBytes = qint64(1) << 31;
+// The most images of an icon file looked at for the largest (D-175): real ones hold a dozen or two.
+inline constexpr int kMaxIconImages = 64;
 // The largest ICC profile a back end that asks a library for its size takes.
 inline constexpr qint64 kMaxIccBytes = qint64(1) << 26;
 // What the conversion of a decoded image needs for each pixel, beside its native samples: the
