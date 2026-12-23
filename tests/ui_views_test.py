@@ -36,10 +36,10 @@ image's own pixels (D-102: split from tests/ui_test.py, whose harness tests/ui_d
      picker's loupe beside B;
   9. the HDR quality checks (O7, D-169): Shift+C gives each luminance its zone's colour, striped above the
      display's peak, Shift+K the stripes of the colours outside the gamut the menu chooses, saved, their
-     legend at the bottom left; Shift+P the waveform above it, saved for the next launch, each of the
-     image's columns at its luminance; both over the information panel and the color picker, all as wide
-     as the widest, next to them where the window is not tall enough, at its right where the Settings say
-     so (D-170); the waveform, then the legend, gone without room; both themes; in the comparison, on A and B, the waveform the pointer's image's,
+     legend at the bottom right (D-171); Shift+P the waveform above it, saved for the next launch, each of
+     the image's columns at its luminance; at the left, where the Settings say so, both over the information
+     panel and the color picker, all as wide as the widest, next to them where the window is not tall
+     enough (D-170); the waveform, then the legend, gone without room; both themes; in the comparison, on A and B, the waveform the pointer's image's,
      none of them in the difference; Restore Defaults turns the three off.
 3 and 4 need the SVG renderer (scripts/build-svg.sh): a build without it skips them, CI fails.
 The application runs with its own HOME, XDG_CONFIG_HOME and XDG_DATA_HOME (trash), so the
@@ -1414,7 +1414,7 @@ try:
                     f.write(b"PF\n480 240\n-1.0\n" + np.repeat(row[None], 240, axis=0).tobytes())
             write_bars("bars.pfm", range(6))
             edit_settings(("toolbar", "show", "false"), ("window", "showInfoBar", "false"), ("gallery", "show", "false"),
-                          ("window", "showInfo", "false"), ("window", "gridLines", "none"))
+                          ("window", "showInfo", "false"), ("window", "gridLines", "none"), ("session", "settingsTab", "5"))
             before = len(log_text())
             app = launch([os.path.join(bars_dir, "bars.pfm")], log)
             wait_until("bars.pfm shown", lambda: "decoded for display: bars.pfm" in log_text()[before:])
@@ -1466,14 +1466,14 @@ try:
                 return where, inward, up, left, y + h - SPACING - up - height, width, height
 
             def legend_colours():
-                """The three zones' swatches on the panel at the window's bottom left."""
+                """The three zones' swatches on the panel at the window's bottom right (D-171)."""
                 shot, at = grab(), placed()
-                if shot is None or at is None or at[:4] != ("stacked", 0, 0, x + SPACING):
+                if shot is None or at is None or at[:3] != ("opposite", 0, 0):
                     return False
                 left, top, width, height = at[3:]
                 part = shot[top:top + height, left:left + width, :3].astype(int)
                 return all((np.abs(part - np.array(c)).max(axis=2) <= 3).sum() > 100 for c in (YELLOW, ORANGE, RED))
-            wait_until("... with the zones' colours, at the window's bottom left", legend_colours)
+            wait_until("... with the zones' colours, at the window's bottom right", legend_colours)
             mark = len(log_text())
             xdotool("key", "shift+k")
             wait_until("Shift+K: stripes on BT.2020's green, outside Display P3, none on P3's own",
@@ -1533,6 +1533,22 @@ try:
             wait_until("... mirrored as the image is", lambda: traces(range(5, -1, -1)))
             xdotool("key", "shift+w")
             wait_until("... and back", lambda: traces(range(6)))
+            xdotool("key", "k", "p")
+            wait_until("K and P: the color picker and the information panel, at the left",
+                       lambda: stored(r"(?m)^showInfo=true$") and "picker on" in log_text()[mark:])
+            wait_until("... and the two panels where they were, at the right", lambda: placed()[:3] == ("opposite", 0, 0) and traces(range(6)))
+            xdotool("key", "k", "p")
+            wait_until("... both closed", lambda: stored(r"(?m)^showInfo=false$") and "picker off" in log_text()[mark:])
+            dialog = open_settings()
+            time.sleep(0.5)
+            for key in ("Tab",) * 6 + ("Up",):  # Color & HDR's last row, its first choice
+                xdotool("key", key)
+                time.sleep(0.05)
+            apply_settings(dialog)
+            wait_until("the Settings' left for the panels: at the window's left, saved",
+                       lambda: stored(r"(?m)^waveformSide=panels$") and (placed() or [None])[0] == "stacked")
+            close_settings()
+            wait_until("... each bar at its luminance there too", lambda: traces(range(6)))
             # Over the panels at the window's side, all at the widest one's width (D-150, D-170): in the padding
             # at both their edges, the panels one over the other, SPACING apart.
 
@@ -1599,7 +1615,6 @@ try:
 
             # The next launch, in the light theme: the waveform shown and the gamut kept, both checks off; the
             # panels white, the plot on the dark theme's well in both themes, as the histogram's (D-164 (5)).
-            # Then the Settings' choice of the window's other side for the panels (D-170).
             edit_settings(("window", "theme", "light"), ("session", "settingsTab", "5"))
             before = mark = len(log_text())
             app = launch([os.path.join(bars_dir, "bars.pfm")], log)
@@ -1616,16 +1631,6 @@ try:
                 return bool((np.abs(part[:, :3] - value) <= 3).all())
             white_panel = round(255 * round(75 * 2.55) / 255 + 0xd0 * (1 - round(75 * 2.55) / 255))
             wait_until(f"... on a white panel at 75 % over the light background ({white_panel})", lambda: panel_is(white_panel))
-            dialog = open_settings()
-            time.sleep(0.5)
-            for key in ("Tab",) * 6 + ("Down",):  # Color & HDR's last row, its second choice
-                xdotool("key", key)
-                time.sleep(0.05)
-            apply_settings(dialog)
-            wait_until("the Settings' other side for the panels: at the window's right, saved",
-                       lambda: stored(r"(?m)^waveformSide=opposite$") and (placed() or [None])[0] == "opposite")
-            close_settings()
-            wait_until("... each bar at its luminance there too", lambda: traces(range(6)) and panel_is(white_panel))
             xdotool("key", "shift+k")
             wait_until("Shift+K: the gamut chosen before, sRGB", lambda: "| Outside gamut sRGB |" in (panels(before) or ""))
             with open(settings_file, encoding="utf-8") as f:
@@ -1633,16 +1638,16 @@ try:
             xdotool("key", "shift+c")
             wait_until("False Color with the rest", lambda: (panels(before) or "").startswith("Waveform | Above"))
             restore_defaults()
-            wait_until("Restore Defaults, applied, turns the three off",
+            wait_until("Restore Defaults, applied, turns the three off, their panels at the right again (D-171)",
                        lambda: panels(before) == "none" and stored(r"(?m)^showWaveform=false$") and share(5, CYAN) == 0
-                       and stored(r"(?m)^waveformSide=panels$"))
+                       and stored(r"(?m)^waveformSide=opposite$"))
             close_settings()
             xdotool("key", "q")
             app.wait(15)
             with open(settings_file, "w", encoding="utf-8") as f:
                 f.write(kept)
             edit_settings(("window", "theme", "system"), ("color", "showWaveform", "false"), ("color", "gamutTarget", "p3"),
-                          ("color", "waveformSide", "panels"))
+                          ("color", "waveformSide", "opposite"))
 
             # In the comparison (D-140): B the bars in the other order.
             if "--compare" in subprocess.run([exe, "--help"], capture_output=True, text=True,

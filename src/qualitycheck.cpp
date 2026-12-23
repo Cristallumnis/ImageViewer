@@ -1,7 +1,7 @@
 // ViewerWindow: the HDR quality checks (O7; D-147 (6), D-169), the glue of FalseColor and Waveform.
 // False Color and the Gamut Warning are drawn on the image by the renderer; their legend and the waveform
-// are two panels in one texture, over the information panel and the color picker's (D-150) or, as the
-// Settings choose, at the window's other side (D-170). All three measure what the file holds, before
+// are two panels in one texture, at the window's right or, as the Settings choose, over the information panel
+// and the color picker's at its left (D-150, D-170, D-171). All three measure what the file holds, before
 // exposure and tone mapping, of the image alone or of the two compared (D-140), but in the comparison's
 // difference, whose colours already mean ΔE.
 #include "viewer.h"
