@@ -13,7 +13,7 @@
 
 ## Download
 
-Get the latest version from [Releases](https://github.com/njardim/ImageViewer/releases):
+Get the latest version from [Releases](https://github.com/Cristallumnis/ImageViewer/releases):
 
 | System | Package | Requirements |
 |---|---|---|
@@ -21,7 +21,7 @@ Get the latest version from [Releases](https://github.com/njardim/ImageViewer/re
 | macOS (Apple silicon) | `ImageViewer-<version>-macos-arm64.dmg` — drag `ImageViewer.app` to Applications | macOS 14.4 or later |
 | Linux x64 | `ImageViewer-<version>-linux-x64.tar.gz` — extract and run `bin/ImageViewer` | glibc 2.39 (Ubuntu 24.04 or newer distributions), X11 or XWayland, `libopengl0`, `libegl1`, `libxcb-cursor0` |
 
-`SHA256SUMS` lists the checksums of the packages. Each package is built and tested by CI on a clean machine, and on public releases it carries a GitHub build provenance attestation (`gh attestation verify <file> --repo njardim/ImageViewer`).
+`SHA256SUMS` lists the checksums of the packages. Each package is built and tested by CI on a clean machine, and on public releases it carries a GitHub build provenance attestation (`gh attestation verify <file> --repo Cristallumnis/ImageViewer`).
 
 The packages are **not signed yet**:
 - **Windows:** SmartScreen asks for confirmation. Choose *More info → Run anyway*.

@@ -638,7 +638,7 @@ jobs:
             packages/ImageViewer-*.tar.gz
 
       # Each package's bill of materials, attested against the package (D-67): verify with
-      # "gh attestation verify <package> -R njardim/ImageViewer --predicate-type https://spdx.dev/Document/v2.3".
+      # "gh attestation verify <package> -R Cristallumnis/ImageViewer --predicate-type https://spdx.dev/Document/v2.3".
       - name: Bill of materials attestation (Windows)
         if: ${{ !github.event.repository.private }}
         uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0

@@ -678,7 +678,7 @@ def sbom(installed, path, version):
     Qt's modules. Attested with the package in a release (D-67)."""
     qt = read(os.path.join(ROOT, "packaging", "qt-version.txt")).strip()
     packages = [{"SPDXID": "SPDXRef-imageviewer", "name": "ImageViewer", "versionInfo": version,
-                 "supplier": "Organization: Cristallumnis", "downloadLocation": "git+https://github.com/njardim/ImageViewer",
+                 "supplier": "Organization: Cristallumnis", "downloadLocation": "git+https://github.com/Cristallumnis/ImageViewer",
                  "licenseConcluded": "Apache-2.0", "licenseDeclared": "Apache-2.0", "copyrightText": "NOASSERTION",
                  "filesAnalyzed": False}]
     relationships = [{"spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES",
@@ -724,7 +724,7 @@ def sbom(installed, path, version):
     created = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     document = {"spdxVersion": "SPDX-2.3", "dataLicense": "CC0-1.0", "SPDXID": "SPDXRef-DOCUMENT",
                 "name": f"ImageViewer-{version}-{triplet}",
-                "documentNamespace": f"https://github.com/njardim/ImageViewer/spdx/{spdx_id(version)}/{triplet}/{uuid.uuid4()}",
+                "documentNamespace": f"https://github.com/Cristallumnis/ImageViewer/spdx/{spdx_id(version)}/{triplet}/{uuid.uuid4()}",
                 "creationInfo": {"created": created, "creators": ["Tool: scripts/audit_dependencies.py"]},
                 "packages": packages, "relationships": relationships}
     with open(path, "w", encoding="utf-8") as f:

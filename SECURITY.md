@@ -6,7 +6,7 @@ libraries that read them are treated as part of the attack surface.
 ## Reporting a vulnerability
 
 **Do not open a public issue.** Report it privately through GitHub:
-[Security › Report a vulnerability](https://github.com/njardim/ImageViewer/security/advisories/new).
+[Security › Report a vulnerability](https://github.com/Cristallumnis/ImageViewer/security/advisories/new).
 Include the version (`ImageViewer --version`), the system, and a file or steps that reproduce it.
 
 - Acknowledgement within **3 working days**.
@@ -80,8 +80,8 @@ Decision D-67 in [`docs/PLAN.md`](docs/PLAN.md) has the details and the reasons.
   materials (the release does not carry it as a separate file, D-74):
 
   ```
-  gh attestation verify ImageViewer-0.8-linux-x64.tar.gz -R njardim/ImageViewer
-  gh attestation verify ImageViewer-0.8-linux-x64.tar.gz -R njardim/ImageViewer \
+  gh attestation verify ImageViewer-0.8-linux-x64.tar.gz -R Cristallumnis/ImageViewer
+  gh attestation verify ImageViewer-0.8-linux-x64.tar.gz -R Cristallumnis/ImageViewer \
     --predicate-type https://spdx.dev/Document/v2.3 --format json
   ```
 - **Code scanning.** CodeQL analyses the C++ and the workflows; OpenSSF Scorecard grades the

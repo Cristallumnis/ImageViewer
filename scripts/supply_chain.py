@@ -30,7 +30,7 @@ GM_RSS = "https://sourceforge.net/projects/graphicsmagick/rss?path=/graphicsmagi
 SVG_PORT = os.path.join(PORTS, "imageviewer-svg")
 CRATES_IO = "https://crates.io/api/v1/crates"
 RUST = "https://github.com/rust-lang/rust"
-USER_AGENT = "ImageViewer-dependency-audit (https://github.com/njardim/ImageViewer)"  # crates.io asks for a contact
+USER_AGENT = "ImageViewer-dependency-audit (https://github.com/Cristallumnis/ImageViewer)"  # crates.io asks for a contact
 
 
 def data_lines(path):
