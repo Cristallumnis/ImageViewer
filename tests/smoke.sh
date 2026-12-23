@@ -283,6 +283,63 @@ check blend.png 'frames: +3, loops 2, ms 50 60 70$' "APNG loop count"
 # GIF loops as browsers play them: no NETSCAPE block once, a count N (repeats) N + 1 times.
 check noloop.gif 'frames: +3, loops 1, ' "GIF without a loop count plays once"
 check loop2.gif 'frames: +3, loops 3, ' "GIF loop count 2 plays 3 times"
+# Frames drawn over the previous ones as browsers draw them (the review before 1.6): a transparent pixel
+# leaves what is there (since 3.1.14 and 3.2.0.3 OpenImageIO made it a hole, in nearly every GIF an editor
+# optimised), a frame disposed of clears its own rectangle only, or brings back what it covered, and the
+# transparent colour may be an index past the palette's end (Pillow writes it for a frame of exactly 64 or
+# 128 colours), at which OpenImageIO took the file for a still image, or refused it. 4x4 pixels: red, then
+# others over it. Our patch of OpenImageIO (docs/PLAN.md section 15), which only CI builds.
+gifs="$(mktemp -d)"
+python3 - "$gifs" <<'PY'
+import struct, sys
+RED, GREEN, BLUE, HOLE = range(4)
+PALETTE = bytes([255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255])
+def frame(rows, x=0, y=0, dispose=0, transparent=None, palette=b'', bits=2):
+    pixels = [p for row in rows for p in row]
+    clear, codes = 1 << bits, []
+    for i, p in enumerate(pixels):  # LZW that never grows its codes: its table cleared every two pixels
+        codes += [clear, p] if i % 2 == 0 else [p]
+    value = length = 0
+    for code in codes + [clear + 1]:
+        value |= code << length
+        length += bits + 1
+    data = value.to_bytes((length + 7) // 8, 'little')
+    control = struct.pack('<BBBBHBB', 0x21, 0xf9, 4, dispose << 2 | (transparent is not None), 10, transparent or 0, 0)
+    flags = 0x80 | (len(palette) // 3).bit_length() - 2 if palette else 0
+    return control + b',' + struct.pack('<HHHHB', x, y, len(rows[0]), len(rows), flags) + palette + bytes([bits, len(data)]) + data + b'\0'
+def gif(name, *frames):
+    loop = b'\x21\xff\x0bNETSCAPE2.0\x03\x01\0\0\0'
+    head = b'GIF89a' + struct.pack('<HHBBB', 4, 4, 0xf1, 0, 0) + PALETTE + loop
+    open(f'{sys.argv[1]}/{name}.gif', 'wb').write(head + b''.join(frames) + b';')
+full = lambda c: [[c] * 4] * 4
+corner = [[HOLE] * 4, [HOLE] * 4, [HOLE] * 4, [HOLE] * 3 + [BLUE]]
+gif('hole', frame(full(RED)), frame(corner, transparent=HOLE), frame([[GREEN]]))
+gif('background', frame(full(RED)), frame([[GREEN]], 3, 3, dispose=2), frame([[BLUE]], 2, 2), frame([[GREEN]], dispose=2),
+    frame([[BLUE]], 2, 2))
+gif('previous', frame(full(RED)), frame(full(GREEN), dispose=3), frame([[BLUE]], 3, 3))
+past = [[4] * 4, [4] * 4, [4] * 4, [4] * 3 + [BLUE]]
+gif('past-palette', frame(full(RED)), frame(past, transparent=4, palette=PALETTE, bits=3), frame([[GREEN]]))
+gif('past-palette-first', frame(past, transparent=4, palette=PALETTE, bits=3), frame([[GREEN]]))
+PY
+while IFS='|' read -r name frames pixels what; do
+    out="$("$exe" --info "$gifs/$name.gif" 2>/dev/null || true)"
+    if grep -Eq "^frames: +$frames," <<<"$out" && grep -Eq "^frame px: +$pixels\$" <<<"$out"; then
+        echo "ok   $name.gif: $what"
+    elif [ -n "${CI:-}" ]; then
+        echo "FAIL $name.gif: $what (expected $frames frames, /$pixels/)"
+        echo "$out" | sed 's/^/     /'
+        failures=$((failures + 1))
+    else
+        echo "skip $name.gif: $what (our patch of OpenImageIO, which CI builds)"
+    fi
+done <<'CASES'
+hole|3|1\.000 0\.000 0\.000 \| 1\.000 0\.000 0\.000 \| 0\.000 1\.000 0\.000|a transparent pixel leaves the frame before
+background|5|1\.000 0\.000 0\.000 \| 1\.000 0\.000 0\.000 \| 1\.000 0\.000 0\.000 \| 0\.000 1\.000 0\.000 \| 0\.000 0\.000 0\.000 a=0\.000|a frame disposed of clears its own rectangle, no more
+previous|3|1\.000 0\.000 0\.000 \| 0\.000 1\.000 0\.000 \| 1\.000 0\.000 0\.000|a frame disposed of to what it covered
+past-palette|3|1\.000 0\.000 0\.000 \| 1\.000 0\.000 0\.000 \| 0\.000 1\.000 0\.000|a transparent colour past the palette's end
+past-palette-first|2|0\.000 0\.000 0\.000 a=0\.000 \| 0\.000 1\.000 0\.000|the same in the first frame
+CASES
+rm -rf "$gifs"
 check blend.png 'frame px: +1\.000 0\.000 0\.000 \| 0\.212 0\.216 0\.000 \| 0\.000 0\.000 1\.000$' "APNG blend over the previous frame"
 
 # The decode worker (D-38): GraphicsMagick in its own process, for the long tail. CI requires
@@ -303,6 +360,29 @@ if "$exe" --formats 2>/dev/null | grep -Eq '^pcx \| .* \| GraphicsMagick \| yes 
     check bw.mac 'pixel\[0,0\]: +0 0 0 a=1' "MacPaint black pixel"
     check gm.otb 'pixel\[0,0\]: +0 0 0 a=1' "OTA bitmap black pixel"
     check gm.wpg 'size: +6x4' "WordPerfect graphic dimensions"
+    # A temporary folder whose name the system's code page cannot write, as on Windows under a user's name
+    # in another script (the review before 1.6): GraphicsMagick's paths are in that code page, and the
+    # worker's own folder is in there (MAT and DICOM files are read through a file in it).
+    if said="$(python3 - "$exe" "$data" 2>&1 <<'PY'
+import os, subprocess, sys, tempfile
+with tempfile.TemporaryDirectory() as work:
+    place = os.path.join(work, "\u0141ukasz \u6771\u4eac \u0416")
+    os.mkdir(place)
+    env = dict(os.environ, TMP=place, TEMP=place, TMPDIR=place)
+    for name in ("gm.pcx", "gm.mat", "gray16.dcm"):
+        run = subprocess.run([sys.argv[1], "--info", os.path.join(sys.argv[2], name)], env=env, capture_output=True, timeout=60)
+        if run.returncode != 0 or b"(worker)" not in run.stdout:
+            sys.exit(f"{name}: exit {run.returncode} {run.stdout.decode(errors='replace')[-300:]} {run.stderr.decode(errors='replace')[-300:]}")
+    if os.listdir(place):
+        sys.exit(f"left behind: {len(os.listdir(place))} entries")
+PY
+)"; then
+        echo "ok   decode worker: a temporary folder outside the system's code page"
+    else
+        echo "FAIL decode worker: a temporary folder outside the system's code page"
+        echo "$said" | sed 's/^/     /'
+        failures=$((failures + 1))
+    fi
 else
     echo "skip decode worker: this build has no GraphicsMagick"
 fi
