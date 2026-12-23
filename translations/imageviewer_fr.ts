@@ -363,6 +363,16 @@
         <translation>Barre d’outils</translation>
     </message>
     <message>
+        <source>Display</source>
+        <extracomment>Settings → Color &amp; HDR: the group of how images are put on the display (its output, the tone mapping); a noun, the screen.</extracomment>
+        <translation>Écran</translation>
+    </message>
+    <message>
+        <source>Quality checks</source>
+        <extracomment>Settings → Color &amp; HDR: the group of the checks of an image&apos;s technical quality (altered pixels, Gamut Warning, waveform).</extracomment>
+        <translation>Contrôles de qualité</translation>
+    </message>
+    <message>
         <source>Left</source>
         <comment>window side</comment>
         <extracomment>A side of the window: where the waveform and the legend show.</extracomment>

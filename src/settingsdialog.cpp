@@ -328,27 +328,36 @@ void SettingsDialog::buildUi()
     // After Navigation (the owner, 2026-11-18).
     tabs->addTab(buildToolbarTab(), tr("Toolbar"));
 
-    // Color & HDR
+    // Color & HDR, in two groups (the owner, D-172): how the image is put on this display, then the checks
+    // of what the image holds and of what the display's output alters in it.
     auto *color = new QWidget;
-    auto *colorForm = new QFormLayout(color);
+    auto *colorLayout = new QVBoxLayout(color);
+    //: Settings → Color & HDR: the group of how images are put on the display (its output, the tone mapping); a noun, the screen.
+    auto *displayBox = new QGroupBox(tr("Display"));
+    auto *displayForm = new QFormLayout(displayBox);
     m_output = new QComboBox;
     m_output->addItem(tr("Automatic (HDR when the display supports it)"),
                       int(Renderer::OutputPreference::Automatic));
     m_output->addItem(tr("SDR (sRGB)"), int(Renderer::OutputPreference::Sdr));
     m_output->addItem(tr("HDR10 (PQ)"), int(Renderer::OutputPreference::Hdr10));
-    colorForm->addRow(tr("Display output:"), m_output);
+    displayForm->addRow(tr("Display output:"), m_output);
     m_toneMap = new QCheckBox; // its text names the command's shortcut (refreshShortcutTexts)
-    colorForm->addRow(m_toneMap);
-    m_clipWarning = new QCheckBox; // likewise
-    colorForm->addRow(m_clipWarning);
+    displayForm->addRow(m_toneMap);
+    colorLayout->addWidget(displayBox);
+    //: Settings → Color & HDR: the group of the checks of an image's technical quality (altered pixels, Gamut Warning, waveform).
+    auto *checksBox = new QGroupBox(tr("Quality checks"));
+    auto *checksForm = new QFormLayout(checksBox);
+    // The Gamut Warning's gamut first, so that the two boxes follow each other (the owner, D-172).
     m_gamutTarget = new QComboBox;
     for (const GamutTarget target : {GamutTarget::Srgb, GamutTarget::DisplayP3, GamutTarget::Bt2020})
         m_gamutTarget->addItem(FalseColor::gamutName(target), int(target));
-    m_gamutTargetLabel = new QLabel; // likewise
+    m_gamutTargetLabel = new QLabel; // its text names the command's shortcut (refreshShortcutTexts)
     m_gamutTargetLabel->setBuddy(m_gamutTarget);
-    colorForm->addRow(m_gamutTargetLabel, m_gamutTarget);
+    checksForm->addRow(m_gamutTargetLabel, m_gamutTarget);
+    m_clipWarning = new QCheckBox; // likewise
+    checksForm->addRow(m_clipWarning);
     m_showWaveform = new QCheckBox; // likewise
-    colorForm->addRow(m_showWaveform);
+    checksForm->addRow(m_showWaveform);
     // The first is the side of the other panels, the window's right one in right-to-left languages (D-170).
     m_scopesSide = new QComboBox;
     //: A side of the window: where the waveform and the legend show.
@@ -359,7 +368,9 @@ void SettingsDialog::buildUi()
     m_scopesSide->addItem(rtl ? right : left, int(ScopesSide::Panels));
     m_scopesSide->addItem(rtl ? left : right, int(ScopesSide::Opposite));
     //: Settings → Color & HDR: the window's side (Left, Right) where the waveform's panel and the legend of False Color and the Gamut Warning show.
-    colorForm->addRow(tr("Position of the waveform and the legend:"), m_scopesSide);
+    checksForm->addRow(tr("Position of the waveform and the legend:"), m_scopesSide);
+    colorLayout->addWidget(checksBox);
+    colorLayout->addStretch();
     //: "&&" is shown as a single "&".
     tabs->addTab(color, tr("Color && HDR"));
 
