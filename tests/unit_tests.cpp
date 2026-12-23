@@ -31,6 +31,7 @@
 #include <QMenu>
 #include <QMutex>
 #include <QPainter>
+#include <QScopeGuard>
 #include <QSemaphore>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -46,6 +47,7 @@
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -493,6 +495,60 @@ private Q_SLOTS:
         QVERIFY(m_gallery->contains(QPointF(311 + middle, rect.top() + 4))); // the pointer stays over it
         // Its neighbours unmoved upward: their bottom on the same line.
         QVERIFY(red(hovered, 9, 148) && !red(hovered, 9, 151) && !red(hovered, 9, 51));
+    }
+
+    // Huge images (D-175): over the preload's pixel limit they had no thumbnail (a 181.8-megapixel AVIF,
+    // the owner's). Decoded without the limit now, after all the others, one at a time, and only while the
+    // window decodes nothing of its own; one that cannot be read is not tried again.
+    void hugeImagesComeLastOneAtATime()
+    {
+        const QStringList huge = {m_files.at(0), m_files.at(2)};
+        const QString broken = m_files.at(3);
+        QMutex mutex;
+        QStringList order;
+        int running = 0, runningHuge = 0;
+        bool alone = true;
+        const auto gone = qScopeGuard([this] { cleanup(); }); // before what its decoder refers to
+        m_gallery = std::make_unique<Gallery>(m_settings, m_files, [&](const QString &path, int, qint64 maxPixels) -> std::optional<QImage> {
+            if (maxPixels > 0 && (huge.contains(path) || path == broken))
+                return std::nullopt;
+            const bool large = maxPixels == 0;
+            {
+                const QMutexLocker lock(&mutex);
+                order << path;
+                ++running;
+                runningHuge += large;
+                alone = alone && (!runningHuge || running == 1);
+            }
+            m_gate->pass(path);
+            QThread::msleep(5);
+            const QMutexLocker lock(&mutex);
+            --running;
+            runningHuge -= large;
+            QImage image(4, 4, QImage::Format_RGBA8888_Premultiplied);
+            image.fill(Qt::red);
+            return path == broken ? QImage() : image;
+        });
+        Gallery::Scene shown = scene();
+        shown.maxPixels = 100;
+        shown.decoding = true; // the window reads the image it shows
+        connect(m_gallery.get(), &Gallery::changed, this, [&] { m_gallery->update(shown); });
+        m_gallery->update(shown);
+        QTRY_VERIFY(m_gallery->has(m_files.at(1)) && m_gallery->has(m_files.at(4)));
+        QTest::qWait(50);
+        for (const QString &path : {huge.at(0), huge.at(1), broken})
+            QVERIFY2(m_gate->count(path) == 0 && !m_gallery->has(path), qPrintable(path)); // they wait for the window
+        shown.decoding = false;
+        m_gallery->update(shown);
+        QTRY_VERIFY(m_gallery->idle());
+        for (const QString &path : std::as_const(m_files)) {
+            QVERIFY2(m_gallery->has(path), qPrintable(path));
+            QCOMPARE(m_gate->count(path), 1); // each decoded once
+        }
+        QCOMPARE(order.mid(2), QStringList({huge.at(0), huge.at(1), broken}));
+        QVERIFY(alone);
+        QVERIFY(m_gallery->thumbnail(broken)->image.isNull());
+        QVERIFY(!m_gallery->thumbnail(huge.at(0))->image.isNull());
     }
 
     // The bar in the theme the window gives (the owner, D-164): black at the overlay layers' opacity in

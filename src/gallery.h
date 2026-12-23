@@ -24,6 +24,7 @@
 #include <QThreadPool>
 
 #include <functional>
+#include <optional>
 
 // A gallery thumbnail: sRGB, 8 bits, premultiplied; null when the file is unreadable. The file's
 // size and time say when it was written again since.
@@ -39,17 +40,20 @@ class Gallery : public QObject {
 
 public:
     // `path` decoded to an sRGB image (QImage::Format_RGBA8888_Premultiplied) whose longer side is
-    // at most `pixels`, within `maxPixels` (0: none); null when it cannot be. Runs on the gallery's
-    // own threads.
-    using Decode = std::function<QImage(const QString &path, int pixels, qint64 maxPixels)>;
+    // at most `pixels`; a null image when it cannot be, nothing when it holds more than `maxPixels`
+    // (0: no limit). Runs on the gallery's own threads.
+    using Decode = std::function<std::optional<QImage>(const QString &path, int pixels, qint64 maxPixels)>;
 
     // What the window shows: its logical size and pixel ratio, the current file, the preload's
-    // pixel limit (a huge image is decoded whole before it is reduced), the theme it is drawn in.
+    // pixel limit, whether it decodes an image of its own, the theme it is drawn in. A huge image, one
+    // over that limit, is decoded whole before it is reduced, as long and in as much memory as to show
+    // it: its thumbnail comes after all the others, one at a time, while the window decodes nothing (D-175).
     struct Scene {
         QSizeF window;
         qreal devicePixelRatio = 1.0;
         int current = -1; // index in the files; -1: none
         qint64 maxPixels = 0;
+        bool decoding = false;
         const Theme *theme = &kDarkTheme; // the application's (D-164)
     };
 
@@ -111,7 +115,7 @@ Q_SIGNALS:
 private:
     void startThumbnails();
     void decodeThumbnail(const QString &path);
-    void arrived(const QString &path, const Thumbnail &thumbnail);
+    void arrived(const QString &path, const Thumbnail &thumbnail, bool huge);
     void keep(const QString &path, const Thumbnail &thumbnail);
 
     const Settings &m_settings;
@@ -120,7 +124,8 @@ private:
     Scene m_scene;                       // the last update's
     QHash<QString, Thumbnail> m_thumbnails; // by path
     QSet<QString> m_pending;             // being decoded
-    QStringList m_queue;                 // to decode next, most wanted first
+    QStringList m_queue;                 // to decode next, most wanted first, the huge ones last
+    QSet<QString> m_huge;                // found over the pixel limit: decoded without it, last and alone
     QHash<QString, FileStamp> m_listing; // the latest listing's: a thumbnail read from other content is not kept
     QHash<QString, FileStamp> m_retried; // ...but taken when read twice from the same (the listing was the stale one)
     QList<QRectF> m_slots;               // logical pixels in the texture: where the pointer picks each thumbnail

@@ -61,9 +61,11 @@ ViewerWindow::ViewerWindow(QVulkanInstance *vulkan)
       m_details([](const VectorDetail &job, const std::atomic_bool *cancel) {
           return decodeVectorArea(job.path, job.scale, job.area, cancel);
       }),
-      m_gallery(m_settings, m_files, [](const QString &path, int pixels, qint64 maxPixels) {
+      m_gallery(m_settings, m_files, [](const QString &path, int pixels, qint64 maxPixels) -> std::optional<QImage> {
           // sRGB as on the clipboard; 8 bits, premultiplied in encoded values like every overlay texture.
           const Image image = decodeThumbnailImage(path, pixels, maxPixels);
+          if (image.overPixelLimit)
+              return std::nullopt;
           if (!image.isValid())
               return QImage();
           QImage thumbnail = srgbImage(image).convertToFormat(QImage::Format_RGBA8888_Premultiplied);
@@ -597,11 +599,11 @@ Renderer::Frame ViewerWindow::imageFrame() const
     frame.toneMap = m_settings.toneMap;
     frame.checks = qualityChecks(); // (D-169)
     frame.clipWarning = m_settings.clipWarning && !frame.checks.falseColor; // which shows another image than the one it marks
-    frame.contentPeak = m_image.maxComponent;
-    frame.contentLuminancePeak = m_image.maxLuminance;
     frame.clipColour[0] = float(m_settings.clipColor.redF());
     frame.clipColour[1] = float(m_settings.clipColor.greenF());
     frame.clipColour[2] = float(m_settings.clipColor.blueF());
+    frame.contentPeak = m_image.maxComponent;
+    frame.contentLuminancePeak = m_image.maxLuminance;
     frame.absoluteLuminance = m_image.colour.isAbsolute();
     const QColor background = m_settings.background(activeTheme()); // the theme's own (D-164)
     frame.background[0] = float(background.redF());

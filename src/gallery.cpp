@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 namespace {
 constexpr double kBorder = 8.0;       // between thumbnails and around them
@@ -166,6 +167,7 @@ void Gallery::update(const Scene &scene)
     for (const QString &path : std::as_const(wanted))
         if (needed(path) && !m_pending.contains(path) && !m_queue.contains(path))
             m_queue << path;
+    std::stable_partition(m_queue.begin(), m_queue.end(), [this](const QString &path) { return !m_huge.contains(path); });
     startThumbnails();
 
     const int zoom = this->zoom();
@@ -311,8 +313,11 @@ void Gallery::invalidate()
 
 void Gallery::startThumbnails()
 {
-    while (!m_queue.isEmpty() && m_pending.size() < m_pool.maxThreadCount())
+    while (!m_queue.isEmpty() && m_pending.size() < m_pool.maxThreadCount()) {
+        if (m_huge.contains(m_queue.constFirst()) && (m_scene.decoding || !m_pending.isEmpty()))
+            return; // its turn comes when the window or the last thumbnail is done: update() again
         decodeThumbnail(m_queue.takeFirst());
+    }
 }
 
 void Gallery::decodeThumbnail(const QString &path)
@@ -322,21 +327,29 @@ void Gallery::decodeThumbnail(const QString &path)
     // light: another thumbnail size then decodes nothing again.
     const qreal dpr = m_scene.devicePixelRatio;
     const int pixels = int(std::ceil((Settings::kGalleryThumbnailSizes.back() + Settings::kMaxGalleryEnlargement) * dpr));
-    const qint64 maxPixels = m_scene.maxPixels;
+    const qint64 maxPixels = m_huge.contains(path) ? 0 : m_scene.maxPixels;
     m_pool.start([this, decode = m_decode, path, pixels, dpr, maxPixels] {
         Thumbnail thumbnail;
         thumbnail.devicePixelRatio = dpr;
         const QFileInfo info(path); // before decoding: a file changed meanwhile is decoded again
         thumbnail.fileSize = info.size();
         thumbnail.modified = info.lastModified();
-        thumbnail.image = decode(path, pixels, maxPixels);
-        QMetaObject::invokeMethod(this, [this, path, thumbnail] { arrived(path, thumbnail); }, Qt::QueuedConnection);
+        const std::optional<QImage> image = decode(path, pixels, maxPixels);
+        thumbnail.image = image.value_or(QImage());
+        const bool huge = !image && maxPixels > 0;
+        QMetaObject::invokeMethod(
+            this, [this, path, thumbnail, huge] { arrived(path, thumbnail, huge); }, Qt::QueuedConnection);
     });
 }
 
-void Gallery::arrived(const QString &path, const Thumbnail &thumbnail)
+void Gallery::arrived(const QString &path, const Thumbnail &thumbnail, bool huge)
 {
     m_pending.remove(path);
+    if (huge) { // not decoded: over the pixel limit
+        m_huge.insert(path);
+        Q_EMIT changed(); // asked for again, after the others
+        return;
+    }
     // Kept when it was read from the content the latest listing saw, file by file: a listing made
     // while it was decoded drops only the thumbnails of the files it found changed (a folder that
     // keeps changing, a download beside the images, never holds the others back). Read from other
@@ -382,6 +395,7 @@ void Gallery::forgetChanged(const QHash<QString, FileStamp> &stamps)
         const auto stamp = stamps.constFind(entry.key());
         return stamp == stamps.cend() || stamp->size != entry.value().fileSize || stamp->modified != entry.value().modified;
     });
+    m_huge.removeIf([&stamps](const QString &path) { return !stamps.contains(path); });
     // One being decoded now is checked against these stamps when it arrives (arrived()).
     m_listing = stamps;
     m_retried.removeIf([&stamps](const auto &entry) { return !stamps.contains(entry.key()); });

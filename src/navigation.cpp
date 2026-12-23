@@ -9,6 +9,7 @@
 #include <QCursor>
 #include <QFileInfo>
 #include <QLoggingCategory>
+#include <QScopeGuard>
 #include <QtConcurrent/QtConcurrentRun>
 
 #include <algorithm>
@@ -260,6 +261,11 @@ void ViewerWindow::decodeFinished()
     // its own reference to the pixels alive until the next decode.
     Image image = m_watcher.future().takeResult();
     m_decodeBusy = false;
+    // Nothing more to decode for the window: a huge image's thumbnail has its turn (D-175).
+    const auto idle = qScopeGuard([this] {
+        if (!m_decodeBusy)
+            updateGallery();
+    });
     const QSize redrawn = std::exchange(m_jobRedraw, QSize());
     if (m_jobCancel->load(std::memory_order_relaxed) && !image.isValid()) { // stopped: no longer wanted
         scheduleWork();
@@ -641,7 +647,8 @@ void ViewerWindow::updateGallery()
 {
     if (!m_rendererReady)
         return;
-    m_gallery.update({QSizeF(width(), height()), devicePixelRatio(), m_index, m_cache.maxPreloadPixels(), &activeTheme()});
+    m_gallery.update({QSizeF(width(), height()), devicePixelRatio(), m_index, m_cache.maxPreloadPixels(), m_decodeBusy,
+                      &activeTheme()});
     // A thumbnail's tooltip names the file under the pointer (D-116), which can change while the
     // pointer rests: the wheel scrolls the thumbnails, the next image recentres them, the folder is
     // listed again (D-124). Every such change lays the gallery out again, here: the tooltip shown
