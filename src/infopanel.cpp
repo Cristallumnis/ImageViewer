@@ -221,12 +221,13 @@ void ViewerWindow::updateOverlay()
             fillSecondStage(&frame); // A/B comparison (D-140): one EETF for both, each image its scale
 #endif
             const color::OutputStage stage = Renderer::stageFor(out, frame, &image != &m_image);
-            const double toNits = out.nitsPerUnit;
-            const double peakNits = stage.peak * toNits;
+            // In single precision, as the peak was divided: back to the very value the Output row rounds (D-174).
+            const float toNits = out.nitsPerUnit;
+            const double peakNits = double(stage.peak * toNits);
             if (stage.sourcePeak > stage.peak) {
                 //: nits: candela per square metre, the unit of luminance.
                 QString line = tr("BT.2390 tone mapping from %1 to %2 nits, unchanged up to %3 nits")
-                                   .arg(locale.toString(stage.sourcePeak * toNits, 'f', 0),
+                                   .arg(locale.toString(double(stage.sourcePeak * toNits), 'f', 0),
                                         locale.toString(peakNits, 'f', 0),
                                         locale.toString(color::eetfKneeNits(float(stage.sourcePeak * toNits),
                                                                             float(peakNits)),

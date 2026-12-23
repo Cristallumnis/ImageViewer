@@ -347,14 +347,7 @@ void SettingsDialog::buildUi()
     //: Settings → Color & HDR: the group of the checks of an image's technical quality (altered pixels, Gamut Warning, waveform).
     auto *checksBox = new QGroupBox(tr("Quality checks"));
     auto *checksForm = new QFormLayout(checksBox);
-    // The Gamut Warning's gamut first, so that the two boxes follow each other (the owner, D-172).
-    m_gamutTarget = new QComboBox;
-    for (const GamutTarget target : {GamutTarget::Srgb, GamutTarget::DisplayP3, GamutTarget::Bt2020})
-        m_gamutTarget->addItem(FalseColor::gamutName(target), int(target));
-    m_gamutTargetLabel = new QLabel; // its text names the command's shortcut (refreshShortcutTexts)
-    m_gamutTargetLabel->setBuddy(m_gamutTarget);
-    checksForm->addRow(m_gamutTargetLabel, m_gamutTarget);
-    m_clipWarning = new QCheckBox; // likewise
+    m_clipWarning = new QCheckBox; // its text names the command's shortcut (refreshShortcutTexts)
     checksForm->addRow(m_clipWarning);
     m_showWaveform = new QCheckBox; // likewise
     checksForm->addRow(m_showWaveform);
@@ -369,6 +362,13 @@ void SettingsDialog::buildUi()
     m_scopesSide->addItem(rtl ? left : right, int(ScopesSide::Opposite));
     //: Settings → Color & HDR: the window's side (Left, Right) where the waveform's panel and the legend of False Color and the Gamut Warning show.
     checksForm->addRow(tr("Position of the waveform and the legend:"), m_scopesSide);
+    // The Gamut Warning's gamut last (the owner, D-174).
+    m_gamutTarget = new QComboBox;
+    for (const GamutTarget target : {GamutTarget::Srgb, GamutTarget::DisplayP3, GamutTarget::Bt2020})
+        m_gamutTarget->addItem(FalseColor::gamutName(target), int(target));
+    m_gamutTargetLabel = new QLabel; // its text names the command's shortcut, as the two boxes'
+    m_gamutTargetLabel->setBuddy(m_gamutTarget);
+    checksForm->addRow(m_gamutTargetLabel, m_gamutTarget);
     colorLayout->addWidget(checksBox);
     colorLayout->addStretch();
     //: "&&" is shown as a single "&".
