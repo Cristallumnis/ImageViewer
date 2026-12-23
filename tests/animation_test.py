@@ -234,16 +234,18 @@ try:
                 screen = xvfb.grab(display, shot_path)
                 if screen is None:
                     return None
-                rows = screen[geometry[1]:geometry[1] + 200, centre[0] - 40:centre[0] + 40]
-                dark = (rows.max(axis=2) < 24).sum(axis=1) > 20  # the panels: black at 75 % over #212121
+                rows = screen[geometry[1]:geometry[1] + 200, centre[0] - 40:centre[0] + 40].astype(int)
+                # Rows of background alone (#212121): above the bar, between the two, below the toolbar. A
+                # panel's own rows hold text, which can be dense enough to look like a gap.
+                clear = (abs(rows - 0x21) <= 1).all(axis=(1, 2))
                 runs, start = [], None
-                for y, d in enumerate(list(dark) + [False]):
-                    if d and start is None:
+                for y, c in enumerate(list(clear) + [False]):
+                    if c and start is None:
                         start = y
-                    elif not d and start is not None:
+                    elif not c and start is not None:
                         runs.append((start, y))
                         start = None
-                return runs[1][0] - runs[0][1] if len(runs) >= 2 else None
+                return runs[1][1] - runs[1][0] if len(runs) >= 3 else None
             start = time.monotonic()
             while (gap := gap_below_info_bar()) is None and time.monotonic() - start < DEADLINE_S:
                 time.sleep(POLL_S)
