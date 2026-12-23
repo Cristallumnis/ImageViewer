@@ -283,7 +283,7 @@ check blend.png 'frames: +3, loops 2, ms 50 60 70$' "APNG loop count"
 # GIF loops as browsers play them: no NETSCAPE block once, a count N (repeats) N + 1 times.
 check noloop.gif 'frames: +3, loops 1, ' "GIF without a loop count plays once"
 check loop2.gif 'frames: +3, loops 3, ' "GIF loop count 2 plays 3 times"
-# Frames drawn over the previous ones as browsers draw them (the review before 1.6): a transparent pixel
+# Frames drawn over the previous ones as browsers draw them (D-173): a transparent pixel
 # leaves what is there (since 3.1.14 and 3.2.0.3 OpenImageIO made it a hole, in nearly every GIF an editor
 # optimised), a frame disposed of clears its own rectangle only, or brings back what it covered, and the
 # transparent colour may be an index past the palette's end (Pillow writes it for a frame of exactly 64 or
@@ -321,7 +321,7 @@ past = [[4] * 4, [4] * 4, [4] * 4, [4] * 3 + [BLUE]]
 gif('past-palette', frame(full(RED)), frame(past, transparent=4, palette=PALETTE, bits=3), frame([[GREEN]]))
 gif('past-palette-first', frame(past, transparent=4, palette=PALETTE, bits=3), frame([[GREEN]]))
 PY
-while IFS='|' read -r name frames pixels what; do
+while IFS=';' read -r name frames pixels what; do
     out="$("$exe" --info "$gifs/$name.gif" 2>/dev/null || true)"
     if grep -Eq "^frames: +$frames," <<<"$out" && grep -Eq "^frame px: +$pixels\$" <<<"$out"; then
         echo "ok   $name.gif: $what"
@@ -333,11 +333,11 @@ while IFS='|' read -r name frames pixels what; do
         echo "skip $name.gif: $what (our patch of OpenImageIO, which CI builds)"
     fi
 done <<'CASES'
-hole|3|1\.000 0\.000 0\.000 \| 1\.000 0\.000 0\.000 \| 0\.000 1\.000 0\.000|a transparent pixel leaves the frame before
-background|5|1\.000 0\.000 0\.000 \| 1\.000 0\.000 0\.000 \| 1\.000 0\.000 0\.000 \| 0\.000 1\.000 0\.000 \| 0\.000 0\.000 0\.000 a=0\.000|a frame disposed of clears its own rectangle, no more
-previous|3|1\.000 0\.000 0\.000 \| 0\.000 1\.000 0\.000 \| 1\.000 0\.000 0\.000|a frame disposed of to what it covered
-past-palette|3|1\.000 0\.000 0\.000 \| 1\.000 0\.000 0\.000 \| 0\.000 1\.000 0\.000|a transparent colour past the palette's end
-past-palette-first|2|0\.000 0\.000 0\.000 a=0\.000 \| 0\.000 1\.000 0\.000|the same in the first frame
+hole;3;1\.000 0\.000 0\.000 \| 1\.000 0\.000 0\.000 \| 0\.000 1\.000 0\.000;a transparent pixel leaves the frame before
+background;5;1\.000 0\.000 0\.000 \| 1\.000 0\.000 0\.000 \| 1\.000 0\.000 0\.000 \| 0\.000 1\.000 0\.000 \| 0\.000 0\.000 0\.000 a=0\.000;a frame disposed of clears its own rectangle, no more
+previous;3;1\.000 0\.000 0\.000 \| 0\.000 1\.000 0\.000 \| 1\.000 0\.000 0\.000;a frame disposed of to what it covered
+past-palette;3;1\.000 0\.000 0\.000 \| 1\.000 0\.000 0\.000 \| 0\.000 1\.000 0\.000;a transparent colour past the palette's end
+past-palette-first;2;0\.000 0\.000 0\.000 a=0\.000 \| 0\.000 1\.000 0\.000;the same in the first frame
 CASES
 rm -rf "$gifs"
 check blend.png 'frame px: +1\.000 0\.000 0\.000 \| 0\.212 0\.216 0\.000 \| 0\.000 0\.000 1\.000$' "APNG blend over the previous frame"
@@ -361,7 +361,7 @@ if "$exe" --formats 2>/dev/null | grep -Eq '^pcx \| .* \| GraphicsMagick \| yes 
     check gm.otb 'pixel\[0,0\]: +0 0 0 a=1' "OTA bitmap black pixel"
     check gm.wpg 'size: +6x4' "WordPerfect graphic dimensions"
     # A temporary folder whose name the system's code page cannot write, as on Windows under a user's name
-    # in another script (the review before 1.6): GraphicsMagick's paths are in that code page, and the
+    # in another script (D-173): GraphicsMagick's paths are in that code page, and the
     # worker's own folder is in there (MAT and DICOM files are read through a file in it).
     if said="$(python3 - "$exe" "$data" 2>&1 <<'PY'
 import os, subprocess, sys, tempfile

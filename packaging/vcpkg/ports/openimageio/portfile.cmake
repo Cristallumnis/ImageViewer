@@ -3,6 +3,7 @@ set(PATCHES
     imath-version-guard.patch
     fix-openimageio_include_dir.patch
     fix-openexr-target-missing.patch
+    imageviewer-gif-frames.patch # ours: a GIF's frames over the ones before (docs/PLAN.md section 15, D-173)
 )
 
 if(VCPKG_TARGET_IS_OSX)
