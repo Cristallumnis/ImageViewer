@@ -320,6 +320,9 @@ bool readOiio(std::unique_ptr<OIIO::ImageInput> in, qint64 maxPixels, Decoded *o
     for (int c = firstAlpha; alpha < 0 && c < nch && c < int(spec.channelnames.size()); ++c)
         if (spec.channelnames[std::size_t(c)] == "A")
             alpha = c;
+    const std::string_view format = in->format_name();
+    if (alpha < 0 && nch == 2 && format == "targa") // gray and the attribute bits it declares, named R and G
+        alpha = 1;
     const bool gray = nch < 3;
     const int readChannels = std::max(cmyk ? 4 : gray ? 1 : 3, alpha + 1);
     // Within the limits checkDimensions() sets on the whole image, which is the one over a limit.
@@ -344,6 +347,19 @@ bool readOiio(std::unique_ptr<OIIO::ImageInput> in, qint64 maxPixels, Decoded *o
         }
     }
 
+    // The fourth byte of a 32-bit BMP is unused unless its header says otherwise, and many programs write
+    // a Targa's without declaring it an alpha: zero in every pixel, it is none, and the image is opaque
+    // (D-173), as other viewers show it.
+    if (alpha >= 0 && out->sample == Sample::U8 && (format == "bmp" || format == "targa")) {
+        const unsigned char *a = out->data.get() + alpha;
+        const std::size_t count = std::size_t(w) * std::size_t(h);
+        std::size_t i = 0;
+        while (i < count && a[i * std::size_t(readChannels)] == 0)
+            ++i;
+        if (i == count)
+            alpha = -1;
+    }
+
     out->width = w;
     out->height = h;
     out->channels = readChannels;
@@ -354,7 +370,6 @@ bool readOiio(std::unique_ptr<OIIO::ImageInput> in, qint64 maxPixels, Decoded *o
     // alpha of those comes marked "oiio:UnassociatedAlpha", as asked in oiioConfig()). Other
     // readers keep the file's straight values without always saying so (BMP, DDS, ICO, SGI,
     // JPEG 2000).
-    const std::string_view format = in->format_name();
     out->associatedAlpha = alpha >= 0
                            && (format == "openexr"
                                || ((format == "tiff" || format == "heif")
