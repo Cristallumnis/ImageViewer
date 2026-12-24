@@ -313,9 +313,12 @@ void ViewerWindow::decodeFinished()
         return;
     }
     m_cache.insert(image, limit); // kept only if it is still the current image or a neighbour
-    if (image.isValid() && !hasThumbnailOfItsOwn(image.path)) // its thumbnail from these pixels (D-176)
+    if (image.isValid() && !hasThumbnailOfItsOwn(image.path)) { // its thumbnail from these pixels (D-176)
+        Image still = image;
+        still.animation.reset(); // ended on this thread, never on the gallery's
         m_gallery.decoded(image.path, image.fileSize, image.modified,
-                          [image](int pixels) { return galleryThumbnail(reducedToThumbnail(image, pixels)); });
+                          [still](int pixels) { return galleryThumbnail(reducedToThumbnail(still, pixels)); });
+    }
 #ifdef IMAGEVIEWER_COMPARISON
     secondDecoded(image, limit); // A/B comparison (D-140): B kept until its A shows
 #endif

@@ -91,7 +91,7 @@ inline constexpr qint64 kMaxIccBytes = qint64(1) << 26;
 inline constexpr qint64 kConversionBytesPerPixel = 16;
 
 // One limit for the decodes that run at once (D-111): the image shown or preloaded and the gallery's
-// two thumbnails, each on a thread of its own. fitsInMemory() holds every decode to the budget on
+// thumbnails, each on a thread of its own. fitsInMemory() holds every decode to the budget on
 // its own; through this class what they need together stays within it: a decode whose need does not
 // fit beside the others' waits until they end, in the order they asked, so that thumbnails never
 // pass the image shown. A decode alone is never held back. One that holds memory already and needs

@@ -1,6 +1,7 @@
 #include "convert.h"
 
 #include <QRect>
+#include <QScopeGuard>
 #include <QSemaphore>
 #include <QThread>
 #include <QThreadPool>
@@ -491,15 +492,17 @@ bool reduceFrame(Decoded &dec, const color::Converter &converter, int factor, co
         }
     };
     // This thread, and those of the pool that are idle now.
-    QSemaphore done;
-    int helpers = 0;
-    for (int i = 1; i < (dec.pieces ? dec.pieces->threads() : QThread::idealThreadCount()); ++i) {
-        if (!reductionThreads().tryStart([&] { yieldToTheImageShown(); work(); done.release(); }))
-            break;
-        ++helpers;
+    {
+        QSemaphore done;
+        int helpers = 0;
+        const auto ended = qScopeGuard([&] { done.acquire(helpers); }); // whatever happens: they use what is here
+        for (int i = 1; i < (dec.pieces ? dec.pieces->threads() : QThread::idealThreadCount()); ++i) {
+            if (!reductionThreads().tryStart([&] { yieldToTheImageShown(); work(); done.release(); }))
+                break;
+            ++helpers;
+        }
+        work();
     }
-    work();
-    done.acquire(helpers);
     dec.pieces.reset();
     if (thrown)
         std::rethrow_exception(thrown);
