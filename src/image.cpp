@@ -117,7 +117,23 @@ Image decode(const QString &path, int maxTextureSize, qint64 maxPixels, bool ani
     result.colour = dec.colour;
     result.camera = dec.camera;
     const int firstDurationMs = dec.durationMs;
-    Converted first = convertFrame(dec, *converter, factor, counter.get());
+    Converted first;
+    if (dec.pieces || (options.preview && factor > 1)) { // a thumbnail (D-176)
+        const bool pieces = dec.pieces != nullptr;
+        if (!reduceFrame(dec, *converter, factor, options.cancel, &first)) {
+            if (!pieces || (options.cancel && options.cancel->load(std::memory_order_relaxed))) {
+                result.error = QStringLiteral("cancelled"); // never shown: the caller asked for it
+                return result;
+            }
+            // A piece that cannot be read: the file read whole, which says why or finds another way.
+            qCInfo(lcDecode).noquote() << info.fileName() << "not readable in pieces: read whole";
+            DecodeOptions whole = options;
+            whole.pieces = false;
+            return decode(path, maxTextureSize, maxPixels, animate, whole);
+        }
+    } else {
+        first = convertFrame(dec, *converter, factor, counter.get());
+    }
     const qint64 convertNs = timer.nsecsElapsed();
 
     result.width = first.width;
@@ -288,12 +304,14 @@ Image decodeImage(const QString &path, int maxTextureSize, qint64 maxPixels, boo
     return guardedDecode(path, maxTextureSize, maxPixels, animate, options);
 }
 
-Image decodeThumbnailImage(const QString &path, int side, qint64 maxPixels)
+Image decodeThumbnailImage(const QString &path, int side, qint64 maxPixels, const std::atomic_bool *cancel)
 {
     DecodeOptions options;
     options.maxSide = side;
     options.fill = true;
     options.preview = true;
+    options.pieces = true;
+    options.cancel = cancel;
     return guardedDecode(path, side, maxPixels, false, options);
 }
 
@@ -426,6 +444,7 @@ QList<double> FileSamples::at(QPoint position) const
 
 void shutdownDecoders()
 {
+    stopReductionThreads();
     shutdownOpenImageIO();
 }
 

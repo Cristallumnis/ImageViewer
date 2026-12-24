@@ -64,3 +64,11 @@ struct Converted {
 // (D-169).
 Converted convertFrame(Decoded &dec, const color::Converter &converter, int factor,
                        const HistogramCounter *counter = nullptr);
+
+// A thumbnail (D-176): what convertFrame() gives with `factor`, but the average of each box taken straight
+// from the samples, read in pieces (Decoded::pieces) or whole, and converted once where the colour allows it;
+// never the whole image as floats. Its peaks are the thumbnail's own. False when a piece cannot be read, or
+// once `cancel` is set. Runs on the calling thread and on low-priority threads all thumbnails share.
+bool reduceFrame(Decoded &dec, const color::Converter &converter, int factor, const std::atomic_bool *cancel, Converted *out);
+// Ends those threads (see shutdownDecoders()).
+void stopReductionThreads();

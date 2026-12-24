@@ -165,6 +165,22 @@ public:
     // convention) and straight alpha (0 to 1) per pixel; `rgba` receives linear scRGB, straight.
     void applyCmyk(const float *cmyka, std::size_t pixelCount, float *rgba) const;
 
+    // For a thumbnail (D-176): where apply() is each channel's own curve, then at most one matrix, the
+    // pixels can be averaged between the two, and the matrix is applied once to each average. Not for
+    // HLG, whose OOTF mixes the channels, LittleCMS, ink or Lab.
+    bool separable() const
+    {
+        return m_error.isEmpty() && !m_cmyk && !m_iccTransform && m_lab == Descriptor::Lab::None && m_transfer != Transfer::Hlg;
+    }
+    // Whether the first of the two does nothing.
+    bool linear() const { return m_lut.empty() && m_transfer == Transfer::Linear && !m_curves[0]; }
+    // The first: linear light by a channel's code of 16 bits (3 x 65536, integer sources; null: none), or
+    // from a float.
+    const float *codes() const { return separable() && !m_lut.empty() ? m_lut.data() : nullptr; }
+    float toLinear(int channel, float v) const { return decode(channel, v); }
+    // The second, on one pixel.
+    void toScRgb(float *rgb) const;
+
 private:
     bool initMatrixShaper(const QByteArray &icc, int integerSourceBits);
     float decode(int channel, float v) const; // per-channel transfer, float sources

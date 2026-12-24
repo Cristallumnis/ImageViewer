@@ -11,7 +11,10 @@
 
 #include <QCoreApplication>
 #include <QHash>
+#include <QMutex>
+#include <QPoint>
 #include <QRegularExpression>
+#include <QThread>
 
 #include <algorithm>
 #include <cmath>
@@ -320,13 +323,71 @@ bool seekLargestIcon(OIIO::ImageInput *in)
     return best > 0;
 }
 
+// An image OpenImageIO reads in strips, or in rows of tiles (D-176): one thread at a time reads, the
+// others reduce what they were given.
+class OiioPieces final : public PieceReader {
+public:
+    OiioPieces(std::unique_ptr<OIIO::ImageInput> in, const Decoded &image, OIIO::TypeDesc request)
+        : m_in(std::move(in)), m_request(request), m_tiled(m_in->spec().tile_width > 0)
+    {
+        copyLayout(image, &m_layout);
+        // Whole rows of tiles; whole strips of a TIFF, unless they are long (a file of a single strip is
+        // read on from where the last rows ended). OpenEXR decompresses several blocks of up to 256 rows
+        // at once, on threads of its own: it is given two of the longest.
+        const OIIO::ImageSpec &spec = m_in->spec();
+        const int rows = !m_tiled && m_in->format_name() == std::string_view("openexr") ? 512 : 64;
+        const int unit = std::max(1, m_tiled ? spec.tile_height : spec.get_int_attribute("tiff:RowsPerStrip", 1));
+        m_rows = m_tiled || unit <= kLongStrip ? (std::max(unit, rows) + unit - 1) / unit * unit : rows;
+        m_rows = std::min(m_rows, m_layout.height);
+    }
+
+    Read next(Decoded *piece, QPoint *at) override
+    {
+        copyLayout(m_layout, piece);
+        const std::size_t row = std::size_t(m_layout.width) * std::size_t(m_layout.channels) * std::size_t(m_layout.sampleBytes());
+        piece->data.reset(new unsigned char[row * std::size_t(m_rows)]);
+        const QMutexLocker lock(&m_mutex);
+        if (m_next >= m_layout.height)
+            return Read::End;
+        const int begin = m_next, end = std::min(m_layout.height, begin + m_rows);
+        m_next = end;
+        const OIIO::ImageSpec &spec = m_in->spec();
+        const int subimage = m_in->current_subimage();
+        const bool read = m_tiled
+                              ? m_in->read_tiles(subimage, 0, spec.x, spec.x + spec.width, spec.y + begin, spec.y + end, spec.z,
+                                                 spec.z + 1, 0, m_layout.channels, m_request, piece->data.get())
+                              : m_in->read_scanlines(subimage, 0, spec.y + begin, spec.y + end, spec.z, 0, m_layout.channels,
+                                                     m_request, piece->data.get());
+        if (!read) {
+            libraryError("OpenImageIO:", m_in->geterror()); // logged
+            return Read::Failed;
+        }
+        piece->height = end - begin;
+        *at = QPoint(0, begin);
+        return Read::Piece;
+    }
+
+    int threads() const override { return QThread::idealThreadCount(); }
+
+private:
+    QMutex m_mutex;
+    std::unique_ptr<OIIO::ImageInput> m_in;
+    Decoded m_layout;
+    OIIO::TypeDesc m_request;
+    static constexpr int kLongStrip = 256;
+    const bool m_tiled;
+    int m_rows = 0; // in a piece
+    int m_next = 0; // the first row not read yet
+};
+
 // Reads the subimage an opened file is on, the first unless another was sought. With `frames`, a file
 // of several subimages is read as an animation (GIF); `memory`, if the file was opened from memory,
 // then goes to the frame reader.
-// `reducePath` and `reduceSide`: the file and the side of the thumbnail it is read for (readReducedJpeg()).
+// `reducePath` and `reduceSide`: the file and the side of the thumbnail it is read for (readReducedJpeg());
+// with `pieces`, a longer image is left to be read piece by piece (OiioPieces).
 bool readOiio(std::unique_ptr<OIIO::ImageInput> in, qint64 maxPixels, Decoded *out, QString *error,
               std::unique_ptr<FrameReader> *frames, std::unique_ptr<OiioMemory> *memory = nullptr,
-              const QString *reducePath = nullptr, int reduceSide = 0)
+              const QString *reducePath = nullptr, int reduceSide = 0, bool pieces = false)
 {
     const OIIO::ImageSpec &spec = in->spec();
     // A deep image (OpenEXR's samples of several depths a pixel) is never read through the flat API:
@@ -384,7 +445,15 @@ bool readOiio(std::unique_ptr<OIIO::ImageInput> in, qint64 maxPixels, Decoded *o
             out->fileHeight = fileHeight;
         }
     }
-    if (!out->data) {
+    // Not a volume, whose slices come together; nor a BMP's or a Targa's alpha, looked at whole below.
+    // Reading a Targa in strips takes longer than reading it whole.
+    pieces = pieces && !out->data && reduceSide > 0 && std::max(w, h) > reduceSide && depth == 1 && format != "targa"
+             && !(format == "bmp" && alpha >= 0);
+    if (pieces) {
+        // As much as the image's own samples: several of OpenImageIO's readers hold them all to give out strips.
+        if (!checkDimensions(w, h, nch, readChannels * out->sampleBytes(), maxPixels, out, error, 1, 0))
+            return false;
+    } else if (!out->data) {
         if (!checkDimensions(w, h, nch, readChannels * out->sampleBytes(), maxPixels, out, error, depth))
             return false;
         const qint64 pixels = qint64(w) * h * depth;
@@ -398,7 +467,7 @@ bool readOiio(std::unique_ptr<OIIO::ImageInput> in, qint64 maxPixels, Decoded *o
     // The fourth byte of a 32-bit BMP is unused unless its header says otherwise, and many programs write
     // a Targa's without declaring it an alpha: zero in every pixel, it is none, and the image is opaque
     // (D-173), as other viewers show it.
-    if (alpha >= 0 && out->sample == Sample::U8 && (format == "bmp" || format == "targa")) {
+    if (alpha >= 0 && out->sample == Sample::U8 && (format == "bmp" || format == "targa")) { // out->data is set
         const unsigned char *a = out->data.get() + alpha;
         const std::size_t count = std::size_t(w) * std::size_t(h);
         std::size_t i = 0;
@@ -437,6 +506,10 @@ bool readOiio(std::unique_ptr<OIIO::ImageInput> in, qint64 maxPixels, Decoded *o
     out->codec = QStringLiteral("OpenImageIO/%1").arg(QString::fromUtf8(in->format_name()));
     out->camera = cameraFromOiio(spec);
     describeOiio(spec, !out->isInteger(), in->format_name(), &out->colour);
+    if (pieces) {
+        out->pieces = std::make_unique<OiioPieces>(std::move(in), *out, request);
+        return true;
+    }
     if (frames) {
         const int durationMs = oiioFrameDurationMs(spec);
         // Loops as browsers play a GIF: without a NETSCAPE block once, with a count N (the
@@ -458,7 +531,7 @@ bool readOiio(std::unique_ptr<OIIO::ImageInput> in, qint64 maxPixels, Decoded *o
 } // namespace
 
 bool decodeWithOiio(const QString &path, const Format *format, qint64 maxPixels, Decoded *out, QString *error,
-                    std::unique_ptr<FrameReader> *frames, int thumbnailSide)
+                    std::unique_ptr<FrameReader> *frames, int thumbnailSide, bool pieces)
 {
     if (frames && format) { // an animation: read from memory, see OiioMemory
         QByteArray bytes;
@@ -535,7 +608,7 @@ bool decodeWithOiio(const QString &path, const Format *format, qint64 maxPixels,
                 (void)OIIO::geterror(); // another ink set: the RGB opened first
         }
     }
-    return readOiio(std::move(in), maxPixels, out, error, frames, nullptr, &path, thumbnailSide);
+    return readOiio(std::move(in), maxPixels, out, error, frames, nullptr, &path, thumbnailSide, pieces && !frames);
 }
 
 // Whether this build's OpenImageIO reads HEIF from memory (3.x; 2.4 only from a file).

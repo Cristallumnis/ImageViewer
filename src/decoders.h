@@ -17,6 +17,21 @@
 #include <memory>
 #include <string>
 
+struct Decoded;
+
+// An image handed over piece by piece, strips or tiles, for a thumbnail (D-176): each piece is reduced as
+// soon as it is read, so that the whole image is never in memory. Several threads ask for pieces at once.
+class PieceReader {
+public:
+    enum class Read { Piece, End, Failed };
+    virtual ~PieceReader() = default;
+    // The next piece, in the image's own layout (copyLayout()), and where its first pixel lies in the
+    // image; the pieces together cover it, each pixel once.
+    virtual Read next(Decoded *piece, QPoint *at) = 0;
+    // How many threads can read or convert a piece at once.
+    virtual int threads() const = 0;
+};
+
 // Decoder output before colour conversion: interleaved samples in their native type.
 struct Decoded {
     enum class Sample { U8, U16, F16, F32 };
@@ -31,6 +46,7 @@ struct Decoded {
     bool cmyk = false;             // channels 0 to 3 are cyan, magenta, yellow and black ink (an ICC CMYK source)
     bool inkInverted = false;      // ...stored as 1 - ink (Adobe's JPEG and Photoshop's convention)
     std::unique_ptr<unsigned char[]> data; // not zero-filled: every byte is written by the reader
+    std::unique_ptr<PieceReader> pieces;   // instead of `data`, where DecodeOptions::pieces allows it
     int bits = 0;                  // significant bits per sample (informative)
     int orientation = 1;
     color::Descriptor colour;
@@ -169,13 +185,16 @@ public:
 // `scale` > 0 instead, only `area` of it, in pixels of the document drawn at `scale` (the zoom's
 // detail, D-93): a whole number of pixels from an origin that may fall between two (D-94).
 // Setting `cancel` during a decode in a worker process (SVG, GraphicsMagick) ends that process,
-// and the decode fails (D-93).
+// and the decode fails (D-93); so does the reduction of an image that comes in pieces (D-176).
 struct DecodeOptions {
     int maxSide = 0;
     bool fill = false;
     // A thumbnail: a camera RAW file's own embedded preview, when it has one of at least `maxSide`
-    // pixels on its longer side, rather than the raw data developed (the owner, D-100).
+    // pixels on its longer side, rather than the raw data developed (the owner, D-100); a JPEG or a
+    // JPEG 2000 image read at a fraction of its size (D-111, D-176).
     bool preview = false;
+    // ...and an image longer than `maxSide` may come in pieces (Decoded::pieces, D-176).
+    bool pieces = false;
     QSize view;
     double scale = 0.0;
     QRectF area;
@@ -209,13 +228,15 @@ void shutdownOpenImageIO();
 // Shared by the back ends (decoders.cpp, oiio.cpp, codecs.cpp).
 // Refuses a decode that would need more than ~60 % of physical memory (*error says why), and
 // reserves what it needs of that budget for this thread's decode (DecodeMemory), waiting for the
-// decodes that run beside it unless `mayWait` is false.
-bool fitsInMemory(qint64 pixels, int nativeBytesPerPixel, QString *error, bool mayWait = true);
+// decodes that run beside it unless `mayWait` is false. `conversionBytesPerPixel`: 0 for an image
+// that comes in pieces, which is converted and reduced at once (D-176).
+bool fitsInMemory(qint64 pixels, int nativeBytesPerPixel, QString *error, bool mayWait = true,
+                  qint64 conversionBytesPerPixel = kConversionBytesPerPixel);
 // What every back end checks before it reads a pixel (D-38): dimensions within kMaxPixels, a
 // volume's slices included (*error otherwise, naming `channels`); the pixel limit asked for
 // (out->overLimit otherwise); fitsInMemory() for every slice. Any 32-bit dimension is safe.
 bool checkDimensions(qint64 width, qint64 height, int channels, int nativeBytesPerPixel, qint64 maxPixels, Decoded *out,
-                     QString *error, qint64 depth = 1);
+                     QString *error, qint64 depth = 1, qint64 conversionBytesPerPixel = kConversionBytesPerPixel);
 // That ~60 % of physical memory, in bytes (0 if unknown).
 qint64 decodeMemoryBudget();
 // "damaged, truncated or unsupported <format> file", for every back end.
@@ -252,9 +273,11 @@ bool readWholeFile(const QString &path, QByteArray *bytes, QString *error);
 // oiio.cpp: the OpenImageIO back end.
 // A file through OpenImageIO; with `frames`, `format` is the animated format the content was
 // recognised as (GIF), whose frames after the first go to *frames.
-// With `thumbnailSide` > 0 (a thumbnail of that side), a JPEG's pixels are read reduced (D-111).
+// With `thumbnailSide` > 0 (a thumbnail of that side), a JPEG's pixels are read reduced (D-111), and
+// a JPEG 2000 image's (D-176); with `pieces`, a longer image may come in strips or rows of tiles
+// (Decoded::pieces, D-176).
 bool decodeWithOiio(const QString &path, const Format *format, qint64 maxPixels, Decoded *out, QString *error,
-                    std::unique_ptr<FrameReader> *frames = nullptr, int thumbnailSide = 0);
+                    std::unique_ptr<FrameReader> *frames = nullptr, int thumbnailSide = 0, bool pieces = false);
 // OpenImageIO on a file in memory; `name` only tells it the format (e.g. "frame.png").
 bool decodeOiioMemory(QByteArrayView bytes, const char *name, Decoded *out, QString *error, qint64 maxPixels = 0);
 // Whether this build's OpenImageIO reads HEIF from memory (3.x; 2.4 only from a file).
@@ -305,6 +328,9 @@ bool heifSequencesAvailable();
 // or libheif is not linked. OpenImageIO reads no ICC profile from these files, and no nclx box
 // when an ICC profile is also there.
 bool describeHeifStill(QByteArrayView bytes, color::Descriptor *d);
+// An AVIF still made of a grid of tiles, longer than `side`, tile by tile (Decoded::pieces, D-176), its
+// colour as describeHeifStill() gives it. False, and the file is read whole, for any other.
+bool openHeifTiles(QByteArray bytes, int side, qint64 maxPixels, Decoded *out);
 bool decodeHeifSequence(QByteArray bytes, qint64 maxPixels, Decoded *out, QString *error,
                         std::unique_ptr<FrameReader> *frames);
 

@@ -4,9 +4,12 @@
 // still image comes from libheif too: OpenImageIO reads no ICC profile from HEIF files.
 #include "decoders.h"
 
+#include <QThread>
+
 #include <algorithm>
 #include <cstring>
 #include <memory>
+#include <vector>
 
 #ifdef IMAGEVIEWER_HAVE_LIBHEIF
 #include <libheif/heif.h>
@@ -14,6 +17,7 @@
 #if LIBHEIF_HAVE_VERSION(1, 23, 0) // sequences, repetitions, nclx passthrough
 #define IMAGEVIEWER_HEIF_SEQUENCES
 #include <libheif/heif_sequences.h>
+#include <libheif/heif_tiling.h>
 #endif
 #endif
 #endif
@@ -82,6 +86,17 @@ bool describeImage(const heif_image *image, Descriptor *d)
 
 using ImagePtr = std::unique_ptr<heif_image, decltype(&heif_image_release)>;
 
+// Samples of `bits` significant bits (10 or 12), little endian, widened to the full 16-bit range.
+void widen(const uint8_t *from, std::size_t rowBytes, int bits, unsigned char *to)
+{
+    const quint32 max = (quint32(1) << bits) - 1;
+    for (std::size_t i = 0; i < rowBytes; i += 2) {
+        const quint32 v = std::min<quint32>(quint32(from[i]) | quint32(from[i + 1]) << 8, max);
+        const quint16 wide = quint16((v * 65535u + max / 2) / max);
+        std::memcpy(to + i, &wide, 2);
+    }
+}
+
 // The frames of an AVIF sequence at their native depth (8 bits, or 10 and 12 widened to
 // 16), straight alpha unless the file says otherwise. libheif plays the media once
 // (its edit list ignored); the Animation class loops.
@@ -134,13 +149,7 @@ public:
                 std::memcpy(to, from, rowBytes);
                 continue;
             }
-            // 10 or 12 significant bits, little endian, widened to the full 16-bit range.
-            const quint32 max = (quint32(1) << bits) - 1;
-            for (std::size_t i = 0; i < rowBytes; i += 2) {
-                const quint32 v = std::min<quint32>(quint32(from[i]) | quint32(from[i + 1]) << 8, max);
-                const quint16 wide = quint16((v * 65535u + max / 2) / max);
-                std::memcpy(to + i, &wide, 2);
-            }
+            widen(from, rowBytes, bits, to);
         }
         const quint64 ticks = heif_image_get_duration(image.get());
         *durationMs = playableMs(double(ticks) * 1000.0 / m_timescale);
@@ -269,6 +278,162 @@ private:
     int m_count = 0;
     int m_loops = 0;
 };
+
+// The tiles of an AVIF still made of a grid of them, decoded on several threads at once (D-176): 54 of
+// 1856 x 1856 in a 180-megapixel photograph. libheif serialises what is decoded through one context, so
+// each thread has its own, all on the same bytes; a tile's own decoding is single-threaded.
+class HeifTiles final : public PieceReader {
+public:
+    // False for an image that is not worth it or not certain to come out as read whole.
+    static std::unique_ptr<HeifTiles> open(QByteArray bytes, int side, qint64 maxPixels, Decoded *out)
+    {
+        std::unique_ptr<HeifTiles> reader(new HeifTiles(std::move(bytes)));
+        return reader->start(side, maxPixels, out) ? std::move(reader) : nullptr;
+    }
+
+    Read next(Decoded *piece, QPoint *at) override
+    {
+        quint32 index = 0;
+        std::unique_ptr<File> file;
+        {
+            const QMutexLocker lock(&m_mutex);
+            if (m_next >= quint64(m_tiling.num_columns) * m_tiling.num_rows)
+                return Read::End;
+            index = quint32(m_next++);
+            if (!m_idle.empty()) {
+                file = std::move(m_idle.back());
+                m_idle.pop_back();
+            }
+        }
+        if (!file)
+            file = File::open(m_bytes);
+        if (!file || !decode(*file, index % m_tiling.num_columns, index / m_tiling.num_columns, piece, at))
+            return Read::Failed;
+        const QMutexLocker lock(&m_mutex);
+        m_idle.push_back(std::move(file));
+        return Read::Piece;
+    }
+
+    int threads() const override { return std::min(QThread::idealThreadCount(), kMostThreads); }
+
+private:
+    // One reading of the file's boxes.
+    struct File {
+        static std::unique_ptr<File> open(const QByteArray &bytes)
+        {
+            auto file = std::make_unique<File>();
+            if (!file->context)
+                return nullptr;
+            heif_context_set_max_decoding_threads(file->context.get(), 0);
+            heif_image_handle *primary = nullptr;
+            if (heif_context_read_from_memory_without_copy(file->context.get(), bytes.constData(), std::size_t(bytes.size()),
+                                                           nullptr).code != heif_error_Ok
+                || heif_context_get_primary_image_handle(file->context.get(), &primary).code != heif_error_Ok)
+                return nullptr;
+            file->handle.reset(primary);
+            return file;
+        }
+        std::unique_ptr<heif_context, decltype(&heif_context_free)> context{heif_context_alloc(), heif_context_free};
+        std::unique_ptr<heif_image_handle, decltype(&heif_image_handle_release)> handle{nullptr, heif_image_handle_release};
+    };
+
+    explicit HeifTiles(QByteArray bytes) : m_bytes(std::move(bytes)) {}
+
+    bool start(int side, qint64 maxPixels, Decoded *out)
+    {
+        std::unique_ptr<File> file = File::open(m_bytes);
+        if (!file || heif_image_handle_get_image_tiling(file->handle.get(), 1, &m_tiling).code != heif_error_Ok)
+            return false;
+        const heif_image_tiling &t = m_tiling;
+        const quint64 tiles = quint64(t.num_columns) * t.num_rows;
+        if (tiles < 2 || std::max(t.image_width, t.image_height) <= quint32(side) || t.tile_width == 0 || t.tile_height == 0
+            || t.number_of_extra_dimensions > 0)
+            return false;
+        // One channel of luminance is described otherwise (OpenImageIO reads it as such).
+        heif_colorspace space = heif_colorspace_undefined;
+        heif_chroma chroma = heif_chroma_undefined;
+        if (heif_image_handle_get_preferred_decoding_colorspace(file->handle.get(), &space, &chroma).code != heif_error_Ok
+            || space == heif_colorspace_monochrome)
+            return false;
+        const int bits = heif_image_handle_get_luma_bits_per_pixel(file->handle.get());
+        const bool alpha = heif_image_handle_has_alpha_channel(file->handle.get());
+        if (bits < 8 || bits > 16 || !describeHandle(file->context.get(), &out->colour))
+            return false;
+        // The image's own limits; then the memory of the tiles decoded at once, as coded and as RGB.
+        QString error; // unused: the file is read whole instead, or refused over the limit
+        const int channels = alpha ? 4 : 3, sampleBytes = bits > 8 ? 2 : 1;
+        if (!checkDimensions(t.image_width, t.image_height, channels, 0, maxPixels, out, &error, 1, 0))
+            return false;
+        const quint64 atOnce = std::min<quint64>(tiles, quint64(threads()));
+        if (qint64(t.tile_width) * t.tile_height > kMaxPixels
+            || !fitsInMemory(qint64(atOnce) * t.tile_width * t.tile_height, 3 * channels * sampleBytes, &error, true, 0))
+            return false;
+        out->width = int(t.image_width);
+        out->height = int(t.image_height);
+        out->sample = bits > 8 ? Decoded::Sample::U16 : Decoded::Sample::U8;
+        out->channels = channels;
+        out->sourceChannels = channels;
+        out->alphaIndex = alpha ? 3 : -1;
+        out->associatedAlpha = alpha && heif_image_handle_is_premultiplied_alpha(file->handle.get());
+        out->bits = bits;
+        out->codec = QStringLiteral("libheif (tiles)");
+        copyLayout(*out, &m_layout);
+        m_idle.push_back(std::move(file));
+        return true;
+    }
+
+    bool decode(const File &file, quint32 column, quint32 row, Decoded *piece, QPoint *at) const
+    {
+        const bool wide = m_layout.sample == Decoded::Sample::U16;
+        const heif_chroma chroma = m_layout.channels == 4
+                                       ? (wide ? heif_chroma_interleaved_RRGGBBAA_LE : heif_chroma_interleaved_RGBA)
+                                       : (wide ? heif_chroma_interleaved_RRGGBB_LE : heif_chroma_interleaved_RGB);
+        heif_image *raw = nullptr;
+        const heif_error result = heif_image_handle_decode_image_tile(file.handle.get(), &raw, heif_colorspace_RGB, chroma,
+                                                                      nullptr, column, row);
+        const ImagePtr image(raw, heif_image_release);
+        if (result.code != heif_error_Ok || !image)
+            return false;
+        const std::size_t pixelBytes = std::size_t(m_layout.channels) * std::size_t(m_layout.sampleBytes());
+        const int width = heif_image_get_width(raw, heif_channel_interleaved);
+        const int height = heif_image_get_height(raw, heif_channel_interleaved);
+        const int bits = heif_image_get_bits_per_pixel_range(raw, heif_channel_interleaved);
+        size_t stride = 0;
+        const uint8_t *plane = heif_image_get_plane_readonly2(raw, heif_channel_interleaved, &stride);
+        if (!plane || width <= 0 || height <= 0 || stride < std::size_t(width) * pixelBytes || bits > 16 || (wide ? bits <= 8 : bits != 8))
+            return false;
+        // Its place in the image, whose first tiles a crop may cut and whose last ones may reach past it.
+        const qint64 left = qint64(column) * m_tiling.tile_width - m_tiling.left_offset;
+        const qint64 top = qint64(row) * m_tiling.tile_height - m_tiling.top_offset;
+        const int x0 = int(std::max<qint64>(left, 0)), y0 = int(std::max<qint64>(top, 0));
+        const int x1 = int(std::min<qint64>(left + width, m_layout.width)), y1 = int(std::min<qint64>(top + height, m_layout.height));
+        if (x0 >= x1 || y0 >= y1)
+            return false;
+        copyLayout(m_layout, piece);
+        piece->width = x1 - x0;
+        piece->height = y1 - y0;
+        const std::size_t rowBytes = std::size_t(piece->width) * pixelBytes;
+        piece->data.reset(new unsigned char[rowBytes * std::size_t(piece->height)]);
+        for (int y = 0; y < piece->height; ++y) {
+            const uint8_t *from = plane + std::size_t(y + y0 - top) * stride + std::size_t(x0 - left) * pixelBytes;
+            unsigned char *to = piece->data.get() + std::size_t(y) * rowBytes;
+            if (wide)
+                widen(from, rowBytes, bits, to);
+            else
+                std::memcpy(to, from, rowBytes);
+        }
+        *at = QPoint(x0, y0);
+        return true;
+    }
+
+    static constexpr int kMostThreads = 8; // each decodes a tile of its own: memory
+    const QByteArray m_bytes; // libheif reads from it without copying
+    Decoded m_layout;
+    heif_image_tiling m_tiling{};
+    QMutex m_mutex; // over what follows
+    std::vector<std::unique_ptr<File>> m_idle;
+    quint64 m_next = 0;
+};
 #endif // IMAGEVIEWER_HEIF_SEQUENCES
 
 } // namespace
@@ -285,6 +450,20 @@ bool describeHeifStill(QByteArrayView bytes, color::Descriptor *d)
 #else
     Q_UNUSED(bytes);
     Q_UNUSED(d);
+    return false;
+#endif
+}
+
+bool openHeifTiles(QByteArray bytes, int side, qint64 maxPixels, Decoded *out)
+{
+#ifdef IMAGEVIEWER_HEIF_SEQUENCES
+    out->pieces = HeifTiles::open(std::move(bytes), side, maxPixels, out);
+    return out->pieces != nullptr;
+#else
+    Q_UNUSED(bytes);
+    Q_UNUSED(side);
+    Q_UNUSED(maxPixels);
+    Q_UNUSED(out);
     return false;
 #endif
 }

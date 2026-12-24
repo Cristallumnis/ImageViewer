@@ -63,6 +63,13 @@ bool decodeWith(Decoder decoder, const QString &path, const Format *format, qint
         QByteArray bytes;
         if (!readWholeFile(path, &bytes, error))
             return false;
+        if (options.pieces) {
+            if (openHeifTiles(bytes, options.maxSide, maxPixels, out))
+                return true;
+            if (out->overLimit)
+                return false;
+            *out = Decoded();
+        }
         if (!decodeOiioMemory(bytes, ("image." + format->suffixes().constFirst().toStdString()).c_str(), out, error, maxPixels))
             return false;
         describeHeifStill(bytes, &out->colour);
@@ -71,7 +78,7 @@ bool decodeWith(Decoder decoder, const QString &path, const Format *format, qint
     // GIF animations are OpenImageIO's subimages; pages of other formats are not frames.
     const bool animatable = frames && format && format->decoder == Decoder::OpenImageIO && (format->capabilities & CanAnimate);
     if (!decodeWithOiio(path, format, maxPixels, out, error, animatable ? frames : nullptr,
-                        options.preview ? options.maxSide : 0))
+                        options.preview ? options.maxSide : 0, options.pieces))
         return false;
     if (out->codec == QLatin1String("OpenImageIO/heif")) {
         QByteArray bytes;
@@ -92,10 +99,10 @@ qint64 decodeMemoryBudget()
     return budget;
 }
 
-bool fitsInMemory(qint64 pixels, int nativeBytesPerPixel, QString *error, bool mayWait)
+bool fitsInMemory(qint64 pixels, int nativeBytesPerPixel, QString *error, bool mayWait, qint64 conversionBytesPerPixel)
 {
     const qint64 budget = decodeMemoryBudget();
-    const qint64 needed = pixels * (nativeBytesPerPixel + kConversionBytesPerPixel);
+    const qint64 needed = pixels * (nativeBytesPerPixel + conversionBytesPerPixel);
     if (budget <= 0 || needed <= budget) {
         DecodeMemory::reserve(needed, budget, mayWait);
         return true;
@@ -107,7 +114,7 @@ bool fitsInMemory(qint64 pixels, int nativeBytesPerPixel, QString *error, bool m
 }
 
 bool checkDimensions(qint64 width, qint64 height, int channels, int nativeBytesPerPixel, qint64 maxPixels, Decoded *out,
-                     QString *error, qint64 depth)
+                     QString *error, qint64 depth, qint64 conversionBytesPerPixel)
 {
     // Each factor is bounded before it is multiplied: two 32-bit dimensions would overflow.
     if (width <= 0 || height <= 0 || depth <= 0 || channels <= 0 || width > kMaxPixels || height > kMaxPixels
@@ -119,7 +126,7 @@ bool checkDimensions(qint64 width, qint64 height, int channels, int nativeBytesP
         out->overLimit = true;
         return false;
     }
-    return fitsInMemory(width * height * depth, nativeBytesPerPixel, error);
+    return fitsInMemory(width * height * depth, nativeBytesPerPixel, error, true, conversionBytesPerPixel);
 }
 
 QString libraryError(const char *library, const std::string &message, const std::string &format)

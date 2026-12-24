@@ -182,8 +182,9 @@ Image decodeImage(const QString &path, int maxTextureSize, qint64 maxPixels = 0,
                   bool fillVector = false, const std::atomic_bool *cancel = nullptr, QSize view = {});
 // A gallery thumbnail: the image (its first frame) reduced to at most `side` pixels, an SVG drawn at
 // exactly that side, a camera RAW file's embedded preview when it has one of that size (the owner,
-// D-100); with `maxPixels` as for decodeImage().
-Image decodeThumbnailImage(const QString &path, int side, qint64 maxPixels);
+// D-100); with `maxPixels` as for decodeImage(). Its peaks are its own, not the image's. Setting `cancel`
+// stops a decode in a worker process, as for decodeImage(), and that of an image read in pieces (D-176).
+Image decodeThumbnailImage(const QString &path, int side, qint64 maxPixels, const std::atomic_bool *cancel = nullptr);
 // Only `area` of a vector image (SVG), in pixels of the document drawn at `scale`: the zoom's
 // detail (D-93). `cancel` as for decodeImage().
 Image decodeVectorArea(const QString &path, double scale, QRectF area, const std::atomic_bool *cancel);

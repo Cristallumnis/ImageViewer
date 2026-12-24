@@ -406,6 +406,15 @@ std::vector<float> buildLuts(F f)
     return lut;
 }
 
+// `p` through the 3x3 matrix `m`, in place.
+inline void applyMatrix(const float *m, float *p)
+{
+    const float r = p[0], g = p[1], b = p[2];
+    p[0] = m[0] * r + m[1] * g + m[2] * b;
+    p[1] = m[3] * r + m[4] * g + m[5] * b;
+    p[2] = m[6] * r + m[7] * g + m[8] * b;
+}
+
 } // namespace
 
 Converter::Converter(const Descriptor &d, int integerSourceBits, bool cmyk) : m_cmyk(cmyk)
@@ -606,13 +615,15 @@ void Converter::apply(float *rgba, std::size_t pixelCount) const
 
     if (m_convertPrimaries) {
         const float *m = m_matrix;
-        for (float *p = rgba; p < end; p += 4) {
-            const float r = p[0], g = p[1], b = p[2];
-            p[0] = m[0] * r + m[1] * g + m[2] * b;
-            p[1] = m[3] * r + m[4] * g + m[5] * b;
-            p[2] = m[6] * r + m[7] * g + m[8] * b;
-        }
+        for (float *p = rgba; p < end; p += 4)
+            applyMatrix(m, p);
     }
+}
+
+void Converter::toScRgb(float *rgb) const
+{
+    if (m_convertPrimaries)
+        applyMatrix(m_matrix, rgb);
 }
 
 float hlgOetf(float e)
@@ -753,13 +764,8 @@ void Encoder::toSourcePrimaries(float *rgb) const
         rgb[0] = rgb[1] = rgb[2] = luminance(rgb[0], rgb[1], rgb[2]);
         return;
     }
-    if (!m_convertPrimaries)
-        return;
-    const float *m = m_matrix;
-    const float r = rgb[0], g = rgb[1], b = rgb[2];
-    rgb[0] = m[0] * r + m[1] * g + m[2] * b;
-    rgb[1] = m[3] * r + m[4] * g + m[5] * b;
-    rgb[2] = m[6] * r + m[7] * g + m[8] * b;
+    if (m_convertPrimaries)
+        applyMatrix(m_matrix, rgb);
 }
 
 float Encoder::encodeChannel(int channel, float v) const
