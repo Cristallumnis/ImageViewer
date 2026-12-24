@@ -1,0 +1,66 @@
+// Decoded samples (decoders.h) into what the renderer takes: linear scRGB, premultiplied, as half
+// floats (D-21), oriented and reduced. Split from image.cpp (D-176).
+#pragma once
+
+#include "decoders.h"
+#include "histogram.h"
+#include "waveform.h"
+
+#include <QtConcurrent/QtConcurrentMap>
+
+#include <algorithm>
+#include <cstring>
+#include <memory>
+#include <type_traits>
+#include <vector>
+
+// Runs fn(range) for consecutive ranges of [0, count) on the global thread pool.
+struct Range {
+    std::size_t begin;
+    std::size_t end;
+    float max;
+    float maxLuminance;
+    std::shared_ptr<Histogram> histogram = {}; // this range's counts (convertFrame())
+};
+
+template <typename Fn>
+void forEachRange(std::size_t count, std::size_t chunk, Fn fn, std::vector<Range> *rangesOut = nullptr)
+{
+    std::vector<Range> ranges;
+    for (std::size_t b = 0; b < count; b += chunk)
+        ranges.push_back({b, std::min(count, b + chunk), 0.0f, 0.0f});
+    QtConcurrent::blockingMap(ranges, fn);
+    if (rangesOut)
+        rangesOut->swap(ranges);
+}
+
+template <typename T>
+float readSample(const unsigned char *p)
+{
+    T v;
+    std::memcpy(&v, p, sizeof v);
+    if constexpr (std::is_same_v<T, quint8>)
+        return v / 255.0f;
+    else if constexpr (std::is_same_v<T, quint16>)
+        return v / 65535.0f;
+    else
+        return float(v); // qfloat16 or float
+}
+
+// The display buffer of one decoded frame.
+struct Converted {
+    std::vector<qfloat16> pixels; // linear scRGB, premultiplied
+    int width = 0;
+    int height = 0;
+    float maxComponent = 0.0f;
+    float maxLuminance = 0.0f;
+    std::shared_ptr<const Histogram> histogram; // with a counter
+    std::shared_ptr<const Waveform> waveform;   // ...likewise
+};
+
+// One fused, parallel pass: native samples -> linear scRGB -> premultiplied half floats; then
+// the orientation, applied once, and the reduction by `factor` (1: none). With a `counter`, the
+// histogram on the way, from the native samples and the converted floats (D-115), and the waveform
+// (D-169).
+Converted convertFrame(Decoded &dec, const color::Converter &converter, int factor,
+                       const HistogramCounter *counter = nullptr);
