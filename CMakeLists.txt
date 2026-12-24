@@ -349,7 +349,7 @@ if(IMAGEVIEWER_UNIT_TESTS)
         src/gallery.h src/gallery.cpp src/slideshow.h src/slideshow.cpp src/detail.h src/detail.cpp
         src/toolbar.h src/toolbar.cpp src/glyphs.h src/glyphs.cpp src/menustyle.h src/menustyle.cpp
         src/colorpicker.h src/colorpicker.cpp src/histogram.h src/histogram.cpp src/color.h src/color.cpp
-        src/falsecolor.h src/falsecolor.cpp src/waveform.h src/waveform.cpp
+        src/falsecolor.h src/falsecolor.cpp src/waveform.h src/waveform.cpp src/convert.h src/convert.cpp
         src/magnifier.h src/magnifier.cpp src/appearance.h src/appearance.cpp
         ${IMAGEVIEWER_COMPARISON_SOURCES}
     )

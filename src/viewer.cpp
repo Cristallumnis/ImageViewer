@@ -61,19 +61,13 @@ ViewerWindow::ViewerWindow(QVulkanInstance *vulkan)
       m_details([](const VectorDetail &job, const std::atomic_bool *cancel) {
           return decodeVectorArea(job.path, job.scale, job.area, cancel);
       }),
-      m_gallery(m_settings, m_files, [](const QString &path, int pixels, qint64 maxPixels) -> std::optional<QImage> {
-          // sRGB as on the clipboard; 8 bits, premultiplied in encoded values like every overlay texture.
-          const Image image = decodeThumbnailImage(path, pixels, maxPixels);
-          if (image.overPixelLimit)
-              return std::nullopt;
-          if (!image.isValid())
-              return QImage();
-          QImage thumbnail = srgbImage(image).convertToFormat(QImage::Format_RGBA8888_Premultiplied);
-          // The file's own size and colour space, for the gallery's tooltip (D-116).
-          thumbnail.setText(QStringLiteral("Size"), QStringLiteral("%1 %2").arg(image.sourceWidth).arg(image.sourceHeight));
-          thumbnail.setText(QStringLiteral("Color"), image.colour.description);
-          return thumbnail;
-      })
+      m_gallery(m_settings, m_files,
+                [](const QString &path, int pixels, qint64 maxPixels, const std::atomic_bool *cancel) -> std::optional<QImage> {
+                    const Image image = decodeThumbnailImage(path, pixels, maxPixels, cancel);
+                    if (image.overPixelLimit)
+                        return std::nullopt;
+                    return galleryThumbnail(image);
+                })
 {
 #if defined(Q_OS_WIN)
     Q_UNUSED(vulkan);

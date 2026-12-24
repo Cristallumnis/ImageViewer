@@ -315,6 +315,32 @@ Image decodeThumbnailImage(const QString &path, int side, qint64 maxPixels, cons
     return guardedDecode(path, side, maxPixels, false, options);
 }
 
+bool hasThumbnailOfItsOwn(const QString &path)
+{
+    const Format *format = detectFormat({}, QFileInfo(path).suffix());
+    return format && (std::strcmp(format->id, "jpeg") == 0 || std::strcmp(format->id, "jpeg2000") == 0
+                      || std::strcmp(format->id, "raw") == 0 || format->decoder == Decoder::Svg);
+}
+
+Image reducedToThumbnail(const Image &image, int side)
+{
+    Image thumbnail = image;
+    thumbnail.animation.reset();
+    thumbnail.histogram.reset();
+    thumbnail.waveform.reset();
+    const int longest = std::max(image.width, image.height);
+    if (!image.isValid() || longest <= side)
+        return thumbnail;
+    try { // runs on a worker thread, like guardedDecode()
+        thumbnail.pixels = std::make_shared<const std::vector<qfloat16>>(
+            downscale(*image.pixels, thumbnail.width, thumbnail.height, (longest + side - 1) / side));
+    } catch (const std::exception &e) {
+        thumbnail.pixels.reset();
+        thumbnail.error = exceptionError(e);
+    }
+    return thumbnail;
+}
+
 Image decodeVectorArea(const QString &path, double scale, QRectF area, const std::atomic_bool *cancel)
 {
     DecodeOptions options;

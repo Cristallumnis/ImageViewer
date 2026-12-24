@@ -132,51 +132,6 @@ std::vector<qfloat16> orient(const std::vector<qfloat16> &src, int &w, int &h, i
     return out;
 }
 
-// Box-filters a premultiplied linear half-float buffer by an integer factor (every gallery
-// thumbnail, and an image over the GPU's texture limit). Row by row: each source row is turned
-// into floats at once (Qt's vectorized conversion), each box's part of it summed in float over
-// at most kBlock pixels, so that the error stays far below a half float's precision whatever
-// the factor, and those sums gathered in double; the last column and row of boxes may be
-// narrower, each divided by its own area.
-std::vector<qfloat16> downscale(const std::vector<qfloat16> &src, int &w, int &h, int factor)
-{
-    constexpr int kBlock = 256;
-    const int sw = w, sh = h;
-    const int ow = (sw + factor - 1) / factor, oh = (sh + factor - 1) / factor;
-    std::vector<qfloat16> out(std::size_t(ow) * oh * 4);
-    forEachRange(std::size_t(oh), 16, [&](const Range &rows) {
-        std::vector<float> line(std::size_t(sw) * 4);
-        std::vector<double> sums(std::size_t(ow) * 4);
-        for (int oy = int(rows.begin); oy < int(rows.end); ++oy) {
-            std::fill(sums.begin(), sums.end(), 0.0);
-            const int y0 = oy * factor, y1 = std::min(sh, y0 + factor);
-            for (int y = y0; y < y1; ++y) {
-                qFloatFromFloat16(line.data(), src.data() + std::size_t(y) * sw * 4, qsizetype(sw) * 4);
-                for (int ox = 0; ox < ow; ++ox) {
-                    const int x1 = std::min(sw, (ox + 1) * factor);
-                    for (int x = ox * factor; x < x1; x += kBlock) {
-                        float s[4] = {0, 0, 0, 0};
-                        const float *p = line.data() + std::size_t(x) * 4;
-                        for (const float *end = line.data() + std::size_t(std::min(x1, x + kBlock)) * 4; p < end; p += 4)
-                            for (int c = 0; c < 4; ++c)
-                                s[c] += p[c];
-                        for (int c = 0; c < 4; ++c)
-                            sums[std::size_t(ox) * 4 + c] += s[c];
-                    }
-                }
-            }
-            for (int ox = 0; ox < ow; ++ox) {
-                const double area = double(y1 - y0) * (std::min(sw, (ox + 1) * factor) - ox * factor);
-                for (int c = 0; c < 4; ++c)
-                    out[(std::size_t(oy) * ow + ox) * 4 + c] = qfloat16(float(sums[std::size_t(ox) * 4 + c] / area));
-            }
-        }
-    });
-    w = ow;
-    h = oh;
-    return out;
-}
-
 // Pixels [range.begin, range.end) into linear scRGB, premultiplied, at `out`: their peaks into the range, and
 // with a `counter` their histogram.
 void convertRange(const Decoded &dec, const color::Converter &converter, const HistogramCounter *counter, Range &range,
@@ -326,6 +281,45 @@ QThreadPool &reductionThreads()
 }
 
 } // namespace
+
+std::vector<qfloat16> downscale(const std::vector<qfloat16> &src, int &w, int &h, int factor)
+{
+    constexpr int kBlock = 256;
+    const int sw = w, sh = h;
+    const int ow = (sw + factor - 1) / factor, oh = (sh + factor - 1) / factor;
+    std::vector<qfloat16> out(std::size_t(ow) * oh * 4);
+    forEachRange(std::size_t(oh), 16, [&](const Range &rows) {
+        std::vector<float> line(std::size_t(sw) * 4);
+        std::vector<double> sums(std::size_t(ow) * 4);
+        for (int oy = int(rows.begin); oy < int(rows.end); ++oy) {
+            std::fill(sums.begin(), sums.end(), 0.0);
+            const int y0 = oy * factor, y1 = std::min(sh, y0 + factor);
+            for (int y = y0; y < y1; ++y) {
+                qFloatFromFloat16(line.data(), src.data() + std::size_t(y) * sw * 4, qsizetype(sw) * 4);
+                for (int ox = 0; ox < ow; ++ox) {
+                    const int x1 = std::min(sw, (ox + 1) * factor);
+                    for (int x = ox * factor; x < x1; x += kBlock) {
+                        float s[4] = {0, 0, 0, 0};
+                        const float *p = line.data() + std::size_t(x) * 4;
+                        for (const float *end = line.data() + std::size_t(std::min(x1, x + kBlock)) * 4; p < end; p += 4)
+                            for (int c = 0; c < 4; ++c)
+                                s[c] += p[c];
+                        for (int c = 0; c < 4; ++c)
+                            sums[std::size_t(ox) * 4 + c] += s[c];
+                    }
+                }
+            }
+            for (int ox = 0; ox < ow; ++ox) {
+                const double area = double(y1 - y0) * (std::min(sw, (ox + 1) * factor) - ox * factor);
+                for (int c = 0; c < 4; ++c)
+                    out[(std::size_t(oy) * ow + ox) * 4 + c] = qfloat16(float(sums[std::size_t(ox) * 4 + c] / area));
+            }
+        }
+    });
+    w = ow;
+    h = oh;
+    return out;
+}
 
 Converted convertFrame(Decoded &dec, const color::Converter &converter, int factor, const HistogramCounter *counter)
 {

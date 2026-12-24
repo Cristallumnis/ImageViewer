@@ -23,6 +23,7 @@
 #include <QStringList>
 #include <QThreadPool>
 
+#include <atomic>
 #include <functional>
 #include <optional>
 
@@ -41,12 +42,15 @@ class Gallery : public QObject {
 public:
     // `path` decoded to an sRGB image (QImage::Format_RGBA8888_Premultiplied) whose longer side is
     // at most `pixels`; a null image when it cannot be, nothing when it holds more than `maxPixels`
-    // (0: no limit). Runs on the gallery's own threads.
-    using Decode = std::function<std::optional<QImage>(const QString &path, int pixels, qint64 maxPixels)>;
+    // (0: no limit). Runs on the gallery's own threads, and may end early once `cancel` is set (stop()).
+    using Decode = std::function<std::optional<QImage>(const QString &path, int pixels, qint64 maxPixels,
+                                                       const std::atomic_bool *cancel)>;
+    // The same thumbnail from an image already decoded; runs on those threads too.
+    using Reduce = std::function<QImage(int pixels)>;
 
     // What the window shows: its logical size and pixel ratio, the current file, the preload's
     // pixel limit, whether it decodes an image of its own, the theme it is drawn in. A huge image, one
-    // over that limit, is decoded whole before it is reduced, as long and in as much memory as to show
+    // over that limit, may be decoded whole before it is reduced, as long and in as much memory as to show
     // it: its thumbnail comes after all the others, one at a time, while the window decodes nothing (D-175).
     struct Scene {
         QSizeF window;
@@ -55,11 +59,13 @@ public:
         qint64 maxPixels = 0;
         bool decoding = false;
         const Theme *theme = &kDarkTheme; // the application's (D-164)
+        // The files whose thumbnails wait for the images the window decodes now, made from them (decoded()).
+        QStringList awaited = {};
     };
 
     // `settings` and `files` are the window's, read at every update; they outlive the gallery.
     Gallery(const Settings &settings, const QStringList &files, Decode decode, QObject *parent = nullptr);
-    ~Gallery() override; // thumbnails not started are not decoded, the running ones are waited for
+    ~Gallery() override; // stop()
 
     // Layout, logical pixels.
     bool wanted() const;              // on in the settings, with files to show
@@ -96,6 +102,10 @@ public:
     int wheel(int angleDelta);        // accumulates the wheel's 1/8 degrees; whole steps turned
     void recentre();                  // the current image to the middle at the next update
 
+    // The window has decoded `path`, read when the file had this size and time: its thumbnail, if the gallery
+    // lacks it, is made from that image and not decoded again (D-176).
+    void decoded(const QString &path, qint64 fileSize, const QDateTime &modified, Reduce reduce);
+
     // After a folder listing: the thumbnails of files not in it, or written again since, go; one
     // being decoded is checked against these stamps when it arrives.
     void forgetChanged(const QHash<QString, FileStamp> &stamps);
@@ -104,7 +114,7 @@ public:
     // For the tests: decoded and waiting, and the thumbnail kept for `path` (none: null image).
     bool idle() const { return m_pending.isEmpty() && m_queue.isEmpty(); }
     bool has(const QString &path) const { return m_thumbnails.contains(path); }
-    void stop(); // the window closes: thumbnails not started are not decoded, the running ones are waited for
+    void stop(); // the window closes: thumbnails not started are not decoded, the running ones end as soon as they can
 
 Q_SIGNALS:
     // Lay it out again (update()): a thumbnail arrived, the hover or the scroll changed.
@@ -113,6 +123,8 @@ Q_SIGNALS:
     void textureChanged(const QImage &image);
 
 private:
+    bool lacks(const QString &path) const; // its thumbnail, or one sharp enough for this screen
+    int decodedPixels() const;             // the longer side thumbnails are decoded at
     void startThumbnails();
     void decodeThumbnail(const QString &path);
     void arrived(const QString &path, const Thumbnail &thumbnail, bool huge);
@@ -138,5 +150,6 @@ private:
     int m_hover = -1;                    // slot under the pointer
     int m_centredOn = -2;                // the file the gallery last centred
     int m_wheel = 0;                     // wheel angle not yet turned into a step (1/8 degrees)
-    QThreadPool m_pool;                  // two threads
+    std::atomic_bool m_cancel = false;   // stop() was called
+    QThreadPool m_pool;                  // two to four threads, at low priority
 };

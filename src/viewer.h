@@ -101,6 +101,9 @@ void drawPanelText(QPainter &painter, const QRectF &rect, int flags, const QStri
                    bool outline);
 QString isolated(const QString &text);
 
+// A reduced image as the gallery takes it (gallery.h), with the texts of its tooltip; null for one that failed.
+QImage galleryThumbnail(const Image &image);
+
 // One step of Zoom In or Zoom Out, and of a wheel notch.
 inline constexpr double kZoomStep = 1.25;
 

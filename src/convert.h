@@ -58,6 +58,14 @@ struct Converted {
     std::shared_ptr<const Waveform> waveform;   // ...likewise
 };
 
+// Box-filters a premultiplied linear half-float buffer by an integer factor (every gallery
+// thumbnail, and an image over the GPU's texture limit). Row by row: each source row is turned
+// into floats at once (Qt's vectorized conversion), each box's part of it summed in float over
+// at most kBlock pixels, so that the error stays far below a half float's precision whatever
+// the factor, and those sums gathered in double; the last column and row of boxes may be
+// narrower, each divided by its own area.
+std::vector<qfloat16> downscale(const std::vector<qfloat16> &src, int &w, int &h, int factor);
+
 // One fused, parallel pass: native samples -> linear scRGB -> premultiplied half floats; then
 // the orientation, applied once, and the reduction by `factor` (1: none). With a `counter`, the
 // histogram on the way, from the native samples and the converted floats (D-115), and the waveform

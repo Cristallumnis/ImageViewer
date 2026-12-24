@@ -18,6 +18,18 @@
 
 Q_LOGGING_CATEGORY(lcNavigation, "imageviewer.navigation", QtWarningMsg)
 
+QImage galleryThumbnail(const Image &image)
+{
+    if (!image.isValid())
+        return {};
+    // sRGB as on the clipboard; 8 bits, premultiplied in encoded values like every overlay texture.
+    QImage thumbnail = srgbImage(image).convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+    // The file's own size and colour space, for the gallery's tooltip (D-116).
+    thumbnail.setText(QStringLiteral("Size"), QStringLiteral("%1 %2").arg(image.sourceWidth).arg(image.sourceHeight));
+    thumbnail.setText(QStringLiteral("Color"), image.colour.description);
+    return thumbnail;
+}
+
 void ViewerWindow::openFile(const QString &path)
 {
     const QFileInfo info(path);
@@ -301,6 +313,9 @@ void ViewerWindow::decodeFinished()
         return;
     }
     m_cache.insert(image, limit); // kept only if it is still the current image or a neighbour
+    if (image.isValid() && !hasThumbnailOfItsOwn(image.path)) // its thumbnail from these pixels (D-176)
+        m_gallery.decoded(image.path, image.fileSize, image.modified,
+                          [image](int pixels) { return galleryThumbnail(reducedToThumbnail(image, pixels)); });
 #ifdef IMAGEVIEWER_COMPARISON
     secondDecoded(image, limit); // A/B comparison (D-140): B kept until its A shows
 #endif
@@ -647,8 +662,12 @@ void ViewerWindow::updateGallery()
 {
     if (!m_rendererReady)
         return;
+    QStringList awaited; // being decoded for the window: their thumbnails come from that (D-176)
+    for (const QString &path : {m_awaitedPath, m_decodeBusy ? m_jobPath : QString()})
+        if (!path.isEmpty() && !hasThumbnailOfItsOwn(path))
+            awaited << path;
     m_gallery.update({QSizeF(width(), height()), devicePixelRatio(), m_index, m_cache.maxPreloadPixels(), m_decodeBusy,
-                      &activeTheme()});
+                      &activeTheme(), awaited});
     // A thumbnail's tooltip names the file under the pointer (D-116), which can change while the
     // pointer rests: the wheel scrolls the thumbnails, the next image recentres them, the folder is
     // listed again (D-124). Every such change lays the gallery out again, here: the tooltip shown
