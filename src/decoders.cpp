@@ -32,7 +32,7 @@ bool decodeWith(Decoder decoder, const QString &path, const Format *format, qint
         QByteArray bytes;
         if (!readWholeFile(path, &bytes, error))
             return false;
-        return decodeCodec(decoder, std::move(bytes), maxPixels, out, error, frames);
+        return decodeCodec(decoder, std::move(bytes), maxPixels, out, error, frames, options.preview);
     }
     case Decoder::Heif: {
         QByteArray bytes;

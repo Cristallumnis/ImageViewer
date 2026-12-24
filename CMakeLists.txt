@@ -188,6 +188,18 @@ elseif(WEBP_INCLUDE_DIR AND WEBP_LIBRARY AND WEBP_DEMUX_LIBRARY)
 elseif(IMAGEVIEWER_REQUIRE_ALL_DECODERS)
     message(FATAL_ERROR "libwebp (with libwebpdemux) not found")
 endif()
+# A JPEG 2000 image read reduced for a thumbnail (jpeg.cpp, D-176): OpenJPEG, the library OpenImageIO
+# reads it with. Without it, it is read whole.
+find_path(OPENJPEG_INCLUDE_DIR openjpeg.h PATH_SUFFIXES openjpeg-2.5)
+find_library(OPENJPEG_LIBRARY NAMES openjp2)
+if(OPENJPEG_INCLUDE_DIR AND OPENJPEG_LIBRARY)
+    target_include_directories(imageviewer PRIVATE ${OPENJPEG_INCLUDE_DIR})
+    target_link_libraries(imageviewer PRIVATE ${OPENJPEG_LIBRARY})
+    target_compile_definitions(imageviewer PRIVATE IMAGEVIEWER_HAVE_OPENJPEG)
+    message(STATUS "JPEG 2000 thumbnails: OpenJPEG ${OPENJPEG_LIBRARY}")
+elseif(IMAGEVIEWER_REQUIRE_ALL_DECODERS)
+    message(FATAL_ERROR "OpenJPEG not found (JPEG 2000 thumbnails)")
+endif()
 # AVIF sequences (heif.cpp): libheif's track API, compiled in from libheif 1.23 on.
 find_package(libheif CONFIG QUIET)
 if(TARGET heif)

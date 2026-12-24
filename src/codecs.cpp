@@ -345,11 +345,15 @@ private:
 // assumes sRGB); an animation's frames come composited by libwebp.
 class WebPFrames final : public FrameReader {
 public:
-    static std::unique_ptr<WebPFrames> open(QByteArray bytes, qint64 maxPixels, Decoded *first, QString *error)
+    // For a `thumbnail`, a still image comes in `first` without a reader of frames (D-176).
+    static std::unique_ptr<WebPFrames> open(QByteArray bytes, qint64 maxPixels, Decoded *first, QString *error,
+                                            bool thumbnail = false)
     {
         std::unique_ptr<WebPFrames> reader(new WebPFrames(std::move(bytes)));
-        if (!reader->start(maxPixels, first, error))
+        if (!reader->start(maxPixels, first, error, thumbnail))
             return nullptr;
+        if (first->data)
+            return reader;
         if (!reader->next(first, &first->durationMs, error)) {
             if (error->isEmpty())
                 *error = damaged("WebP");
@@ -392,7 +396,34 @@ public:
 private:
     explicit WebPFrames(QByteArray bytes) : m_bytes(std::move(bytes)), m_decoder(nullptr, WebPAnimDecoderDelete) {}
 
-    bool start(qint64 maxPixels, Decoded *first, QString *error)
+    // A still image's pixels straight from the decoder: the animation decoder composes them on a canvas of
+    // four channels and copies it out, half of the time. False, with nothing in `first`, for an animation, an
+    // image that does not fill the canvas or one that cannot be read, which go through that decoder.
+    bool readStill(const WebPDemuxer *demux, Decoded *first)
+    {
+        WebPIterator frame;
+        if (WebPDemuxGetI(demux, WEBP_FF_FRAME_COUNT) != 1 || !WebPDemuxGetFrame(demux, 1, &frame))
+            return false;
+        const std::unique_ptr<WebPIterator, void (*)(WebPIterator *)> release(&frame, WebPDemuxReleaseIterator);
+        WebPDecoderConfig config;
+        if (frame.x_offset != 0 || frame.y_offset != 0 || frame.width != m_layout.width || frame.height != m_layout.height
+            || !frame.complete || !WebPInitDecoderConfig(&config))
+            return false;
+        const int channels = m_layout.alphaIndex >= 0 ? 4 : 3;
+        const std::size_t row = std::size_t(m_layout.width) * std::size_t(channels), size = row * std::size_t(m_layout.height);
+        std::unique_ptr<unsigned char[]> pixels(new unsigned char[size]);
+        config.options.use_threads = 1;
+        config.output.colorspace = channels == 4 ? MODE_RGBA : MODE_RGB; // straight alpha
+        config.output.is_external_memory = 1;
+        config.output.u.RGBA = {pixels.get(), int(row), size};
+        if (WebPDecode(frame.fragment.bytes, frame.fragment.size, &config) != VP8_STATUS_OK)
+            return false;
+        first->channels = channels;
+        first->data = std::move(pixels);
+        return true;
+    }
+
+    bool start(qint64 maxPixels, Decoded *first, QString *error, bool thumbnail)
     {
         const QString invalid = damaged("WebP");
         const WebPData data{reinterpret_cast<const uint8_t *>(m_bytes.constData()), std::size_t(m_bytes.size())};
@@ -421,6 +452,18 @@ private:
             WebPDemuxReleaseChunkIterator(&chunk);
         }
 
+        first->width = w;
+        first->height = h;
+        first->sample = Decoded::Sample::U8;
+        first->channels = 4;
+        first->alphaIndex = (flags & ALPHA_FLAG) ? 3 : -1;
+        first->sourceChannels = (flags & ALPHA_FLAG) ? 4 : 3;
+        first->bits = 8;
+        first->codec = QStringLiteral("libwebp");
+        copyLayout(*first, &m_layout);
+        if (thumbnail && readStill(demux.get(), first))
+            return true;
+
         WebPAnimDecoderOptions options;
         if (!WebPAnimDecoderOptionsInit(&options)) {
             *error = invalid;
@@ -434,15 +477,6 @@ private:
             *error = invalid;
             return false;
         }
-        first->width = w;
-        first->height = h;
-        first->sample = Decoded::Sample::U8;
-        first->channels = 4;
-        first->alphaIndex = (flags & ALPHA_FLAG) ? 3 : -1;
-        first->sourceChannels = (flags & ALPHA_FLAG) ? 4 : 3;
-        first->bits = 8;
-        first->codec = QStringLiteral("libwebp");
-        copyLayout(*first, &m_layout);
         return true;
     }
 
@@ -596,7 +630,7 @@ bool codecAvailable(Decoder decoder)
 }
 
 bool decodeCodec(Decoder decoder, QByteArray bytes, qint64 maxPixels, Decoded *out, QString *error,
-                 std::unique_ptr<FrameReader> *frames)
+                 std::unique_ptr<FrameReader> *frames, bool thumbnail)
 {
     switch (decoder) {
 #ifdef IMAGEVIEWER_HAVE_LIBJXL
@@ -611,7 +645,7 @@ bool decodeCodec(Decoder decoder, QByteArray bytes, qint64 maxPixels, Decoded *o
 #endif
 #ifdef IMAGEVIEWER_HAVE_LIBWEBP
     case Decoder::WebP: {
-        std::unique_ptr<WebPFrames> reader = WebPFrames::open(std::move(bytes), maxPixels, out, error);
+        std::unique_ptr<WebPFrames> reader = WebPFrames::open(std::move(bytes), maxPixels, out, error, thumbnail && !frames);
         if (!reader)
             return false;
         if (frames && reader->isAnimated())

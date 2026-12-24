@@ -547,6 +547,23 @@ bool decodeWithOiio(const QString &path, const Format *format, qint64 maxPixels,
         }
         return readOiio(std::move(in), maxPixels, out, error, frames, &memory);
     }
+    // A JPEG 2000 image for a thumbnail, read reduced (D-176): OpenImageIO decodes it whole as it opens it.
+    if (thumbnailSide > 0 && format && std::strcmp(format->id, "jpeg2000") == 0) {
+        QByteArray bytes, icc;
+        QString ignored;
+        if (readWholeFile(path, &bytes, &ignored) && decodeReducedJpeg2000(bytes, thumbnailSide, maxPixels, out, &icc)) {
+            OIIO::ImageSpec spec(out->width, out->height, out->channels,
+                                 out->sample == Decoded::Sample::U8 ? OIIO::TypeDesc::UINT8 : OIIO::TypeDesc::UINT16);
+            spec.attribute("oiio:ColorSpace", "srgb_rec709_scene"); // OpenImageIO's reader's, where no profile says
+            if (!icc.isEmpty())
+                spec.attribute("ICCProfile", OIIO::TypeDesc(OIIO::TypeDesc::UINT8, int(icc.size())), icc.constData());
+            describeOiio(spec, false, "jpeg2000", &out->colour);
+            return true;
+        }
+        if (out->overLimit)
+            return false;
+        *out = Decoded();
+    }
     const std::string name = path.toUtf8().toStdString();
     const OIIO::ImageSpec config = oiioConfig();
     auto in = OIIO::ImageInput::open(name, &config);

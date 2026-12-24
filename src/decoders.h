@@ -339,10 +339,10 @@ bool decodeHeifSequence(QByteArray bytes, qint64 maxPixels, Decoded *out, QStrin
 bool decodeWithQt(const QString &path, const Format *format, qint64 maxPixels, Decoded *out, QString *error);
 
 // codecs.cpp: libjxl, libwebp and Softimage PIC (D-45), which parse the file from memory; APNG
-// is handed to apng.cpp.
+// is handed to apng.cpp. For a `thumbnail`, a WebP still is read without the animation decoder (D-176).
 bool codecAvailable(Decoder decoder);
 bool decodeCodec(Decoder decoder, QByteArray bytes, qint64 maxPixels, Decoded *out, QString *error,
-                 std::unique_ptr<FrameReader> *frames);
+                 std::unique_ptr<FrameReader> *frames, bool thumbnail = false);
 
 // jpeg.cpp: a CMYK JPEG with a CMYK ICC profile, its ink read through libjpeg-turbo (OpenImageIO
 // converts CMYK to RGB itself, without the profile; D-100).
@@ -352,6 +352,12 @@ bool decodeCmykJpeg(const QByteArray &bytes, qint64 maxPixels, Decoded *out, QSt
 // file reads cleanly at that size: the caller then reads it whole.
 std::unique_ptr<unsigned char[]> decodeReducedJpeg(const QByteArray &bytes, int denominator, int components, int width,
                                                    int height);
+
+// ...and a JPEG 2000 image at the smallest of its resolutions that leaves four times `side`, for a thumbnail
+// (D-176), through OpenJPEG: everything but its colour, whose ICC profile goes to *icc (empty: none). False
+// for anything but plain gray, RGB or RGBA samples read without a complaint: the caller then reads the file
+// whole.
+bool decodeReducedJpeg2000(const QByteArray &bytes, int side, qint64 maxPixels, Decoded *out, QByteArray *icc);
 
 // apng.cpp: animated PNG; a PNG without animation control is read as a plain PNG.
 bool decodeApng(QByteArray bytes, qint64 maxPixels, Decoded *out, QString *error,
