@@ -10,6 +10,10 @@
 #include <exception>
 #include <mutex>
 
+#ifdef Q_OS_LINUX
+#include <sys/resource.h> // setpriority()
+#endif
+
 namespace {
 
 // A colour component a half float holds: not finite, none.
@@ -282,6 +286,14 @@ QThreadPool &reductionThreads()
 
 } // namespace
 
+void yieldToTheImageShown()
+{
+#ifdef Q_OS_LINUX
+    static thread_local const bool done = setpriority(PRIO_PROCESS, 0, 10) == 0; // on Linux, 0 is this thread
+    Q_UNUSED(done);
+#endif
+}
+
 std::vector<qfloat16> downscale(const std::vector<qfloat16> &src, int &w, int &h, int factor)
 {
     constexpr int kBlock = 256;
@@ -482,7 +494,7 @@ bool reduceFrame(Decoded &dec, const color::Converter &converter, int factor, co
     QSemaphore done;
     int helpers = 0;
     for (int i = 1; i < (dec.pieces ? dec.pieces->threads() : QThread::idealThreadCount()); ++i) {
-        if (!reductionThreads().tryStart([&] { work(); done.release(); }))
+        if (!reductionThreads().tryStart([&] { yieldToTheImageShown(); work(); done.release(); }))
             break;
         ++helpers;
     }

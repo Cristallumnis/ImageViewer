@@ -8,6 +8,7 @@
 #include <QScopeGuard>
 
 #include "appearance.h"
+#include "convert.h" // yieldToTheImageShown()
 
 #include <QApplication>
 #include <QCursor>
@@ -63,6 +64,7 @@ ViewerWindow::ViewerWindow(QVulkanInstance *vulkan)
       }),
       m_gallery(m_settings, m_files,
                 [](const QString &path, int pixels, qint64 maxPixels, const std::atomic_bool *cancel) -> std::optional<QImage> {
+                    yieldToTheImageShown();
                     const Image image = decodeThumbnailImage(path, pixels, maxPixels, cancel);
                     if (image.overPixelLimit)
                         return std::nullopt;

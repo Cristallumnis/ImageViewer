@@ -78,5 +78,8 @@ Converted convertFrame(Decoded &dec, const color::Converter &converter, int fact
 // never the whole image as floats. Its peaks are the thumbnail's own. False when a piece cannot be read, or
 // once `cancel` is set. Runs on the calling thread and on low-priority threads all thumbnails share.
 bool reduceFrame(Decoded &dec, const color::Converter &converter, int factor, const std::atomic_bool *cancel, Converted *out);
+// The calling thread, one of the gallery's or of those, gives way to the image shown: QThreadPool's priority does
+// so on Windows and macOS, and on Linux nothing (its default scheduler ignores it), where a nice value does.
+void yieldToTheImageShown();
 // Ends those threads (see shutdownDecoders()).
 void stopReductionThreads();
