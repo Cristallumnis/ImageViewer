@@ -19,7 +19,7 @@ Include the version (`ImageViewer --version`), the system, and a file or steps t
 
 - Memory safety or code execution when opening, decoding or displaying a file, a folder or a
   file name (including the decode worker process).
-- A vulnerability in a library the packages ship (OpenImageIO, libjxl, libwebp, libheif, dav1d,
+- A vulnerability in a library the packages ship (OpenImageIO, libjxl, libwebp, libheif, libaom,
   GraphicsMagick, Qt, and the others listed in each package's bill of materials), when ImageViewer
   is affected.
 - File operations (delete, rename, move, trash), "Open with", settings files and command-line

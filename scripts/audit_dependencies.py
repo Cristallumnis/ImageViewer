@@ -113,7 +113,7 @@ BASELINE_PORTS = {
 COMMIT_PORTS = {
     "openimageio": ("https://github.com/AcademySoftwareFoundation/OpenImageIO", "v{v}"),
     "libheif": ("https://github.com/strukturag/libheif", "v{v}"),
-    "dav1d": ("https://github.com/videolan/dav1d", "{v}"),  # VideoLAN's mirror of code.videolan.org
+    "aom": ("https://aomedia.googlesource.com/aom", "v{v}"),
     "expat": ("https://github.com/libexpat/libexpat", "R_{v_}"),
     "minizip-ng": ("https://github.com/zlib-ng/minizip-ng", "{v}"),
     # Overlays for the patches we carry (D-73, docs/PLAN.md section 15), and LibRaw's for building it

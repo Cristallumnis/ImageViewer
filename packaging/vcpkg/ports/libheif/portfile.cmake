@@ -17,8 +17,6 @@ vcpkg_check_features(OUT_FEATURE_OPTIONS FEATURE_OPTIONS
         aom         WITH_AOM_DECODER
         aom         WITH_AOM_ENCODER
         aom         VCPKG_LOCK_FIND_PACKAGE_AOM
-        dav1d       WITH_DAV1D
-        dav1d       VCPKG_LOCK_FIND_PACKAGE_DAV1D
         gdk-pixbuf  WITH_GDK_PIXBUF
         hevc        WITH_X265
         hevc        VCPKG_LOCK_FIND_PACKAGE_X265
@@ -58,8 +56,7 @@ vcpkg_cmake_configure(
         -DPLUGIN_DIRECTORY=  # empty
         # ImageViewer overlay: no HEVC decoder (libde265), see vcpkg.json "$comment".
         -DWITH_LIBDE265=OFF
-        # ImageViewer overlay: dav1d (D-177) linked in, never a plugin libheif would look for on disk.
-        -DWITH_DAV1D_PLUGIN=OFF
+        -DWITH_DAV1D=OFF
         -DWITH_EXAMPLES=OFF
         -DWITH_EXAMPLE_HEIF_THUMB=OFF
         -DWITH_EXAMPLE_HEIF_VIEW=OFF
@@ -76,7 +73,6 @@ vcpkg_cmake_configure(
     MAYBE_UNUSED_VARIABLES
         VCPKG_LOCK_FIND_PACKAGE_AOM
         VCPKG_LOCK_FIND_PACKAGE_Brotli
-        VCPKG_LOCK_FIND_PACKAGE_DAV1D
         VCPKG_LOCK_FIND_PACKAGE_OpenH264
         VCPKG_LOCK_FIND_PACKAGE_OpenJPEG
         VCPKG_LOCK_FIND_PACKAGE_UVG266

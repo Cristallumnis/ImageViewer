@@ -12,10 +12,10 @@
       "features": ["gif", "libheif", "libraw", "openjpeg", "webp"]
     },
     {
-      "$comment": "AVIF only, decoded by dav1d (D-177), an overlay port (packaging/vcpkg/ports/dav1d): 1.5.5. The overlay port (packaging/vcpkg/ports/libheif) drops the default 'hevc' feature (x265 encoder, GPL-2.0) and libde265 (HEVC decoding; HEIC goes through the operating system, D-39).",
+      "$comment": "AVIF only, decoded by libaom, an overlay port (packaging/vcpkg/ports/aom): 3.15.3. The overlay port (packaging/vcpkg/ports/libheif) drops the default 'hevc' feature (x265 encoder, GPL-2.0) and libde265 (HEVC decoding; HEIC goes through the operating system, D-39).",
       "name": "libheif",
       "default-features": false,
-      "features": ["dav1d"]
+      "features": ["aom"]
     },
     {
       "$comment": "Never enable 'fastfloat' or 'threaded': both plugins are GPL-3.0.",
