@@ -77,11 +77,15 @@ fi
 
 # Every other thumbnail (D-176) is the image reduced, read in strips or tiles where the format allows it and
 # reduced before its colour is converted. Its description is the image's, and its first pixel that of the
-# image's first box.
+# image's first box. Outside CI, an older OpenImageIO names sRGB otherwise and opens no TIFF in CIE L*a*b*.
 check_thumbnail() { # file, side, extended regex expected in the --info output, description
     local out whole
-    out="$("$exe" --info --thumbnail "$2" "$data/$1" 2>/dev/null || true)"
-    whole="$("$exe" --info "$data/$1" 2>/dev/null || true)"
+    out="$("$exe" --info --thumbnail "$2" "$data/$1" 2>/dev/null | sed 's/srgb_rec709_scene/sRGB/' || true)"
+    whole="$("$exe" --info "$data/$1" 2>/dev/null | sed 's/srgb_rec709_scene/sRGB/' || true)"
+    if [ -z "${CI:-}" ] && ! grep -q "^size:" <<<"$whole"; then
+        echo "skip $1 thumbnail: this build does not open the image"
+        return
+    fi
     if grep -Eq "$3" <<<"$out" \
         && [ "$(grep -E '^(source|orientation|colour):' <<<"$out")" = "$(grep -E '^(source|orientation|colour):' <<<"$whole")" ]; then
         echo "ok   $1: $4"
