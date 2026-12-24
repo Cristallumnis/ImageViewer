@@ -1941,7 +1941,7 @@ try:
                 shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "IV_claude_v5_mix_v1.svg"),
                             os.path.join(svg_dir, "s6.svg"))
                 Image.new("RGB", (2400, 1800), (40, 90, 150)).save(os.path.join(svg_dir, "a.png"))
-                # With the gallery, whose two threads read the documents' thumbnails beside the image:
+                # With the gallery, whose threads (two to four, D-176) read the documents' thumbnails beside the image:
                 # the workers this section is about. Set here, not left by the sections before it (the
                 # toolbar's hides the gallery, and ran this section with one worker, D-119).
                 edit_settings(("gallery", "show", "true"))
@@ -1959,8 +1959,9 @@ try:
                 app.wait(30)
                 session = log_text()[before:]
                 starts = session.count("SVG worker started")
-                if not 1 <= starts <= 4:  # the decode thread, the detail's, the gallery's two
-                    fail(f"{starts} SVG workers started for 7 documents and their thumbnails, at most 4 expected")
+                most = 2 + min(max(os.cpu_count() or 1, 2), 4)  # the decode thread, the detail's, the gallery's
+                if not 1 <= starts <= most:
+                    fail(f"{starts} SVG workers started for 7 documents and their thumbnails, at most {most} expected")
                 print(f"ok   7 SVGs and their thumbnails: {starts} SVG workers started, one per decoding thread")
                 # A late tick is the GPU's when render() named a frame as long just before it: llvmpipe
                 # (OpenGL on the runners) compiles shader variants and makes mipmaps on the GUI thread.
