@@ -5,7 +5,7 @@ when an issue gets the "auto update" label; it also runs locally (without --appl
 
 What is pinned, and where:
 - overlay ports in packaging/vcpkg/ports (audit_dependencies.COMMIT_PORTS: OpenImageIO, libheif,
-  libaom and the libraries ahead of vcpkg's baseline, a git tag's commit, and OpenJPH, LibRaw and
+  dav1d and the libraries ahead of vcpkg's baseline, a git tag's commit, and OpenJPH, LibRaw and
   OpenJPEG for the patches we carry; GraphicsMagick: a release archive and its SHA-512);
 - every other vcpkg port through the manifest's builtin-baseline (a vcpkg release tag's commit);
 - Qt in packaging/qt-version.txt (read by .github/workflows/build.yml, whose files the workflow's
