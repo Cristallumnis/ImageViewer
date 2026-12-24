@@ -75,6 +75,47 @@ else
     failures=$((failures + 1))
 fi
 
+# Every other thumbnail (D-176) is the image reduced, read in strips or tiles where the format allows it and
+# reduced before its colour is converted. Its description is the image's, and its first pixel that of the
+# image's first box.
+check_thumbnail() { # file, side, extended regex expected in the --info output, description
+    local out whole
+    out="$("$exe" --info --thumbnail "$2" "$data/$1" 2>/dev/null || true)"
+    whole="$("$exe" --info "$data/$1" 2>/dev/null || true)"
+    if grep -Eq "$3" <<<"$out" \
+        && [ "$(grep -E '^(source|orientation|colour):' <<<"$out")" = "$(grep -E '^(source|orientation|colour):' <<<"$whole")" ]; then
+        echo "ok   $1: $4"
+    else
+        echo "FAIL $1: $4 (expected /$3/, described as the image is)"
+        echo "$out" | sed 's/^/     /'
+        failures=$((failures + 1))
+    fi
+}
+# reduced.jp2 has reduced.jpg's quadrants, not turned (red top left), and six resolutions: read at half its size,
+# which leaves four times the side asked for, by OpenJPEG itself.
+if grep -Eq 'codec: +OpenImageIO/' <<<"$("$exe" --info --thumbnail 120 "$data/reduced.jp2" 2>/dev/null)" && [ -z "${CI:-}" ]; then
+    echo "skip reduced.jp2 thumbnail: this build has no OpenJPEG of its own"
+else
+    check_thumbnail reduced.jp2 120 'codec: +OpenJPEG$' "a JPEG 2000 thumbnail read at a smaller resolution"
+fi
+check_thumbnail reduced.jp2 120 'size: +120x90$' "a JPEG 2000 thumbnail's size"
+check_thumbnail reduced.jp2 120 'pixel\[0,0\]: +0\.7[12][0-9]* 0\.01[0-9]* 0\.01[0-9]* a=1' "a JPEG 2000 thumbnail's colour"
+# grid.avif: 3 x 2 tiles of 64 x 64 for 180 x 120 pixels, 10 bits with alpha, turned by its "irot" (made with
+# libheif): the fourth tile, yellow, comes first, cut on its left.
+if grep -Eq 'codec: +OpenImageIO/' <<<"$("$exe" --info --thumbnail 60 "$data/grid.avif" 2>/dev/null)" && [ -z "${CI:-}" ]; then
+    echo "skip grid.avif thumbnail: this build's libheif does not hand over tiles"
+else
+    check_thumbnail grid.avif 60 'codec: +libheif \(tiles\)' "an AVIF grid's thumbnail read tile by tile"
+fi
+check_thumbnail grid.avif 60 'size: +40x60$' "an AVIF grid's thumbnail, turned"
+check_thumbnail grid.avif 60 'pixel\[0,0\]: +0\.8[45][0-9]* 0\.[67][0-9]* 0\.01[0-9]* a=0\.3[34]' "an AVIF grid's thumbnail: its first tile"
+check_thumbnail p3red.webp 2 'pixel\[0,0\]: +1\.22[0-9]* -0\.04[0-9]* -0\.019' "a WebP thumbnail through its ICC profile"
+check_thumbnail p3red16.png 1 'pixel\[0,0\]: +1\.22[0-9]* -0\.04[0-9]* -0\.019' "a 16-bit PNG's thumbnail through its ICC profile"
+for f in rgb16.tif lab-icc8.tif cmyk-icc.tif cmyk-icc.psd hdr4.exr orange.hdr orange.dpx padded.dpx orange.bmp orange.tga alpha8.png gray16.dcm \
+         orange.sgi palette.gif gradient.jxl pq-ramp.avif orange.pic orange.ico; do
+    check_thumbnail "$f" 2 'size: +(1x[12]|2x1|2x2)$' "a thumbnail described as the image is"
+done
+
 # Camera RAW (LibRaw through OpenImageIO), when a sample is given: none is small enough, and free
 # enough, to keep here (docs/PLAN.md section 14). CI fetches one at a pinned commit, checked by its
 # SHA-256 (build.yml). Developed in full for the viewer; its embedded preview for a thumbnail

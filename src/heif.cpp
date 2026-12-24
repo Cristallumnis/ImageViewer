@@ -349,6 +349,17 @@ private:
         if (tiles < 2 || std::max(t.image_width, t.image_height) <= quint32(side) || t.tile_width == 0 || t.tile_height == 0
             || t.number_of_extra_dimensions > 0)
             return false;
+        // A cropped image's (clean aperture) layout names the size before the crop: read whole.
+        if (t.image_width != quint32(heif_image_handle_get_width(file->handle.get()))
+            || t.image_height != quint32(heif_image_handle_get_height(file->handle.get())))
+            return false;
+        // The last column and row of a grid reach past the image; turned or mirrored, they come first. There
+        // libheif 1.23 gives as offset what is seen of that tile, not what is cut from it.
+        const auto cut = [](quint32 offset, quint64 tilesAlong, quint32 tile, quint32 image) {
+            return offset == 0 ? 0 : quint32(std::max<qint64>(qint64(tilesAlong * tile) - image, 0));
+        };
+        m_tiling.left_offset = cut(t.left_offset, t.num_columns, t.tile_width, t.image_width);
+        m_tiling.top_offset = cut(t.top_offset, t.num_rows, t.tile_height, t.image_height);
         // One channel of luminance is described otherwise (OpenImageIO reads it as such).
         heif_colorspace space = heif_colorspace_undefined;
         heif_chroma chroma = heif_chroma_undefined;
@@ -402,7 +413,7 @@ private:
         const uint8_t *plane = heif_image_get_plane_readonly2(raw, heif_channel_interleaved, &stride);
         if (!plane || width <= 0 || height <= 0 || stride < std::size_t(width) * pixelBytes || bits > 16 || (wide ? bits <= 8 : bits != 8))
             return false;
-        // Its place in the image, whose first tiles a crop may cut and whose last ones may reach past it.
+        // Its place in the image, which cuts its first tiles or its last ones.
         const qint64 left = qint64(column) * m_tiling.tile_width - m_tiling.left_offset;
         const qint64 top = qint64(row) * m_tiling.tile_height - m_tiling.top_offset;
         const int x0 = int(std::max<qint64>(left, 0)), y0 = int(std::max<qint64>(top, 0));
