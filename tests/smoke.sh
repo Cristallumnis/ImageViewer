@@ -239,6 +239,29 @@ check htj2k.jph 'size: +7x5' "HTJ2K dimensions"
 check htj2k.jph 'pixel\[0,0\]: +1 0\.215[89][0-9]* 0 a=1' "HTJ2K lossless pixel exact"
 check flat.avif 'size: +8x6' "AVIF dimensions"
 check flat.avif 'pixel\[0,0\]: +(1|0\.9[89][0-9]*) 0\.2[12][0-9]* ' "AVIF pixel within 1-2 codes (lossy, 4:4:4)"
+# AVIF to the last bit, on every system (D-178): each exact-*.avif, encoded by libaom, and the PNG (APNG for
+# the sequence) of the pixels libaom, AV1's reference decoder, gives for it, through the same libheif and
+# OpenImageIO. Both are converted by the same code here, so their pixels are the same only if the decoder's
+# are. 160 x 96: ramps, texture, hard edges and noise; 8, 10 and 12 bits, 4:2:0, 4:2:2, 4:4:4 and grey, film
+# grain, lossless, and five frames that move.
+same_pixels() { # file, its reference, description
+    local a b
+    a="$("$exe" --info "$data/$1" 2>/dev/null | grep '^pixels:' || true)"
+    b="$("$exe" --info "$data/$2" 2>/dev/null | grep '^pixels:' || true)"
+    if [ -n "$a" ] && [ "$a" = "$b" ]; then
+        echo "ok   $1: $3"
+    else
+        echo "FAIL $1: $3 (${a:-not decoded}, the reference ${b:-not decoded})"
+        failures=$((failures + 1))
+    fi
+}
+if [ -z "${CI:-}" ] && ! "$exe" --info "$data/exact-420-10-grain.avif" 2>/dev/null | grep -Eq 'source: +3 ch, 10 bits'; then
+    echo "skip exact-*.avif: this build's OpenImageIO reads AVIF at 8 bits"
+else
+    for f in 420-8 420-10-grain 420-12 422-10 444-8 444-12-lossless gray-10; do
+        same_pixels "exact-$f.avif" "exact-$f.png" "every pixel as AV1's reference decoder gives it"
+    done
+fi
 # 16-bit TIFF: G = 33024/65535 lies between two 8-bit codes, so only a 16-bit decode gives 0.2177.
 check rgb16.tif 'source: +3 ch, 16 bits' "TIFF read at 16 bits"
 check rgb16.tif 'pixel\[0,0\]: +1 0\.217[5-8][0-9]* 0 a=1' "TIFF 16-bit value not quantised to 8 bits"
@@ -341,6 +364,7 @@ if "$exe" --formats 2>/dev/null | grep -Eq '^avifs \| .* \| yes \|'; then
     check anim.avif 'frames: +3, loops 0, ms 100 200 300$' "AVIF sequence: frames and durations"
     check anim.avif 'frame px: +(1\.000|0\.99[0-9]) 0\.00[0-9] 0\.00[0-9] \| 0\.00[0-9] (1\.000|0\.99[0-9]) 0\.00[0-9] \| 0\.00[0-9] 0\.00[0-9] (1\.000|0\.99[0-9])$' "AVIF sequence: every frame's colour"
     check anim-narrow.avif 'frame px: +1\.000 0\.2[12][0-9] 0\.000 \| 0\.000 1\.000 0\.000$' "AVIF sequence in narrow range expanded once"
+    same_pixels exact-seq-8.avif exact-seq-8.png "every pixel of every frame as AV1's reference decoder gives it"
 else
     echo "skip anim.avif: this build reads no AVIF sequences (libheif older than 1.23)"
 fi
