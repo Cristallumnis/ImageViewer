@@ -280,7 +280,8 @@ bool decodeReducedJpeg2000(const QByteArray &bytes, int side, qint64 maxPixels, 
     const qint64 width = image->x1, height = image->y1;
     const int channels = int(image->numcomps), bits = int(image->comps[0].prec), sampleBytes = bits > 8 ? 2 : 1;
     // Each resolution of the file is half the next. The smallest that leaves four times the side asked for:
-    // it is then reduced by a whole number, which with fewer pixels leaves a smaller thumbnail. High-throughput code blocks go to OpenImageIO's other library, OpenJPH.
+    // it is then reduced by a whole number, which with fewer pixels leaves a smaller thumbnail.
+    // High-throughput code blocks go to OpenImageIO's other library, OpenJPH.
     int levels = 32;
     opj_codestream_info_v2_t *info = opj_get_cstr_info(codec.get());
     if (!info || !info->m_default_tile_info.tccp_info || info->nbcomps < image->numcomps)

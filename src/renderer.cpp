@@ -18,7 +18,6 @@ Q_LOGGING_CATEGORY(lcRender, "imageviewer.render")
 
 namespace {
 
-
 constexpr float kScRgbUnitNits = 80.0f; // scRGB: 1.0 = 80 cd/m2 (IEC 61966-2-2)
 
 QShader loadShader(const QString &name)
