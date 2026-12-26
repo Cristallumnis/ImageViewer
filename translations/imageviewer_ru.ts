@@ -315,10 +315,6 @@
         <translation>Автоматически скрывать элементы интерфейса через:</translation>
     </message>
     <message>
-        <source>Magenta</source>
-        <translation>Пурпурный</translation>
-    </message>
-    <message>
         <source>Colors</source>
         <comment>histogram</comment>
         <extracomment>The information panel&apos;s histogram: the red, green and blue channels.</extracomment>

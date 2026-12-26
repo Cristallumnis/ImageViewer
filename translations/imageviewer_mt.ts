@@ -403,10 +403,6 @@
         <translation>Kabbar l-immaġini li huma iżgħar mit-tieqa</translation>
     </message>
     <message>
-        <source>Magenta</source>
-        <translation>Manġenta</translation>
-    </message>
-    <message>
         <source>Keep its size</source>
         <translation>Żomm id-daqs</translation>
     </message>

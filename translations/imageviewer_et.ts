@@ -403,10 +403,6 @@
         <translation>Suurenda aknast väiksemaid pilte</translation>
     </message>
     <message>
-        <source>Magenta</source>
-        <translation>Magenta</translation>
-    </message>
-    <message>
         <source>Keep its size</source>
         <translation>Säilita suurus</translation>
     </message>

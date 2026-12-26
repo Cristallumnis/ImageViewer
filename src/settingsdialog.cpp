@@ -353,7 +353,7 @@ void SettingsDialog::buildUi()
     //: Settings → Color & HDR: what the pixels altered by clipping or tone mapping are painted with. A row of color swatches follows.
     checksForm->addRow(tr("Color of the altered pixels:"),
                        //: The title of the window that chooses a color of the user's own.
-                       accentRow(m_clipColor, 0, tr("Color of the Altered Pixels")));
+                       accentRow(m_clipColor, tr("Color of the Altered Pixels")));
     m_showWaveform = new QCheckBox; // likewise
     checksForm->addRow(m_showWaveform);
     // The first is the side of the other panels, the window's right one in right-to-left languages (D-170).

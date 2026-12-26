@@ -403,10 +403,6 @@
         <translation>Palielināt attēlus, kas ir mazāki par logu</translation>
     </message>
     <message>
-        <source>Magenta</source>
-        <translation>Fuksīns</translation>
-    </message>
-    <message>
         <source>Keep its size</source>
         <translation>Saglabāt izmēru</translation>
     </message>

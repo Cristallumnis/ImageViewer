@@ -403,10 +403,6 @@
         <translation>Az ablaknál kisebb képek felnagyítása</translation>
     </message>
     <message>
-        <source>Magenta</source>
-        <translation>Bíbor</translation>
-    </message>
-    <message>
         <source>Keep its size</source>
         <translation>Méret megtartása</translation>
     </message>

@@ -315,10 +315,6 @@
         <translation>ఇంటర్‌ఫేస్ మూలకాలను స్వయంచాలకంగా దాచు ఇంత తర్వాత:</translation>
     </message>
     <message>
-        <source>Magenta</source>
-        <translation>మెజెంటా</translation>
-    </message>
-    <message>
         <source>Colors</source>
         <comment>histogram</comment>
         <extracomment>The information panel&apos;s histogram: the red, green and blue channels.</extracomment>

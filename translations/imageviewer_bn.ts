@@ -315,10 +315,6 @@
         <translation>ইন্টারফেসের উপাদানগুলো স্বয়ংক্রিয়ভাবে লুকান এর পরে:</translation>
     </message>
     <message>
-        <source>Magenta</source>
-        <translation>ম্যাজেন্টা</translation>
-    </message>
-    <message>
         <source>Colors</source>
         <comment>histogram</comment>
         <extracomment>The information panel&apos;s histogram: the red, green and blue channels.</extracomment>

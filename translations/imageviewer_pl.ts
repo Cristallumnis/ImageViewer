@@ -403,10 +403,6 @@
         <translation>Powiększ obrazy mniejsze niż okno</translation>
     </message>
     <message>
-        <source>Magenta</source>
-        <translation>Purpurowy</translation>
-    </message>
-    <message>
         <source>Keep its size</source>
         <translation>Zachowaj rozmiar</translation>
     </message>

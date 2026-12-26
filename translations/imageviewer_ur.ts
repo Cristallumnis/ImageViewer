@@ -315,10 +315,6 @@
         <translation>انٹرفیس کے عناصر کو خودکار طور پر چھپائیں اتنے بعد:</translation>
     </message>
     <message>
-        <source>Magenta</source>
-        <translation>میجنٹا</translation>
-    </message>
-    <message>
         <source>Colors</source>
         <comment>histogram</comment>
         <extracomment>The information panel&apos;s histogram: the red, green and blue channels.</extracomment>

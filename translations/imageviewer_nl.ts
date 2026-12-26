@@ -403,10 +403,6 @@
         <translation>Afbeeldingen die kleiner zijn dan het venster vergroten</translation>
     </message>
     <message>
-        <source>Magenta</source>
-        <translation>Magenta</translation>
-    </message>
-    <message>
         <source>Keep its size</source>
         <translation>Grootte behouden</translation>
     </message>
