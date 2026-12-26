@@ -214,7 +214,7 @@ try:
             print(f"    identity/clip: max error {err.max():.2g}")
         failures += [f"{name}: {p}" for p in problems]
 
-        # The altered pixels (D-175), in the default magenta and in a colour of the user's: those above the
+        # The altered pixels (D-175), in the default emerald and in another colour: those above the
         # curve's knee, or past the peak (in BT.2020 where the output's gamut is wider than BT.709).
         # Within 0.1 % of the bound a pixel is not judged: it is a matter of rounding.
         light = corpus16 * k
@@ -226,7 +226,7 @@ try:
             if decode is not srgb_decode:
                 brightest = (light @ hdr.BT709_TO_BT2020.T).max(axis=-1)
         altered, judged = brightest > bound, np.abs(brightest / bound - 1) > 1e-3
-        for colour in ("#ff00ff", "#1e64dc"):
+        for colour in ("#50c878", "#1e64dc"):
             marked_pfm = os.path.join(work, f"{rhi}-marked.pfm")
             run = subprocess.run([exe, "--render", corpus_path, "--pfm", marked_pfm, "--clip-warning", colour, *args],
                                  env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)

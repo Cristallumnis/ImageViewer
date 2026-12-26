@@ -403,10 +403,6 @@
         <translation>창보다 작은 이미지 확대</translation>
     </message>
     <message>
-        <source>Magenta</source>
-        <translation>마젠타</translation>
-    </message>
-    <message>
         <source>Keep its size</source>
         <translation>크기 유지</translation>
     </message>

@@ -127,7 +127,8 @@ struct Settings {
     int autoHideMs = 2000;
     // sRGB, the interface's accent over the image: behind the gallery's current and hovered
     // thumbnails (D-65) and a toolbar's switch that is on (D-112). Emerald.
-    QColor highlight = QColor(80, 200, 120);
+    static constexpr QColor kDefaultHighlight{80, 200, 120};
+    QColor highlight = kDefaultHighlight;
     // Window
     ThemeMode theme = ThemeMode::System; // the Application interface group's second row (the owner, D-164)
     // The background, one per theme (the owner, D-164): sRGB, shown at SDR white.
@@ -196,7 +197,8 @@ struct Settings {
     // Color & HDR
     bool toneMap = true;       // BT.2390 tone mapping (a toggle, Ctrl+T)
     bool clipWarning = false;  // clipped or tone-mapped pixels painted in clipColor (a toggle, C)
-    QColor clipColor = QColor(255, 0, 255); // a choice of its own, not the interface's highlight (the owner, D-175)
+    // A choice of its own (the owner, D-175), with the interface's highlight's colours and default (D-178).
+    QColor clipColor = kDefaultHighlight;
     GamutTarget gamutTarget = GamutTarget::DisplayP3; // what the Gamut Warning compares with (D-169)
     bool showWaveform = false; // the waveform's panel (a toggle, Shift+P, D-169)
     ScopesSide scopesSide = ScopesSide::Opposite; // its place and the legend's (the owner, D-171)
@@ -415,7 +417,7 @@ private:
     };
     QLayout *colorRow(ColorChoice &choice, const QColor *presets, const QString *names, int count,
                       const QString &dialogTitle);
-    QLayout *accentRow(ColorChoice &choice, int first, const QString &dialogTitle);
+    QLayout *accentRow(ColorChoice &choice, const QString &dialogTitle);
     void setColor(ColorChoice &choice, const QColor &color);
     // The background row shows and edits the background of the theme chosen in the list above it, or
     // under "Follow system" of the theme the application is in (D-164).

@@ -403,10 +403,6 @@
         <translation>Padidinti vaizdus, mažesnius už langą</translation>
     </message>
     <message>
-        <source>Magenta</source>
-        <translation>Purpurinė</translation>
-    </message>
-    <message>
         <source>Keep its size</source>
         <translation>Išlaikyti dydį</translation>
     </message>

@@ -315,10 +315,6 @@
         <translation>Tự động ẩn các thành phần giao diện sau:</translation>
     </message>
     <message>
-        <source>Magenta</source>
-        <translation>Đỏ cánh sen</translation>
-    </message>
-    <message>
         <source>Colors</source>
         <comment>histogram</comment>
         <extracomment>The information panel&apos;s histogram: the red, green and blue channels.</extracomment>

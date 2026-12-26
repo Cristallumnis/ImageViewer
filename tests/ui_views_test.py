@@ -1540,12 +1540,12 @@ try:
             xdotool("key", "k", "p")
             wait_until("... both closed", lambda: stored(r"(?m)^showInfo=false$") and "picker off" in log_text()[mark:])
             # Color & HDR's groups (D-172, D-174, D-175): the altered pixels' box heads the quality checks, the
-            # third row, their colour is under it, its swatches one stop, at the first (magenta, then ruby), and
+            # third row, their colour is under it, its swatches one stop, at the first (ruby, then emerald), and
             # the gamut ends them, the seventh; all back as they were at the second turn. The bars above the
             # display's peak are painted in that colour.
             RUBY = (224, 17, 95)
-            for gamut, step, altered, swatch, colour in (("p3", "Down", "true", "Right", "#e0115f"),
-                                                         ("srgb", "Up", "false", "space", "#ff00ff")):
+            for gamut, step, altered, swatch, colour in (("p3", "Down", "true", "space", "#e0115f"),
+                                                         ("srgb", "Up", "false", "Right", "#50c878")):
                 dialog = open_settings()
                 time.sleep(0.5)
                 for key in ("Tab",) * 3 + ("space", "Tab", swatch) + ("Tab",) * 3 + (step,):

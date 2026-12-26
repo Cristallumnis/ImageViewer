@@ -403,10 +403,6 @@
         <translation>Povečaj slike, ki so manjše od okna</translation>
     </message>
     <message>
-        <source>Magenta</source>
-        <translation>Magenta</translation>
-    </message>
-    <message>
         <source>Keep its size</source>
         <translation>Ohrani velikost</translation>
     </message>

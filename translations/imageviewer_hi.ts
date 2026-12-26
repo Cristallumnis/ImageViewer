@@ -315,10 +315,6 @@
         <translation>इंटरफ़ेस तत्वों को स्वतः छिपाएँ इसके बाद:</translation>
     </message>
     <message>
-        <source>Magenta</source>
-        <translation>मैजेंटा</translation>
-    </message>
-    <message>
         <source>Colors</source>
         <comment>histogram</comment>
         <extracomment>The information panel&apos;s histogram: the red, green and blue channels.</extracomment>

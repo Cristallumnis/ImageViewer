@@ -28,13 +28,11 @@ namespace {
 // Background presets, sRGB. The default (dark grey) keeps the image's own contrast readable.
 const QColor kBackgroundPresets[] = {QColor(0x00, 0x00, 0x00), QColor(0x21, 0x21, 0x21), QColor(0x80, 0x80, 0x80),
                                      QColor(0xd0, 0xd0, 0xd0), QColor(0xff, 0xff, 0xff)};
-// The accents, sRGB (D-65): ruby, emerald (the interface's default), sapphire (lighter than the stone's
-// #0F52BA, which hardly shows on the black bar), gold and diamond. The interface's highlight is any of
-// them; the altered pixels' colour (D-175) is magenta, the default, which photographs seldom hold, or any
-// but diamond, nearly white as the highlights it would mark.
-const QColor kAccents[] = {QColor(255, 0, 255), QColor(224, 17, 95), QColor(80, 200, 120),
-                           QColor(30, 100, 220), QColor(255, 215, 0), QColor(235, 242, 255)};
-constexpr int kAccentsShown = int(std::size(kAccents)) - 1;
+// The accents, sRGB (D-65): ruby, emerald (the default), sapphire (lighter than the stone's #0F52BA,
+// which hardly shows on the black bar), gold and diamond: the interface's highlight and the altered
+// pixels' colour alike (the owner, D-178).
+const QColor kAccents[] = {QColor(224, 17, 95), Settings::kDefaultHighlight, QColor(30, 100, 220),
+                           QColor(255, 215, 0), QColor(235, 242, 255)};
 
 QIcon swatchIcon(const QColor &color)
 {
@@ -131,7 +129,7 @@ QWidget *SettingsDialog::buildWindowTab()
     colorsForm->addRow(tr("Background:"), colorRow(m_background, kBackgroundPresets, backgroundNames,
                                                    int(std::size(kBackgroundPresets)), tr("Background Color")));
     // The interface's accent over the image: the gallery's highlight, a toolbar's button (D-112, D-114).
-    colorsForm->addRow(tr("Highlight color:"), accentRow(m_highlight, 1, tr("Highlight Color")));
+    colorsForm->addRow(tr("Highlight color:"), accentRow(m_highlight, tr("Highlight Color")));
     m_checkerboard = new QCheckBox; // its text names the command's shortcut (refreshShortcutTexts)
     colorsForm->addRow(m_checkerboard);
     windowLayout->addWidget(colorsBox);
@@ -227,12 +225,11 @@ QLayout *SettingsDialog::colorRow(ColorChoice &choice, const QColor *presets, co
     return row;
 }
 
-// Five of the accents, from the one at `first`: 1 for the interface's highlight, 0 for the altered pixels'.
-QLayout *SettingsDialog::accentRow(ColorChoice &choice, int first, const QString &dialogTitle)
+QLayout *SettingsDialog::accentRow(ColorChoice &choice, const QString &dialogTitle)
 {
-    const QString names[] = {tr("Magenta"), tr("Ruby"), tr("Emerald"), tr("Sapphire"), tr("Gold"), tr("Diamond")};
+    const QString names[] = {tr("Ruby"), tr("Emerald"), tr("Sapphire"), tr("Gold"), tr("Diamond")};
     static_assert(std::size(names) == std::size(kAccents));
-    return colorRow(choice, kAccents + first, names + first, kAccentsShown, dialogTitle);
+    return colorRow(choice, kAccents, names, int(std::size(kAccents)), dialogTitle);
 }
 
 void SettingsDialog::setColor(ColorChoice &choice, const QColor &color)

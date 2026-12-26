@@ -315,10 +315,6 @@
         <translation>UI 要素を自動で隠すまでの時間:</translation>
     </message>
     <message>
-        <source>Magenta</source>
-        <translation>マゼンタ</translation>
-    </message>
-    <message>
         <source>Colors</source>
         <comment>histogram</comment>
         <extracomment>The information panel&apos;s histogram: the red, green and blue channels.</extracomment>

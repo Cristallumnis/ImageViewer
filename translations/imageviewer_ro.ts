@@ -403,10 +403,6 @@
         <translation>Mărește imaginile mai mici decât fereastra</translation>
     </message>
     <message>
-        <source>Magenta</source>
-        <translation>Magenta</translation>
-    </message>
-    <message>
         <source>Keep its size</source>
         <translation>Păstrarea dimensiunii</translation>
     </message>

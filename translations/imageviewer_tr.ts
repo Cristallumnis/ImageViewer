@@ -403,10 +403,6 @@
         <translation>Pencereden küçük görüntüleri büyüt</translation>
     </message>
     <message>
-        <source>Magenta</source>
-        <translation>Macenta</translation>
-    </message>
-    <message>
         <source>Keep its size</source>
         <translation>Boyutunu koru</translation>
     </message>

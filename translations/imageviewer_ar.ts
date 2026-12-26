@@ -315,10 +315,6 @@
         <translation>إخفاء عناصر الواجهة تلقائيًا بعد:</translation>
     </message>
     <message>
-        <source>Magenta</source>
-        <translation>ماجنتا</translation>
-    </message>
-    <message>
         <source>Colors</source>
         <comment>histogram</comment>
         <extracomment>The information panel&apos;s histogram: the red, green and blue channels.</extracomment>

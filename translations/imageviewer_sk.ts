@@ -403,10 +403,6 @@
         <translation>Zväčšiť obrázky menšie než okno</translation>
     </message>
     <message>
-        <source>Magenta</source>
-        <translation>Purpurová</translation>
-    </message>
-    <message>
         <source>Keep its size</source>
         <translation>Ponechať veľkosť</translation>
     </message>

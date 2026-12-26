@@ -403,10 +403,6 @@
         <translation>Μεγέθυνση των εικόνων που είναι μικρότερες από το παράθυρο</translation>
     </message>
     <message>
-        <source>Magenta</source>
-        <translation>Ματζέντα</translation>
-    </message>
-    <message>
         <source>Keep its size</source>
         <translation>Διατήρηση του μεγέθους</translation>
     </message>

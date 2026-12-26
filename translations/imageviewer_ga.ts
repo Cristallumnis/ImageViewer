@@ -403,10 +403,6 @@
         <translation>Méadaigh íomhánna atá níos lú ná an fhuinneog</translation>
     </message>
     <message>
-        <source>Magenta</source>
-        <translation>Maigeanta</translation>
-    </message>
-    <message>
         <source>Keep its size</source>
         <translation>Coinnigh a méid</translation>
     </message>

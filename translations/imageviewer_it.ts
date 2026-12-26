@@ -403,10 +403,6 @@
         <translation>Ingrandisci le immagini più piccole della finestra</translation>
     </message>
     <message>
-        <source>Magenta</source>
-        <translation>Magenta</translation>
-    </message>
-    <message>
         <source>Keep its size</source>
         <translation>Mantieni le dimensioni</translation>
     </message>

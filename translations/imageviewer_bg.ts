@@ -403,10 +403,6 @@
         <translation>Увеличаване на изображенията, по-малки от прозореца</translation>
     </message>
     <message>
-        <source>Magenta</source>
-        <translation>Магента</translation>
-    </message>
-    <message>
         <source>Keep its size</source>
         <translation>Запазване на размера</translation>
     </message>

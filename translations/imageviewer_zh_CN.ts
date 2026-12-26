@@ -315,10 +315,6 @@
         <translation>自动隐藏界面元素的时间：</translation>
     </message>
     <message>
-        <source>Magenta</source>
-        <translation>品红色</translation>
-    </message>
-    <message>
         <source>Colors</source>
         <comment>histogram</comment>
         <extracomment>The information panel&apos;s histogram: the red, green and blue channels.</extracomment>

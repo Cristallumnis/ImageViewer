@@ -315,10 +315,6 @@
         <translation>UI-Elemente automatisch ausblenden nach:</translation>
     </message>
     <message>
-        <source>Magenta</source>
-        <translation>Magenta</translation>
-    </message>
-    <message>
         <source>Colors</source>
         <comment>histogram</comment>
         <extracomment>The information panel&apos;s histogram: the red, green and blue channels.</extracomment>
