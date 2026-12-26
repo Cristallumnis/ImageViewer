@@ -1,0 +1,15 @@
+{
+  "name": "dav1d",
+  "$comment": "ImageViewer overlay (docs/PLAN.md D-46, D-67, D-177): dav1d at its newest release past the cooldown, libheif's AV1 decoder for AVIF, with two fixes upstream made after it (docs/PLAN.md section 15). Fetched by git at the tag's commit; the port is otherwise vcpkg's.",
+  "version": "1.5.5",
+  "description": "AV1 decoder by the VideoLAN and FFmpeg communities, sponsored by the Alliance for Open Media",
+  "homepage": "https://code.videolan.org/videolan/dav1d",
+  "license": "BSD-2-Clause AND ISC",
+  "supports": "!(windows & x86 & !static)",
+  "dependencies": [
+    {
+      "name": "vcpkg-tool-meson",
+      "host": true
+    }
+  ]
+}
