@@ -348,10 +348,9 @@ void applyOutputStage(const OutputStage &s, float *rgba)
         v = std::min(v, s.peak);
     if (wide)
         multiply(kBt2020ToBt709, rgb);
-    if (s.clipWarning && altered) {
-        rgb[0] = rgb[2] = s.peak;
-        rgb[1] = 0.0f;
-    }
+    if (s.clipWarning && altered)
+        for (int c = 0; c < 3; ++c)
+            rgb[c] = s.clipColour[c] * s.peak;
 
     // Translucent pixels composite over the background in linear light, whatever the encoding.
     for (int c = 0; c < 3; ++c)
@@ -407,6 +406,15 @@ std::vector<float> buildLuts(F f)
     return lut;
 }
 
+// `p` through the 3x3 matrix `m`, in place.
+inline void applyMatrix(const float *m, float *p)
+{
+    const float r = p[0], g = p[1], b = p[2];
+    p[0] = m[0] * r + m[1] * g + m[2] * b;
+    p[1] = m[3] * r + m[4] * g + m[5] * b;
+    p[2] = m[6] * r + m[7] * g + m[8] * b;
+}
+
 } // namespace
 
 Converter::Converter(const Descriptor &d, int integerSourceBits, bool cmyk) : m_cmyk(cmyk)
@@ -414,6 +422,11 @@ Converter::Converter(const Descriptor &d, int integerSourceBits, bool cmyk) : m_
     if (cmyk) { // only through a CMYK profile, or else by the formula (applyCmyk)
         if (d.source == Descriptor::Source::Icc)
             m_iccTransform = createIccTransform(d.icc, true, &m_error);
+        return;
+    }
+    if (d.lab != Descriptor::Lab::None) {
+        m_lab = d.lab;
+        m_labBits = integerSourceBits;
         return;
     }
     if (d.source == Descriptor::Source::Icc) {
@@ -546,6 +559,23 @@ void Converter::apply(float *rgba, std::size_t pixelCount) const
     if (!m_error.isEmpty() || m_cmyk)
         return;
     float *const end = rgba + pixelCount * 4;
+    if (m_lab != Descriptor::Lab::None) {
+        // From the codes: L* 100 at the largest one, but for the ICC encoding's 16 bits (65280, as in a
+        // version 2 profile); a* and b* in units at 8 bits and in 256ths at 16, signed or from 128.
+        const bool wide = m_labBits == 16, offset = m_lab == Descriptor::Lab::Icc;
+        const double maxCode = wide ? 65535.0 : 255.0, unit = wide ? 256.0 : 1.0;
+        const double white = wide && offset ? 65280.0 : maxCode;
+        const auto opponent = [&](float v) {
+            const double value = std::round(double(v) * maxCode) / unit;
+            return offset ? value - 128.0 : value >= 128.0 ? value - 256.0 : value;
+        };
+        for (float *p = rgba; p < end; p += 4) {
+            const std::array<double, 3> rgb = labToScRgb(double(p[0]) * maxCode / white * 100.0, opponent(p[1]), opponent(p[2]));
+            for (std::size_t c = 0; c < 3; ++c)
+                p[c] = float(rgb[c]);
+        }
+        return;
+    }
     if (m_iccTransform) {
         std::vector<float> rgb(pixelCount * 3);
         cmsDoTransform(static_cast<cmsHTRANSFORM>(m_iccTransform), rgba, rgb.data(), cmsUInt32Number(pixelCount));
@@ -585,13 +615,15 @@ void Converter::apply(float *rgba, std::size_t pixelCount) const
 
     if (m_convertPrimaries) {
         const float *m = m_matrix;
-        for (float *p = rgba; p < end; p += 4) {
-            const float r = p[0], g = p[1], b = p[2];
-            p[0] = m[0] * r + m[1] * g + m[2] * b;
-            p[1] = m[3] * r + m[4] * g + m[5] * b;
-            p[2] = m[6] * r + m[7] * g + m[8] * b;
-        }
+        for (float *p = rgba; p < end; p += 4)
+            applyMatrix(m, p);
     }
+}
+
+void Converter::toScRgb(float *rgb) const
+{
+    if (m_convertPrimaries)
+        applyMatrix(m_matrix, rgb);
 }
 
 float hlgOetf(float e)
@@ -601,11 +633,23 @@ float hlgOetf(float e)
     return e <= 1.0f / 12.0f ? std::sqrt(3.0f * e) : a * std::log(12.0f * e - b) + c;
 }
 
+namespace {
+
+// CSS Color 4's D50 white (its lab()), and linear scRGB to XYZ, Bradford-adapted to it from D65.
+constexpr std::array<double, 3> kLabWhite = {0.3457 / 0.3585, 1.0, (1.0 - 0.3457 - 0.3585) / 0.3585};
+
+const Matrix3 &scRgbToLabXyz()
+{
+    static const Matrix3 m = multiply(bradford(xyToXyz(kBt709.w), kLabWhite), rgbToXyz(kBt709));
+    return m;
+}
+
+} // namespace
+
 std::array<double, 3> scRgbToLab(double r, double g, double b)
 {
-    // CSS Color 4's D50 white (its lab()), Bradford-adapted from scRGB's D65.
-    const std::array<double, 3> d50 = {0.3457 / 0.3585, 1.0, (1.0 - 0.3457 - 0.3585) / 0.3585};
-    static const Matrix3 toXyz = multiply(bradford(xyToXyz(kBt709.w), d50), rgbToXyz(kBt709));
+    const std::array<double, 3> &d50 = kLabWhite;
+    const Matrix3 &toXyz = scRgbToLabXyz();
     const double xyz[3] = {toXyz[0] * r + toXyz[1] * g + toXyz[2] * b, toXyz[3] * r + toXyz[4] * g + toXyz[5] * b,
                            toXyz[6] * r + toXyz[7] * g + toXyz[8] * b};
     const auto f = [](double t) {
@@ -616,10 +660,23 @@ std::array<double, 3> scRgbToLab(double r, double g, double b)
     return {116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz)};
 }
 
+std::array<double, 3> labToScRgb(double l, double a, double b)
+{
+    static const Matrix3 fromXyz = inverse(scRgbToLabXyz());
+    const auto f = [](double t) {
+        constexpr double e = 6.0 / 29.0, k = 24389.0 / 27.0;
+        return t > e ? t * t * t : (116.0 * t - 16.0) / k;
+    };
+    const double fy = (l + 16.0) / 116.0;
+    const double x = kLabWhite[0] * f(fy + a / 500.0), y = f(fy), z = kLabWhite[2] * f(fy - b / 200.0);
+    return {fromXyz[0] * x + fromXyz[1] * y + fromXyz[2] * z, fromXyz[3] * x + fromXyz[4] * y + fromXyz[5] * z,
+            fromXyz[6] * x + fromXyz[7] * y + fromXyz[8] * z};
+}
+
 Encoder::Encoder(const Descriptor &d, bool cmyk)
 {
-    if (cmyk)
-        return; // ink has no inverse here
+    if (cmyk || d.lab != Descriptor::Lab::None)
+        return; // neither ink nor Lab has an inverse here
     if (d.source != Descriptor::Source::Icc) {
         m_transfer = d.transfer;
         m_gamma = d.gamma;
@@ -707,13 +764,8 @@ void Encoder::toSourcePrimaries(float *rgb) const
         rgb[0] = rgb[1] = rgb[2] = luminance(rgb[0], rgb[1], rgb[2]);
         return;
     }
-    if (!m_convertPrimaries)
-        return;
-    const float *m = m_matrix;
-    const float r = rgb[0], g = rgb[1], b = rgb[2];
-    rgb[0] = m[0] * r + m[1] * g + m[2] * b;
-    rgb[1] = m[3] * r + m[4] * g + m[5] * b;
-    rgb[2] = m[6] * r + m[7] * g + m[8] * b;
+    if (m_convertPrimaries)
+        applyMatrix(m_matrix, rgb);
 }
 
 float Encoder::encodeChannel(int channel, float v) const

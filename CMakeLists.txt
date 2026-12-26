@@ -96,7 +96,7 @@ qt_add_executable(imageviewer
     src/about.h src/about.cpp
     src/appearance.h src/appearance.cpp
     src/renderer.h src/renderer.cpp src/offscreen.cpp
-    src/image.h src/image.cpp
+    src/image.h src/image.cpp src/convert.h src/convert.cpp
     src/formats.h src/formats.cpp
     src/decoders.h src/decoders.cpp src/oiio.cpp src/qtimage.cpp src/codecs.cpp src/jpeg.cpp src/apng.cpp src/heif.cpp src/syscodecs.cpp src/worker.cpp src/svg.cpp
     src/color.h src/color.cpp
@@ -187,6 +187,18 @@ elseif(WEBP_INCLUDE_DIR AND WEBP_LIBRARY AND WEBP_DEMUX_LIBRARY)
     target_compile_definitions(imageviewer PRIVATE IMAGEVIEWER_HAVE_LIBWEBP)
 elseif(IMAGEVIEWER_REQUIRE_ALL_DECODERS)
     message(FATAL_ERROR "libwebp (with libwebpdemux) not found")
+endif()
+# A JPEG 2000 image read reduced for a thumbnail (jpeg.cpp, D-176): OpenJPEG, the library OpenImageIO
+# reads it with. Without it, it is read whole.
+find_path(OPENJPEG_INCLUDE_DIR openjpeg.h PATH_SUFFIXES openjpeg-2.5)
+find_library(OPENJPEG_LIBRARY NAMES openjp2)
+if(OPENJPEG_INCLUDE_DIR AND OPENJPEG_LIBRARY)
+    target_include_directories(imageviewer PRIVATE ${OPENJPEG_INCLUDE_DIR})
+    target_link_libraries(imageviewer PRIVATE ${OPENJPEG_LIBRARY})
+    target_compile_definitions(imageviewer PRIVATE IMAGEVIEWER_HAVE_OPENJPEG)
+    message(STATUS "JPEG 2000 thumbnails: OpenJPEG ${OPENJPEG_LIBRARY}")
+elseif(IMAGEVIEWER_REQUIRE_ALL_DECODERS)
+    message(FATAL_ERROR "OpenJPEG not found (JPEG 2000 thumbnails)")
 endif()
 # AVIF sequences (heif.cpp): libheif's track API, compiled in from libheif 1.23 on.
 find_package(libheif CONFIG QUIET)
@@ -337,7 +349,7 @@ if(IMAGEVIEWER_UNIT_TESTS)
         src/gallery.h src/gallery.cpp src/slideshow.h src/slideshow.cpp src/detail.h src/detail.cpp
         src/toolbar.h src/toolbar.cpp src/glyphs.h src/glyphs.cpp src/menustyle.h src/menustyle.cpp
         src/colorpicker.h src/colorpicker.cpp src/histogram.h src/histogram.cpp src/color.h src/color.cpp
-        src/falsecolor.h src/falsecolor.cpp src/waveform.h src/waveform.cpp
+        src/falsecolor.h src/falsecolor.cpp src/waveform.h src/waveform.cpp src/convert.h src/convert.cpp
         src/magnifier.h src/magnifier.cpp src/appearance.h src/appearance.cpp
         ${IMAGEVIEWER_COMPARISON_SOURCES}
     )

@@ -315,6 +315,10 @@
         <translation>इंटरफ़ेस तत्वों को स्वतः छिपाएँ इसके बाद:</translation>
     </message>
     <message>
+        <source>Magenta</source>
+        <translation>मैजेंटा</translation>
+    </message>
+    <message>
         <source>Colors</source>
         <comment>histogram</comment>
         <extracomment>The information panel&apos;s histogram: the red, green and blue channels.</extracomment>
@@ -371,6 +375,16 @@
         <source>Quality checks</source>
         <extracomment>Settings → Color &amp; HDR: the group of the checks of an image&apos;s technical quality (altered pixels, Gamut Warning, waveform).</extracomment>
         <translation>गुणवत्ता जाँच</translation>
+    </message>
+    <message>
+        <source>Color of the altered pixels:</source>
+        <extracomment>Settings → Color &amp; HDR: what the pixels altered by clipping or tone mapping are painted with. A row of color swatches follows.</extracomment>
+        <translation>बदले गए पिक्सेल का रंग:</translation>
+    </message>
+    <message>
+        <source>Color of the Altered Pixels</source>
+        <extracomment>The title of the window that chooses a color of the user&apos;s own.</extracomment>
+        <translation>बदले गए पिक्सेल का रंग</translation>
     </message>
     <message>
         <source>Left</source>
@@ -1033,9 +1047,9 @@
         <translation>डिस्प्ले की क्षमता से अधिक HDR छवियों पर टोन मैपिंग लागू करें, ITU-R BT.2390 (%1)</translation>
     </message>
     <message>
-        <source>Highlight pixels altered by clipping or tone mapping in magenta (%1)</source>
+        <source>Highlight pixels altered by clipping or tone mapping (%1)</source>
         <extracomment>%1: the keyboard shortcut, e.g. &quot;C&quot;.</extracomment>
-        <translation>क्लिपिंग या टोन मैपिंग से बदले गए पिक्सेल मैजेंटा रंग में हाइलाइट करें (%1)</translation>
+        <translation>क्लिपिंग या टोन मैपिंग से बदले गए पिक्सेल हाइलाइट करें (%1)</translation>
     </message>
     <message>
         <source>Gamut Warning compares with (%1):</source>

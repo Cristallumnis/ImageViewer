@@ -1,6 +1,7 @@
 // Unit tests of the window's parts with state of their own (D-102): the gallery's thumbnails and
 // layout, the slideshow's clock, the zoom's detail of an SVG and the toolbar's layout and hiding
-// (D-112), and the magnifier's steps and magnification (D-125 to D-127), each driven alone, its decoding handed in. The rules here are the ones a defect once broke: a folder that keeps changing never got
+// (D-112), and the magnifier's steps and magnification (D-125 to D-127), each driven alone, its decoding handed in;
+// and a thumbnail's reduction, against the whole image's conversion (D-176). The rules here are the ones a defect once broke: a folder that keeps changing never got
 // its thumbnails (D-100), a slow image was skipped by the slideshow (D-100), a failed detail was
 // asked for again without end (D-95); and the scale an SVG is drawn at for its window, by which the
 // window draws an SVG again when the window outgrows it (D-106). Run by CI on the three systems; no
@@ -9,6 +10,7 @@
 #ifdef IMAGEVIEWER_COMPARISON
 #include "compare.h"
 #endif
+#include "convert.h"
 #include "decoders.h"
 #include "folder.h"
 #include "detail.h"
@@ -31,6 +33,7 @@
 #include <QMenu>
 #include <QMutex>
 #include <QPainter>
+#include <QScopeGuard>
 #include <QSemaphore>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -46,6 +49,7 @@
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -202,7 +206,7 @@ private Q_SLOTS:
         m_settings.showGallery = true;
         m_settings.loop = false;
         m_gate = std::make_shared<Gate>();
-        m_gallery = std::make_unique<Gallery>(m_settings, m_files, [gate = m_gate](const QString &path, int, qint64) {
+        m_gallery = std::make_unique<Gallery>(m_settings, m_files, [gate = m_gate](const QString &path, int, qint64, const std::atomic_bool *) {
             gate->pass(path);
             QImage image(4, 4, QImage::Format_RGBA8888_Premultiplied);
             image.fill(Qt::red);
@@ -495,6 +499,138 @@ private Q_SLOTS:
         QVERIFY(red(hovered, 9, 148) && !red(hovered, 9, 151) && !red(hovered, 9, 51));
     }
 
+    // Huge images (D-175): over the preload's pixel limit they had no thumbnail (a 181.8-megapixel AVIF,
+    // the owner's). Decoded without the limit now, after all the others, one at a time, and only while the
+    // window decodes nothing of its own; one that cannot be read is not tried again.
+    void hugeImagesComeLastOneAtATime()
+    {
+        const QStringList huge = {m_files.at(0), m_files.at(2)};
+        const QString broken = m_files.at(3);
+        QMutex mutex;
+        QStringList order;
+        int running = 0, runningHuge = 0;
+        bool alone = true;
+        const auto gone = qScopeGuard([this] { cleanup(); }); // before what its decoder refers to
+        m_gallery = std::make_unique<Gallery>(m_settings, m_files, [&](const QString &path, int, qint64 maxPixels, const std::atomic_bool *) -> std::optional<QImage> {
+            if (maxPixels > 0 && (huge.contains(path) || path == broken))
+                return std::nullopt;
+            const bool large = maxPixels == 0;
+            {
+                const QMutexLocker lock(&mutex);
+                order << path;
+                ++running;
+                runningHuge += large;
+                alone = alone && (!runningHuge || running == 1);
+            }
+            m_gate->pass(path);
+            QThread::msleep(5);
+            const QMutexLocker lock(&mutex);
+            --running;
+            runningHuge -= large;
+            QImage image(4, 4, QImage::Format_RGBA8888_Premultiplied);
+            image.fill(Qt::red);
+            return path == broken ? QImage() : image;
+        });
+        Gallery::Scene shown = scene();
+        shown.maxPixels = 100;
+        shown.decoding = true; // the window reads the image it shows
+        connect(m_gallery.get(), &Gallery::changed, this, [&] { m_gallery->update(shown); });
+        m_gallery->update(shown);
+        QTRY_VERIFY(m_gallery->has(m_files.at(1)) && m_gallery->has(m_files.at(4)));
+        QTest::qWait(50);
+        for (const QString &path : {huge.at(0), huge.at(1), broken})
+            QVERIFY2(m_gate->count(path) == 0 && !m_gallery->has(path), qPrintable(path)); // they wait for the window
+        shown.decoding = false;
+        m_gallery->update(shown);
+        QTRY_VERIFY(m_gallery->idle());
+        for (const QString &path : std::as_const(m_files)) {
+            QVERIFY2(m_gallery->has(path), qPrintable(path));
+            QCOMPARE(m_gate->count(path), 1); // each decoded once
+        }
+        QCOMPARE(order.mid(2), QStringList({huge.at(0), huge.at(1), broken}));
+        QVERIFY(alone);
+        QVERIFY(m_gallery->thumbnail(broken)->image.isNull());
+        QVERIFY(!m_gallery->thumbnail(huge.at(0))->image.isNull());
+    }
+
+    // Up to four at once (D-176), as many as the processor has threads, and never fewer than two.
+    void thumbnailsAreDecodedSeveralAtOnce()
+    {
+        const int threads = std::clamp(QThread::idealThreadCount(), 2, 4);
+        m_gate->close();
+        m_gallery->update(scene());
+        const auto started = [this] {
+            return std::count_if(m_files.cbegin(), m_files.cend(), [this](const QString &path) { return m_gate->count(path) > 0; });
+        };
+        QTRY_COMPARE(started(), threads);
+        QTest::qWait(50);
+        QCOMPARE(started(), threads); // five files: the last waits for a thread
+        m_gate->release();
+        QTRY_VERIFY(m_gallery->idle());
+        QCOMPARE(started(), m_files.size());
+    }
+
+    // The window's own image is not decoded a second time for its thumbnail (D-176): it waits while the
+    // window decodes it, then is made from those pixels; an image the window could not decode is tried.
+    void theWindowsImageGivesItsThumbnail()
+    {
+        Gallery::Scene shown = scene();
+        shown.decoding = true;
+        shown.awaited = {m_files.at(0), m_files.at(1)};
+        disconnect(m_gallery.get(), &Gallery::changed, nullptr, nullptr);
+        connect(m_gallery.get(), &Gallery::changed, this, [&] { m_gallery->update(shown); });
+        m_gallery->update(shown);
+        QTRY_VERIFY(m_gallery->idle() && m_gallery->has(m_files.at(4)));
+        QVERIFY(!m_gallery->has(m_files.at(0)) && !m_gallery->has(m_files.at(1)));
+
+        const FileStamp stamp = stampsOf(m_files).value(m_files.at(0));
+        int asked = 0;
+        const auto blue = [&asked](int pixels) {
+            asked = pixels;
+            QImage image(2, 2, QImage::Format_RGBA8888_Premultiplied);
+            image.fill(Qt::blue);
+            return image;
+        };
+        m_gallery->decoded(m_files.at(0), stamp.size, stamp.modified, blue);
+        m_gallery->decoded(m_files.at(4), stamp.size, stamp.modified, blue); // it has its thumbnail
+        shown.decoding = false;
+        shown.awaited.clear();
+        m_gallery->update(shown);
+        QTRY_VERIFY(m_gallery->idle());
+        QCOMPARE(m_gallery->thumbnail(m_files.at(0))->image.pixelColor(0, 0), QColor(Qt::blue));
+        QCOMPARE(m_gallery->thumbnail(m_files.at(4))->image.pixelColor(0, 0), QColor(Qt::red));
+        QVERIFY(asked >= Settings::kGalleryThumbnailSizes.back());
+        QCOMPARE(m_gate->count(m_files.at(0)), 0);
+        QCOMPARE(m_gate->count(m_files.at(1)), 1); // the window gave nothing: decoded here
+
+        // Read before the file was written again: not kept, decoded from the file as it is.
+        writeFile(m_files.at(2), QByteArray("other, longer content"));
+        m_gallery->forgetChanged(stampsOf(m_files));
+        QVERIFY(!m_gallery->has(m_files.at(2)));
+        m_gallery->decoded(m_files.at(2), stamp.size, stamp.modified, blue);
+        QTRY_VERIFY(m_gallery->idle() && m_gallery->has(m_files.at(2)));
+        QCOMPARE(m_gallery->thumbnail(m_files.at(2))->image.pixelColor(0, 0), QColor(Qt::red));
+    }
+
+    // Closing the window does not wait for a thumbnail that can stop, nor keeps what it left unfinished.
+    void stoppingEndsTheRunningThumbnails()
+    {
+        std::atomic_int running = 0;
+        m_gallery = std::make_unique<Gallery>(m_settings, m_files, [&running](const QString &, int, qint64, const std::atomic_bool *cancel) {
+            ++running;
+            while (!cancel->load())
+                QThread::msleep(1);
+            return QImage(); // as for a file that cannot be read
+        });
+        m_gallery->update(scene());
+        QTRY_VERIFY(running >= 2);
+        m_gallery->stop();
+        QTest::qWait(20);
+        for (const QString &path : std::as_const(m_files))
+            QVERIFY2(!m_gallery->has(path), qPrintable(path));
+        m_gallery.reset(); // before what its decoder refers to
+    }
+
     // The bar in the theme the window gives (the owner, D-164): black at the overlay layers' opacity in
     // the dark theme, white in the light one, drawn again when the theme changes.
     void theBarIsTheThemes()
@@ -783,6 +919,177 @@ private Q_SLOTS:
 // The toolbar (D-112): what fits a width and what goes under "…", which button takes a point (none
 // is between two), the slideshow's button giving way to stop and pause under the pointer, the
 // names, the texture drawn again only on a change; and the hiding of a bar while the pointer is still.
+// A thumbnail reduced before its conversion (D-176) is the one converted first and reduced after, whatever the
+// samples, the colour and the orientation, read whole or in pieces that arrive in any order.
+class ReductionTest : public QObject {
+    Q_OBJECT
+
+private Q_SLOTS:
+    void reducesAsTheWholeImageDoes_data()
+    {
+        QTest::addColumn<int>("sample");
+        QTest::addColumn<int>("channels"); // 1: gray, 2: gray and alpha, 3: RGB, 4: RGBA, 5: ink and alpha
+        QTest::addColumn<int>("transfer");
+        QTest::addColumn<bool>("associated");
+        QTest::addColumn<bool>("wide"); // BT.2020 primaries
+        const char *const samples[] = {"U8", "U16", "F16", "F32"};
+        const std::pair<color::Transfer, const char *> curves[] = {{color::Transfer::Srgb, "sRGB"}, {color::Transfer::Linear, "linear"},
+                                                                   {color::Transfer::Pq, "PQ"}, {color::Transfer::Hlg, "HLG"},
+                                                                   {color::Transfer::Power, "power"}};
+        for (int sample = 0; sample < 4; ++sample)
+            for (const auto &[curve, name] : curves)
+                for (const int channels : {1, 2, 3, 4})
+                    QTest::addRow("%s %s %d", samples[sample], name, channels) << sample << channels << int(curve) << false << true;
+        QTest::newRow("U8 associated alpha") << 0 << 4 << int(color::Transfer::Srgb) << true << false;
+        QTest::newRow("F32 associated alpha") << 3 << 4 << int(color::Transfer::Linear) << true << false;
+        QTest::newRow("U8 ink") << 0 << 5 << int(color::Transfer::Srgb) << false << false;
+    }
+    void reducesAsTheWholeImageDoes()
+    {
+        QFETCH(int, sample);
+        QFETCH(int, channels);
+        QFETCH(int, transfer);
+        QFETCH(bool, associated);
+        QFETCH(bool, wide);
+        const auto image = [&](int orientation) {
+            Decoded dec = blank(Decoded::Sample(sample), channels, orientation);
+            dec.associatedAlpha = associated;
+            dec.colour.transfer = color::Transfer(transfer);
+            dec.colour.gamma = 2.4f;
+            if (wide)
+                dec.colour.primaries = color::kBt2020;
+            fill(&dec, 0);
+            return dec;
+        };
+        const Decoded first = image(1);
+        const color::Converter converter(first.colour, sample == 0 ? 8 : sample == 1 ? 16 : 0, first.cmyk);
+        QVERIFY(converter.error().isEmpty());
+        for (const auto &[factor, orientation] : {std::pair(2, 1), {100, 6}, {7, 1}, {7, 2}, {7, 3}, {7, 4}, {7, 5}, {7, 6}, {7, 7}, {7, 8}}) {
+            if (!first.isInteger() && orientation != 1 && orientation != 6)
+                continue; // a table of the curve is made each time: enough for the floats' own way
+            Decoded whole = image(orientation);
+            const Converted expected = convertFrame(whole, converter, factor);
+            for (const bool pieces : {false, true}) {
+                Decoded dec = image(orientation);
+                if (pieces)
+                    dec.pieces = std::make_unique<Tiles>(std::move(dec));
+                Converted got;
+                QVERIFY(reduceFrame(dec, converter, factor, nullptr, &got));
+                QCOMPARE(QSize(got.width, got.height), QSize(expected.width, expected.height));
+                for (std::size_t i = 0; i < expected.pixels.size(); ++i) {
+                    // Half floats, which the whole image's pixels are before their average, tell apart 1/2048 of
+                    // a value: of the pixel's largest, as the change of primaries takes one from another.
+                    const qfloat16 *pixel = expected.pixels.data() + i / 4 * 4;
+                    const float largest = std::max({std::abs(float(pixel[0])), std::abs(float(pixel[1])), std::abs(float(pixel[2]))});
+                    const float a = expected.pixels[i], b = got.pixels[i];
+                    QVERIFY2(std::abs(a - b) <= std::max(largest, std::abs(a)) * 2e-3f + 1e-5f,
+                             qPrintable(QStringLiteral("factor %1, orientation %2, pieces %3, value %4: %5, not %6")
+                                            .arg(factor).arg(orientation).arg(pieces).arg(i).arg(b).arg(a)));
+                }
+            }
+        }
+    }
+
+    // A damaged piece, pieces that leave a hole, and a thumbnail no longer wanted.
+    void anImageNotReadWholeIsNoThumbnail()
+    {
+        const auto reduce = [](Tiles::Fault fault, const std::atomic_bool *cancel) {
+            Decoded dec = blank(Decoded::Sample::U8, 3, 1);
+            fill(&dec, 0);
+            dec.pieces = std::make_unique<Tiles>(std::move(dec), fault);
+            const color::Converter converter(dec.colour, 8);
+            Converted got;
+            return reduceFrame(dec, converter, 4, cancel, &got);
+        };
+        std::atomic_bool cancel = false;
+        QVERIFY(reduce(Tiles::Fault::None, &cancel));
+        QVERIFY(!reduce(Tiles::Fault::Fails, &cancel));
+        QVERIFY(!reduce(Tiles::Fault::Hole, &cancel));
+        QVERIFY(!reduce(Tiles::Fault::Outside, &cancel));
+        QVERIFY_THROWS_EXCEPTION(std::bad_alloc, reduce(Tiles::Fault::Throws, &cancel));
+        cancel = true;
+        QVERIFY(!reduce(Tiles::Fault::None, &cancel));
+    }
+
+    void cleanupTestCase() { stopReductionThreads(); }
+
+private:
+    static constexpr int kWidth = 131, kHeight = 77; // no factor divides them
+
+    static Decoded blank(Decoded::Sample sample, int channels, int orientation)
+    {
+        Decoded dec;
+        dec.width = kWidth;
+        dec.height = kHeight;
+        dec.sample = sample;
+        dec.channels = channels;
+        dec.alphaIndex = channels % 2 == 0 ? channels - 1 : channels == 5 ? 4 : -1;
+        dec.gray = channels <= 2;
+        dec.cmyk = channels == 5;
+        dec.orientation = orientation;
+        return dec;
+    }
+
+    static void fill(Decoded *dec, quint32 seed)
+    {
+        const std::size_t count = std::size_t(dec->width) * std::size_t(dec->height) * std::size_t(dec->channels);
+        dec->data.reset(new unsigned char[count * std::size_t(dec->sampleBytes())]);
+        quint32 state = seed + 1;
+        for (std::size_t i = 0; i < count; ++i) {
+            state = state * 1664525u + 1013904223u;
+            const quint16 code = quint16(state >> 16);
+            const float value = float(code) / 65535.0f * 1.25f - 0.1f; // outside [0, 1] too
+            const qfloat16 half(value);
+            unsigned char *at = dec->data.get() + i * std::size_t(dec->sampleBytes());
+            switch (dec->sample) {
+            case Decoded::Sample::U8: *at = static_cast<unsigned char>(code >> 8); break;
+            case Decoded::Sample::U16: std::memcpy(at, &code, sizeof code); break;
+            case Decoded::Sample::F16: std::memcpy(at, &half, sizeof half); break;
+            case Decoded::Sample::F32: std::memcpy(at, &value, sizeof value); break;
+            }
+        }
+    }
+
+    // An image cut in tiles of 40 x 30, handed over from the last to the first.
+    class Tiles : public PieceReader {
+    public:
+        enum class Fault { None, Fails, Hole, Outside, Throws };
+        explicit Tiles(Decoded image, Fault fault = Fault::None) : m_image(std::move(image)), m_fault(fault), m_left(kAcross * kDown) {}
+        Read next(Decoded *piece, QPoint *at) override
+        {
+            const int tile = --m_left;
+            if (tile < 0)
+                return Read::End;
+            if (tile == 3 && m_fault == Fault::Fails)
+                return Read::Failed;
+            if (tile == 3 && m_fault == Fault::Throws)
+                throw std::bad_alloc();
+            if (tile == 3 && m_fault == Fault::Hole)
+                return next(piece, at);
+            const QRect area = QRect(tile % kAcross * 40, tile / kAcross * 30, 40, 30) & QRect(0, 0, m_image.width, m_image.height);
+            *piece = blank(m_image.sample, m_image.channels, 1);
+            piece->associatedAlpha = m_image.associatedAlpha;
+            piece->width = area.width();
+            piece->height = area.height();
+            const std::size_t pixel = std::size_t(m_image.channels) * std::size_t(m_image.sampleBytes());
+            const std::size_t row = std::size_t(area.width()) * pixel;
+            piece->data.reset(new unsigned char[row * std::size_t(area.height())]);
+            for (int y = 0; y < area.height(); ++y)
+                std::memcpy(piece->data.get() + std::size_t(y) * row,
+                            m_image.data.get() + (std::size_t(area.y() + y) * std::size_t(m_image.width) + std::size_t(area.x())) * pixel, row);
+            *at = area.topLeft() + (tile == 3 && m_fault == Fault::Outside ? QPoint(100, 0) : QPoint());
+            return Read::Piece;
+        }
+        int threads() const override { return 3; }
+
+    private:
+        static constexpr int kAcross = (kWidth + 39) / 40, kDown = (kHeight + 29) / 30;
+        const Decoded m_image;
+        const Fault m_fault;
+        std::atomic_int m_left;
+    };
+};
+
 class ToolbarTest : public QObject {
     Q_OBJECT
 
@@ -1414,6 +1721,47 @@ private Q_SLOTS:
                      70.32, 34.81, 63.10));
         QVERIFY(near(color::scRgbToLab(1, 0, 0), 54.29, 80.80, 69.89));
         QVERIFY(near(color::scRgbToLab(1, 1, 1), 100.0, 0.0, 0.0));
+    }
+
+    // A Lab file's own codes (D-175), in the four encodings of TIFF: photometric interpretation 8, a* and
+    // b* signed, and 9, the ICC's, both of 8 and 16 bits. Libtiff's RGB showed white at D50, yellowish.
+    void aLabFilesCodes()
+    {
+        for (const std::array<double, 3> &rgb : {std::array{1.0, 1.0, 1.0}, std::array{0.2, 0.5, 0.05}, std::array{0.0, 0.0, 0.0},
+                                                std::array{1.0, 0.0, 0.0}, std::array{0.001, 0.002, 0.0005}}) {
+            const auto lab = color::scRgbToLab(rgb[0], rgb[1], rgb[2]);
+            const auto back = color::labToScRgb(lab[0], lab[1], lab[2]);
+            for (std::size_t c = 0; c < 3; ++c)
+                QVERIFY(std::abs(back[c] - rgb[c]) < 1e-9);
+        }
+        using Lab = color::Descriptor::Lab;
+        struct Case {
+            Lab lab;
+            int bits;
+            int code[3]; // L* 100, 50 (or the nearest code), 0; a* and b* below
+            int minus10, plus20;
+        };
+        for (const Case &k : {Case{Lab::Cie, 8, {255, 128, 0}, 246, 20}, Case{Lab::Icc, 8, {255, 128, 0}, 118, 148},
+                              Case{Lab::Cie, 16, {65535, 32768, 0}, 62976, 5120},
+                              Case{Lab::Icc, 16, {65280, 32640, 0}, 30208, 37888}}) {
+            color::Descriptor d;
+            d.source = color::Descriptor::Source::FormatAttributes;
+            d.lab = k.lab;
+            const color::Converter converter(d, k.bits);
+            const float most = k.bits == 8 ? 255.0f : 65535.0f;
+            const int zero = k.lab == Lab::Cie ? 0 : k.bits == 8 ? 128 : 32768;
+            float px[] = {k.code[0] / most, zero / most, zero / most, 0.5f,           // white
+                          k.code[2] / most, zero / most, zero / most, 1.0f,           // black
+                          k.code[1] / most, k.minus10 / most, k.plus20 / most, 1.0f}; // L* 50 or so, a* -10, b* 20
+            converter.apply(px, 3);
+            for (int c = 0; c < 3; ++c)
+                QVERIFY(std::abs(px[c] - 1.0f) < 1e-5f && std::abs(px[4 + c]) < 1e-6f);
+            QCOMPARE(px[3], 0.5f); // the alpha as it came
+            const auto lab = color::scRgbToLab(double(px[8]), double(px[9]), double(px[10]));
+            QVERIFY(std::abs(lab[0] - (k.bits == 8 ? 100.0 * 128 / 255 : 50.0)) < 1e-3);
+            QVERIFY(std::abs(lab[1] + 10.0) < 1e-3 && std::abs(lab[2] - 20.0) < 1e-3);
+            QVERIFY(!color::Encoder(d, false).valid()); // no signal of its own on the histogram's axis
+        }
     }
 
     void theHistogramCountsTheFilesCodes()
@@ -2492,6 +2840,10 @@ int main(int argc, char **argv)
     }
     {
         DecodeMemoryTest test;
+        status |= QTest::qExec(&test, argc, argv);
+    }
+    {
+        ReductionTest test;
         status |= QTest::qExec(&test, argc, argv);
     }
     {

@@ -315,6 +315,10 @@
         <translation>自动隐藏界面元素的时间：</translation>
     </message>
     <message>
+        <source>Magenta</source>
+        <translation>品红色</translation>
+    </message>
+    <message>
         <source>Colors</source>
         <comment>histogram</comment>
         <extracomment>The information panel&apos;s histogram: the red, green and blue channels.</extracomment>
@@ -371,6 +375,16 @@
         <source>Quality checks</source>
         <extracomment>Settings → Color &amp; HDR: the group of the checks of an image&apos;s technical quality (altered pixels, Gamut Warning, waveform).</extracomment>
         <translation>质量检查</translation>
+    </message>
+    <message>
+        <source>Color of the altered pixels:</source>
+        <extracomment>Settings → Color &amp; HDR: what the pixels altered by clipping or tone mapping are painted with. A row of color swatches follows.</extracomment>
+        <translation>被改变像素的颜色：</translation>
+    </message>
+    <message>
+        <source>Color of the Altered Pixels</source>
+        <extracomment>The title of the window that chooses a color of the user&apos;s own.</extracomment>
+        <translation>被改变像素的颜色</translation>
     </message>
     <message>
         <source>Left</source>
@@ -1033,9 +1047,9 @@
         <translation>对超出显示器范围的 HDR 图像进行色调映射（ITU-R BT.2390，%1）</translation>
     </message>
     <message>
-        <source>Highlight pixels altered by clipping or tone mapping in magenta (%1)</source>
+        <source>Highlight pixels altered by clipping or tone mapping (%1)</source>
         <extracomment>%1: the keyboard shortcut, e.g. &quot;C&quot;.</extracomment>
-        <translation>用品红色突出显示因截断或色调映射而被改变的像素（%1）</translation>
+        <translation>突出显示因截断或色调映射而被改变的像素（%1）</translation>
     </message>
     <message>
         <source>Gamut Warning compares with (%1):</source>

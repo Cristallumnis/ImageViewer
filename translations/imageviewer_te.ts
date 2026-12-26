@@ -315,6 +315,10 @@
         <translation>ఇంటర్‌ఫేస్ మూలకాలను స్వయంచాలకంగా దాచు ఇంత తర్వాత:</translation>
     </message>
     <message>
+        <source>Magenta</source>
+        <translation>మెజెంటా</translation>
+    </message>
+    <message>
         <source>Colors</source>
         <comment>histogram</comment>
         <extracomment>The information panel&apos;s histogram: the red, green and blue channels.</extracomment>
@@ -371,6 +375,16 @@
         <source>Quality checks</source>
         <extracomment>Settings → Color &amp; HDR: the group of the checks of an image&apos;s technical quality (altered pixels, Gamut Warning, waveform).</extracomment>
         <translation>నాణ్యత తనిఖీలు</translation>
+    </message>
+    <message>
+        <source>Color of the altered pixels:</source>
+        <extracomment>Settings → Color &amp; HDR: what the pixels altered by clipping or tone mapping are painted with. A row of color swatches follows.</extracomment>
+        <translation>మార్చబడిన పిక్సెల్‌ల రంగు:</translation>
+    </message>
+    <message>
+        <source>Color of the Altered Pixels</source>
+        <extracomment>The title of the window that chooses a color of the user&apos;s own.</extracomment>
+        <translation>మార్చబడిన పిక్సెల్‌ల రంగు</translation>
     </message>
     <message>
         <source>Left</source>
@@ -1033,9 +1047,9 @@
         <translation>డిస్‌ప్లే సామర్థ్యాన్ని మించిన HDR చిత్రాలకు టోన్ మ్యాపింగ్ వర్తింపజేయి, ITU-R BT.2390 (%1)</translation>
     </message>
     <message>
-        <source>Highlight pixels altered by clipping or tone mapping in magenta (%1)</source>
+        <source>Highlight pixels altered by clipping or tone mapping (%1)</source>
         <extracomment>%1: the keyboard shortcut, e.g. &quot;C&quot;.</extracomment>
-        <translation>క్లిప్పింగ్ లేదా టోన్ మ్యాపింగ్ వల్ల మార్చబడిన పిక్సెల్‌లను మెజెంటా రంగులో హైలైట్ చేయి (%1)</translation>
+        <translation>క్లిప్పింగ్ లేదా టోన్ మ్యాపింగ్ వల్ల మార్చబడిన పిక్సెల్‌లను హైలైట్ చేయి (%1)</translation>
     </message>
     <message>
         <source>Gamut Warning compares with (%1):</source>

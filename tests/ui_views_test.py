@@ -1539,21 +1539,28 @@ try:
             wait_until("... and the two panels where they were, at the right", lambda: placed()[:3] == ("opposite", 0, 0) and traces(range(6)))
             xdotool("key", "k", "p")
             wait_until("... both closed", lambda: stored(r"(?m)^showInfo=false$") and "picker off" in log_text()[mark:])
-            # Color & HDR's groups (D-172): the gamut heads the quality checks, the third row, the altered pixels'
-            # box follows it; both back as they were at the second turn.
-            for gamut, step, altered in (("p3", "Down", "true"), ("srgb", "Up", "false")):
+            # Color & HDR's groups (D-172, D-174, D-175): the altered pixels' box heads the quality checks, the
+            # third row, their colour is under it, its swatches one stop, at the first (magenta, then ruby), and
+            # the gamut ends them, the seventh; all back as they were at the second turn. The bars above the
+            # display's peak are painted in that colour.
+            RUBY = (224, 17, 95)
+            for gamut, step, altered, swatch, colour in (("p3", "Down", "true", "Right", "#e0115f"),
+                                                         ("srgb", "Up", "false", "space", "#ff00ff")):
                 dialog = open_settings()
                 time.sleep(0.5)
-                for key in ("Tab",) * 3 + (step, "Tab", "space"):
+                for key in ("Tab",) * 3 + ("space", "Tab", swatch) + ("Tab",) * 3 + (step,):
                     xdotool("key", key)
                     time.sleep(0.05)
                 apply_settings(dialog)
-                wait_until(f"the Settings' quality checks: the gamut {gamut}, then the altered pixels {altered}",
+                wait_until(f"the Settings' quality checks: the altered pixels {altered} first, the gamut {gamut} last",
                            lambda: stored(rf"(?m)^gamutTarget={gamut}$") and stored(rf"(?m)^clipWarning={altered}$"))
                 close_settings()
+                wait_until(f"... their colour {colour}, on the image too",
+                           lambda: stored(rf"(?m)^clipColor={colour}$")
+                           and all((share(bar, RUBY) > 0.99) == (altered == "true") for bar in (1, 2, 3)))
             dialog = open_settings()
             time.sleep(0.5)
-            for key in ("Tab",) * 6 + ("Up",):  # Color & HDR's last row, its first choice
+            for key in ("Tab",) * 6 + ("Up",):  # the position, above the gamut, its first choice
                 xdotool("key", key)
                 time.sleep(0.05)
             apply_settings(dialog)
@@ -1934,7 +1941,7 @@ try:
                 shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "IV_claude_v5_mix_v1.svg"),
                             os.path.join(svg_dir, "s6.svg"))
                 Image.new("RGB", (2400, 1800), (40, 90, 150)).save(os.path.join(svg_dir, "a.png"))
-                # With the gallery, whose two threads read the documents' thumbnails beside the image:
+                # With the gallery, whose threads (two to four, D-176) read the documents' thumbnails beside the image:
                 # the workers this section is about. Set here, not left by the sections before it (the
                 # toolbar's hides the gallery, and ran this section with one worker, D-119).
                 edit_settings(("gallery", "show", "true"))
@@ -1952,8 +1959,9 @@ try:
                 app.wait(30)
                 session = log_text()[before:]
                 starts = session.count("SVG worker started")
-                if not 1 <= starts <= 4:  # the decode thread, the detail's, the gallery's two
-                    fail(f"{starts} SVG workers started for 7 documents and their thumbnails, at most 4 expected")
+                most = 2 + min(max(os.cpu_count() or 1, 2), 4)  # the decode thread, the detail's, the gallery's
+                if not 1 <= starts <= most:
+                    fail(f"{starts} SVG workers started for 7 documents and their thumbnails, at most {most} expected")
                 print(f"ok   7 SVGs and their thumbnails: {starts} SVG workers started, one per decoding thread")
                 # A late tick is the GPU's when render() named a frame as long just before it: llvmpipe
                 # (OpenGL on the runners) compiles shader variants and makes mipmaps on the GUI thread.

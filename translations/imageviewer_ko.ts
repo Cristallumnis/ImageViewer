@@ -403,6 +403,10 @@
         <translation>창보다 작은 이미지 확대</translation>
     </message>
     <message>
+        <source>Magenta</source>
+        <translation>마젠타</translation>
+    </message>
+    <message>
         <source>Keep its size</source>
         <translation>크기 유지</translation>
     </message>
@@ -765,6 +769,16 @@
         <translation>품질 검사</translation>
     </message>
     <message>
+        <source>Color of the altered pixels:</source>
+        <extracomment>Settings → Color &amp; HDR: what the pixels altered by clipping or tone mapping are painted with. A row of color swatches follows.</extracomment>
+        <translation>변경된 픽셀의 색:</translation>
+    </message>
+    <message>
+        <source>Color of the Altered Pixels</source>
+        <extracomment>The title of the window that chooses a color of the user&apos;s own.</extracomment>
+        <translation>변경된 픽셀의 색</translation>
+    </message>
+    <message>
         <source>Left</source>
         <comment>window side</comment>
         <extracomment>A side of the window: where the waveform and the legend show.</extracomment>
@@ -1033,9 +1047,9 @@
         <translation>디스플레이 범위를 초과하는 HDR 이미지 톤 매핑(ITU-R BT.2390, %1)</translation>
     </message>
     <message>
-        <source>Highlight pixels altered by clipping or tone mapping in magenta (%1)</source>
+        <source>Highlight pixels altered by clipping or tone mapping (%1)</source>
         <extracomment>%1: the keyboard shortcut, e.g. &quot;C&quot;.</extracomment>
-        <translation>클리핑 또는 톤 매핑으로 변경된 픽셀을 마젠타로 강조 표시(%1)</translation>
+        <translation>클리핑 또는 톤 매핑으로 변경된 픽셀 강조 표시(%1)</translation>
     </message>
     <message>
         <source>Gamut Warning compares with (%1):</source>

@@ -43,7 +43,11 @@ inline constexpr Chromaticities kAcesAp1 = {{0.713, 0.293}, {0.165, 0.830}, {0.1
 // Describes how the decoded RGB(A) values must be interpreted.
 struct Descriptor {
     enum class Source { Assumed, Icc, Cicp, FormatAttributes };
+    // The channels are CIE L*, a* and b* over D50 (a TIFF's, D-175), not R, G and B, in codes of 8 or 16
+    // bits: Cie with a* and b* signed, Icc with them offset (TIFF's photometric interpretations 8 and 9).
+    enum class Lab { None, Cie, Icc };
     Source source = Source::Assumed;
+    Lab lab = Lab::None;                // then no other field describes the values
     QByteArray icc;                     // valid when source == Icc
     Chromaticities primaries = kBt709;  // used when source != Icc
     Transfer transfer = Transfer::Srgb; // used when source != Icc
@@ -90,6 +94,9 @@ inline float luminance(float r, float g, float b) { return 0.2126f * r + 0.7152f
 // D65): L 100 at SDR white, beyond it for HDR values (the color picker, D-115).
 std::array<double, 3> scRgbToLab(double r, double g, double b);
 
+// Its inverse: a Lab file's own values (D-175).
+std::array<double, 3> labToScRgb(double l, double a, double b);
+
 // The HLG OETF (BT.2100): scene light in [0, 1] to the signal.
 float hlgOetf(float e);
 
@@ -111,7 +118,8 @@ struct OutputStage {
     float peak = 1.0f;           // brightest output value, in output units
     float nitsPerUnit = kSdrReferenceWhiteNits; // luminance of one output unit, for the EETF
     float sourcePeak = 0.0f;     // > peak: BT.2390 EETF from this content peak (output units); otherwise clip
-    bool clipWarning = false;    // paint values that are not reproduced exactly
+    bool clipWarning = false;    // paint values that are not reproduced exactly, in clipColour at the peak
+    float clipColour[3] = {1.0f, 0.0f, 1.0f}; // linear BT.709 (D-175)
     float background[3] = {0.0f, 0.0f, 0.0f}; // linear, output units; translucent pixels composite over it
 };
 
@@ -157,6 +165,22 @@ public:
     // convention) and straight alpha (0 to 1) per pixel; `rgba` receives linear scRGB, straight.
     void applyCmyk(const float *cmyka, std::size_t pixelCount, float *rgba) const;
 
+    // For a thumbnail (D-176): where apply() is each channel's own curve, then at most one matrix, the
+    // pixels can be averaged between the two, and the matrix is applied once to each average. Not for
+    // HLG, whose OOTF mixes the channels, LittleCMS, ink or Lab.
+    bool separable() const
+    {
+        return m_error.isEmpty() && !m_cmyk && !m_iccTransform && m_lab == Descriptor::Lab::None && m_transfer != Transfer::Hlg;
+    }
+    // Whether the first of the two does nothing.
+    bool linear() const { return m_lut.empty() && m_transfer == Transfer::Linear && !m_curves[0]; }
+    // The first: linear light by a channel's code of 16 bits (3 x 65536, integer sources; null: none), or
+    // from a float.
+    const float *codes() const { return separable() && !m_lut.empty() ? m_lut.data() : nullptr; }
+    float toLinear(int channel, float v) const { return decode(channel, v); }
+    // The second, on one pixel.
+    void toScRgb(float *rgb) const;
+
 private:
     bool initMatrixShaper(const QByteArray &icc, int integerSourceBits);
     float decode(int channel, float v) const; // per-channel transfer, float sources
@@ -164,6 +188,8 @@ private:
     Transfer m_transfer = Transfer::Srgb;
     float m_gamma = 2.2f;
     bool m_cmyk = false;
+    Descriptor::Lab m_lab = Descriptor::Lab::None;
+    int m_labBits = 8;
     void *m_iccTransform = nullptr;     // cmsHTRANSFORM (general ICC path)
     std::array<void *, 3> m_curves{};   // cmsToneCurve * (matrix/TRC path)
     std::vector<float> m_lut;           // 3 x 65536 entries for integer sources
@@ -177,7 +203,7 @@ private:
 // signal, as the file stores it, normalised: 0 to 1 from black to white (narrow-range codes are
 // the caller's), beyond for values outside the file's range. For the color picker's value of the
 // file and the histogram's axis. Analytic descriptors and ICC matrix/TRC profiles (RGB or gray);
-// a profile with a LUT and a CMYK source have no inverse here: valid() is false.
+// a profile with a LUT, a CMYK source and a Lab one have no inverse here: valid() is false.
 class Encoder {
 public:
     Encoder(const Descriptor &d, bool cmyk);

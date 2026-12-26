@@ -133,6 +133,8 @@ color::OutputStage Renderer::stageFor(const Output &output, const Frame &frame, 
     s.peak = output.peak;
     s.nitsPerUnit = output.nitsPerUnit;
     s.clipWarning = frame.clipWarning;
+    for (int c = 0; c < 3; ++c)
+        s.clipColour[c] = color::srgbToLinear(frame.clipColour[c]);
     // Tone mapping only when the content's luminance exceeds the output: SDR content with
     // wide-gamut components above 1.0 is a gamut matter, not a luminance one, and stays untouched.
     const float k = s.exposure * s.scale;

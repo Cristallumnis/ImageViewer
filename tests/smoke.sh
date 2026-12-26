@@ -75,6 +75,51 @@ else
     failures=$((failures + 1))
 fi
 
+# Every other thumbnail (D-176) is the image reduced, read in strips or tiles where the format allows it and
+# reduced before its colour is converted. Its description is the image's, and its first pixel that of the
+# image's first box. Outside CI, an older OpenImageIO names sRGB otherwise and opens no TIFF in CIE L*a*b*.
+check_thumbnail() { # file, side, extended regex expected in the --info output, description
+    local out whole
+    out="$("$exe" --info --thumbnail "$2" "$data/$1" 2>/dev/null | sed 's/srgb_rec709_scene/sRGB/' || true)"
+    whole="$("$exe" --info "$data/$1" 2>/dev/null | sed 's/srgb_rec709_scene/sRGB/' || true)"
+    if [ -z "${CI:-}" ] && ! grep -q "^size:" <<<"$whole"; then
+        echo "skip $1 thumbnail: this build does not open the image"
+        return
+    fi
+    if grep -Eq "$3" <<<"$out" \
+        && [ "$(grep -E '^(source|orientation|colour):' <<<"$out")" = "$(grep -E '^(source|orientation|colour):' <<<"$whole")" ]; then
+        echo "ok   $1: $4"
+    else
+        echo "FAIL $1: $4 (expected /$3/, described as the image is)"
+        echo "$out" | sed 's/^/     /'
+        failures=$((failures + 1))
+    fi
+}
+# reduced.jp2 has reduced.jpg's quadrants, not turned (red top left), and six resolutions: read at half its size,
+# which leaves four times the side asked for, by OpenJPEG itself.
+if grep -Eq 'codec: +OpenImageIO/' <<<"$("$exe" --info --thumbnail 120 "$data/reduced.jp2" 2>/dev/null)" && [ -z "${CI:-}" ]; then
+    echo "skip reduced.jp2 thumbnail: this build has no OpenJPEG of its own"
+else
+    check_thumbnail reduced.jp2 120 'codec: +OpenJPEG$' "a JPEG 2000 thumbnail read at a smaller resolution"
+fi
+check_thumbnail reduced.jp2 120 'size: +120x90$' "a JPEG 2000 thumbnail's size"
+check_thumbnail reduced.jp2 120 'pixel\[0,0\]: +0\.7[12][0-9]* 0\.01[0-9]* 0\.01[0-9]* a=1' "a JPEG 2000 thumbnail's colour"
+# grid.avif: 3 x 2 tiles of 64 x 64 for 180 x 120 pixels, 10 bits with alpha, turned by its "irot" (made with
+# libheif): the fourth tile, yellow, comes first, cut on its left.
+if grep -Eq 'codec: +OpenImageIO/' <<<"$("$exe" --info --thumbnail 60 "$data/grid.avif" 2>/dev/null)" && [ -z "${CI:-}" ]; then
+    echo "skip grid.avif thumbnail: this build's libheif does not hand over tiles"
+else
+    check_thumbnail grid.avif 60 'codec: +libheif \(tiles\)' "an AVIF grid's thumbnail read tile by tile"
+fi
+check_thumbnail grid.avif 60 'size: +40x60$' "an AVIF grid's thumbnail, turned"
+check_thumbnail grid.avif 60 'pixel\[0,0\]: +0\.8[45][0-9]* 0\.[67][0-9]* 0\.01[0-9]* a=0\.3[34]' "an AVIF grid's thumbnail: its first tile"
+check_thumbnail p3red.webp 2 'pixel\[0,0\]: +1\.22[0-9]* -0\.04[0-9]* -0\.019' "a WebP thumbnail through its ICC profile"
+check_thumbnail p3red16.png 1 'pixel\[0,0\]: +1\.22[0-9]* -0\.04[0-9]* -0\.019' "a 16-bit PNG's thumbnail through its ICC profile"
+for f in rgb16.tif lab-icc8.tif cmyk-icc.tif cmyk-icc.psd hdr4.exr orange.hdr orange.dpx padded.dpx orange.bmp orange.tga alpha8.png gray16.dcm \
+         orange.sgi palette.gif gradient.jxl pq-ramp.avif orange.pic orange.ico; do
+    check_thumbnail "$f" 2 'size: +(1x[12]|2x1|2x2)$' "a thumbnail described as the image is"
+done
+
 # Camera RAW (LibRaw through OpenImageIO), when a sample is given: none is small enough, and free
 # enough, to keep here (docs/PLAN.md section 14). CI fetches one at a pinned commit, checked by its
 # SHA-256 (build.yml). Developed in full for the viewer; its embedded preview for a thumbnail
@@ -135,9 +180,27 @@ if [ -n "${CI:-}" ]; then
         check "$f" 'pixel\[0,0\]: +1 0\.215[89][0-9]* 0 a=1' "BMP that OpenImageIO refused or misread"
     done
     check padded.dpx '^max: +0\.0512[0-9]*x' "DPX lines padded to 32 bits without the header saying so"
+    # TIFF in CIE L*a*b* (D-175; tests/longtail_data.py), (60, -60, 40) in its four encodings, converted by
+    # us: linear scRGB (-0.0298, 0.3968, 0.0556). Libtiff's RGB showed white yellowish, and 16 bits, an
+    # alpha and the ICC's encoding did not open. An older OpenImageIO does not give the samples themselves.
+    for f in lab-cie8.tif lab-icc8.tif lab-cie16.tif lab-icc16a.tif; do
+        check "$f" 'colour: +CIE L\*a\*b\* \(D50\)$' "recognised as Lab"
+        check "$f" 'pixel\[0,0\]: +-0\.029[0-9]* 0\.39[67][0-9]* 0\.055[0-9]* a=(1|0\.5[0-9]*)$' "Lab colour"
+    done
 else
-    echo "skip bitfields32.bmp, rle8.bmp, masks32.bmp, palette24.bmp and padded.dpx: read by the OpenImageIO CI pins and patches"
+    echo "skip bitfields32.bmp, rle8.bmp, masks32.bmp, palette24.bmp, padded.dpx and lab-*.tif: read by the OpenImageIO CI pins and patches"
 fi
+# FFmpeg declares linear light in every DPX it writes (D-175): 128 is sRGB's, 0.2158, not 0.502.
+check ffmpeg.dpx 'pixel\[0,0\]: +0\.215[89][0-9]* 0\.215[89][0-9]* 0\.215[89][0-9]* a=1' "a DPX of FFmpeg's is not linear"
+# An icon opens on its largest image, of two as large the one of the most bits (D-175): orange, the
+# others blue; damaged.ico's largest is cut short, and its first is shown.
+for f in "sizes.ico 48x48" "damaged.ico 16x16" "sizes.cur 48x48" "sizes.icns 128x128"; do
+    name="${f% *}"
+    if "$exe" --formats 2>/dev/null | grep -q "^ *${name#*.} | .* | yes | "; then
+        check "$name" "size: +${f#* }\$" "the largest image that can be read"
+        check "$name" 'pixel\[0,0\]: +1 0\.215[89][0-9]* 0 a=1' "its colour"
+    fi
+done
 # A palette GIF whose colour 0 is transparent (OpenImageIO gives the alpha channel index as 4
 # of 4; it was dropped up to 0.3-dev).
 check transparent.gif 'pixel\[0,0\]: +0 0 0 a=0$' "GIF transparency kept"

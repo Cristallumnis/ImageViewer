@@ -125,8 +125,9 @@ QString ViewerWindow::displayLimitText(const QLocale &locale) const
     // is shown at the system's SDR white, PQ content at its own luminance where the output allows it.
     const Renderer::Output &output = m_renderer.output();
     const auto limit = [&](const Image &image) {
-        const double scale = image.colour.isAbsolute() ? output.absoluteScale : output.scale;
-        return locale.toString(double(output.peak) / scale * color::kSdrReferenceWhiteNits, 'f', 0);
+        const float scale = image.colour.isAbsolute() ? output.absoluteScale : output.scale;
+        // In single precision: the peak as the information panel's Output row rounds it (D-174).
+        return locale.toString(double(output.peak * (color::kSdrReferenceWhiteNits / scale)), 'f', 0);
     };
     QString text = limit(m_image);
 #ifdef IMAGEVIEWER_COMPARISON

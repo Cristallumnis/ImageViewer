@@ -45,10 +45,10 @@ void Histogram::add(const Histogram &other)
 
 HistogramCounter::HistogramCounter(const color::Descriptor &colour, bool cmyk, int containerBits)
 {
-    // The colours from the file's own samples, unless they are ink, or linear light (a linear axis
-    // crowds the shadows into a few bins).
+    // The colours from the file's own samples, unless they are ink or Lab, or linear light (a linear
+    // axis crowds the shadows into a few bins).
     const bool analytic = colour.source != color::Descriptor::Source::Icc;
-    m_native = !cmyk && !(analytic && colour.transfer == Transfer::Linear);
+    m_native = !cmyk && colour.lab == color::Descriptor::Lab::None && !(analytic && colour.transfer == Transfer::Linear);
     if (containerBits > 0) {
         m_maxCode = double((1 << containerBits) - 1);
         const double k = double(1 << (containerBits - 8));

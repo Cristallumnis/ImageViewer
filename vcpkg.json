@@ -35,6 +35,10 @@
       "name": "libjpeg-turbo"
     },
     {
+      "$comment": "Read directly for JPEG 2000 thumbnails (D-176), at one of the file's smaller resolutions: OpenImageIO decodes the whole image as it opens it. The library OpenImageIO already uses, an overlay port (packaging/vcpkg/ports/openjpeg): 2.5.4.",
+      "name": "openjpeg"
+    },
+    {
       "$comment": "The long tail in the decode worker (D-38). Overlay port (packaging/vcpkg/ports/graphicsmagick): 1.3.50, no delegate libraries.",
       "name": "graphicsmagick"
     },

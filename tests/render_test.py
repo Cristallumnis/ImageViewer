@@ -19,6 +19,9 @@ decoded light against ST 2084 and BT.2100, within 0.1 %), and on a PQ output wit
 A local build whose decoders cannot read a file's colour (OpenImageIO 2.4 ignores cICP) or
 depth skips it; CI ($CI set) fails instead.
 
+The altered pixels' colour (D-175) on the synthetic corpus: painted at the output's peak exactly where the
+tone mapping or the clipping changes a pixel, by this file's own calculation, every other pixel as without it.
+
 False Color and the Gamut Warning (O7, D-169) on those ramps in each output: the GPU against
 FalseColor::paint() (the harness) and against this file's own zones, stripes and gamuts; reduced, the
 brightest texel under each pixel; and in the A/B comparison's modes.
@@ -210,6 +213,34 @@ try:
                 problems.append(f"not identity/clip: max error {err.max():.3g}")
             print(f"    identity/clip: max error {err.max():.2g}")
         failures += [f"{name}: {p}" for p in problems]
+
+        # The altered pixels (D-175), in the default magenta and in a colour of the user's: those above the
+        # curve's knee, or past the peak (in BT.2020 where the output's gamut is wider than BT.709).
+        # Within 0.1 % of the bound a pixel is not judged: it is a matter of rounding.
+        light = corpus16 * k
+        brightest = light.max(axis=-1)
+        if tone_mapped:
+            bound = bt2390_knee_nits(source_peak * nits_per_unit, peak * nits_per_unit) / nits_per_unit
+        else:
+            bound = peak
+            if decode is not srgb_decode:
+                brightest = (light @ hdr.BT709_TO_BT2020.T).max(axis=-1)
+        altered, judged = brightest > bound, np.abs(brightest / bound - 1) > 1e-3
+        for colour in ("#ff00ff", "#1e64dc"):
+            marked_pfm = os.path.join(work, f"{rhi}-marked.pfm")
+            run = subprocess.run([exe, "--render", corpus_path, "--pfm", marked_pfm, "--clip-warning", colour, *args],
+                                 env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+            if run.returncode != 0:
+                failures.append(f"{name}, altered pixels in {colour}: harness exit {run.returncode} "
+                                f"{run.stdout.strip()[-300:]} {run.stderr.strip()[-300:]}")
+                continue
+            paint = srgb_decode(np.array([int(colour[i:i + 2], 16) for i in (1, 3, 5)]) / 255) * peak
+            error = np.abs(decode(read_pfm(marked_pfm)) - np.where(altered[..., None], paint, out))[judged].max() / peak
+            print(f"--- {rhi} {name}, altered pixels in {colour}: {altered.sum()} of {altered.size}, max error {error:.2g}")
+            if error > 2e-3:
+                failures.append(f"{name}, altered pixels in {colour}: {error:.3g} of the peak from this file's own calculation")
+            if altered.any() == (name == "sdr-exposure"):
+                failures.append(f"{name}: {altered.sum()} altered pixels, a case that shows nothing")
 
     # Wide gamut at the peak (F3): Display P3 red is R = 1.2246 in linear BT.709 but within
     # BT.2020, so an extended-range output whose peak is SDR white (EDR without headroom,

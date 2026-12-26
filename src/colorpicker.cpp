@@ -76,8 +76,9 @@ bool ColorPicker::storesSrgb8(const Source &source)
     const auto same = [](const double a[2], const double b[2]) {
         return std::abs(a[0] - b[0]) < 1e-4 && std::abs(a[1] - b[1]) < 1e-4;
     };
-    const bool srgb = cd.source != color::Descriptor::Source::Icc && cd.transfer == color::Transfer::Srgb
-                      && cd.fullRange && same(cd.primaries.r, color::kBt709.r) && same(cd.primaries.g, color::kBt709.g)
+    const bool srgb = cd.source != color::Descriptor::Source::Icc && cd.lab == color::Descriptor::Lab::None
+                      && cd.transfer == color::Transfer::Srgb && cd.fullRange
+                      && same(cd.primaries.r, color::kBt709.r) && same(cd.primaries.g, color::kBt709.g)
                       && same(cd.primaries.b, color::kBt709.b) && same(cd.primaries.w, color::kBt709.w);
     return srgb && !source.isFloat && source.bits <= 8 && !source.gray && !source.cmyk;
 }

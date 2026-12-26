@@ -315,6 +315,10 @@
         <translation>Sembunyikan elemen antarmuka otomatis setelah:</translation>
     </message>
     <message>
+        <source>Magenta</source>
+        <translation>Magenta</translation>
+    </message>
+    <message>
         <source>Colors</source>
         <comment>histogram</comment>
         <extracomment>The information panel&apos;s histogram: the red, green and blue channels.</extracomment>
@@ -371,6 +375,16 @@
         <source>Quality checks</source>
         <extracomment>Settings → Color &amp; HDR: the group of the checks of an image&apos;s technical quality (altered pixels, Gamut Warning, waveform).</extracomment>
         <translation>Pemeriksaan kualitas</translation>
+    </message>
+    <message>
+        <source>Color of the altered pixels:</source>
+        <extracomment>Settings → Color &amp; HDR: what the pixels altered by clipping or tone mapping are painted with. A row of color swatches follows.</extracomment>
+        <translation>Warna piksel yang diubah:</translation>
+    </message>
+    <message>
+        <source>Color of the Altered Pixels</source>
+        <extracomment>The title of the window that chooses a color of the user&apos;s own.</extracomment>
+        <translation>Warna Piksel yang Diubah</translation>
     </message>
     <message>
         <source>Left</source>
@@ -1033,9 +1047,9 @@
         <translation>Terapkan pemetaan nada pada gambar HDR yang melebihi layar, ITU-R BT.2390 (%1)</translation>
     </message>
     <message>
-        <source>Highlight pixels altered by clipping or tone mapping in magenta (%1)</source>
+        <source>Highlight pixels altered by clipping or tone mapping (%1)</source>
         <extracomment>%1: the keyboard shortcut, e.g. &quot;C&quot;.</extracomment>
-        <translation>Sorot dengan magenta piksel yang diubah oleh pemotongan atau pemetaan nada (%1)</translation>
+        <translation>Sorot piksel yang diubah oleh pemotongan atau pemetaan nada (%1)</translation>
     </message>
     <message>
         <source>Gamut Warning compares with (%1):</source>

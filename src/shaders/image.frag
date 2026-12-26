@@ -79,6 +79,7 @@ layout(std140, binding = 0) uniform Params {
     // texture's size in texels, checksSize.zw the second's.
     vec4 checks;
     vec4 checksSize;
+    vec4 clipColour; // rgb: what the clip warning paints the altered pixels with, times the peak (linear, D-175)
 };
 
 layout(binding = 1) uniform sampler2D tex; // the image
@@ -175,7 +176,7 @@ vec3 shadeAt(vec4 texel, vec3 under, float scale)
     if (wide)
         rgb = BT2020_TO_BT709 * rgb;
     if (modes.z != 0 && altered)
-        rgb = vec3(peak, 0.0, peak);
+        rgb = clipColour.rgb * peak;
 
     // Composite in linear light, so alpha means the same in every output encoding (F6).
     return rgb * alpha + under * (1.0 - alpha);

@@ -315,6 +315,10 @@
         <translation>Tự động ẩn các thành phần giao diện sau:</translation>
     </message>
     <message>
+        <source>Magenta</source>
+        <translation>Đỏ cánh sen</translation>
+    </message>
+    <message>
         <source>Colors</source>
         <comment>histogram</comment>
         <extracomment>The information panel&apos;s histogram: the red, green and blue channels.</extracomment>
@@ -371,6 +375,16 @@
         <source>Quality checks</source>
         <extracomment>Settings → Color &amp; HDR: the group of the checks of an image&apos;s technical quality (altered pixels, Gamut Warning, waveform).</extracomment>
         <translation>Kiểm tra chất lượng</translation>
+    </message>
+    <message>
+        <source>Color of the altered pixels:</source>
+        <extracomment>Settings → Color &amp; HDR: what the pixels altered by clipping or tone mapping are painted with. A row of color swatches follows.</extracomment>
+        <translation>Màu của các điểm ảnh bị thay đổi:</translation>
+    </message>
+    <message>
+        <source>Color of the Altered Pixels</source>
+        <extracomment>The title of the window that chooses a color of the user&apos;s own.</extracomment>
+        <translation>Màu của các điểm ảnh bị thay đổi</translation>
     </message>
     <message>
         <source>Left</source>
@@ -1033,9 +1047,9 @@
         <translation>Ánh xạ tông màu cho ảnh HDR vượt quá khả năng của màn hình, ITU-R BT.2390 (%1)</translation>
     </message>
     <message>
-        <source>Highlight pixels altered by clipping or tone mapping in magenta (%1)</source>
+        <source>Highlight pixels altered by clipping or tone mapping (%1)</source>
         <extracomment>%1: the keyboard shortcut, e.g. &quot;C&quot;.</extracomment>
-        <translation>Làm nổi bật bằng màu magenta các điểm ảnh bị thay đổi do cắt ngưỡng hoặc ánh xạ tông màu (%1)</translation>
+        <translation>Làm nổi bật các điểm ảnh bị thay đổi do cắt ngưỡng hoặc ánh xạ tông màu (%1)</translation>
     </message>
     <message>
         <source>Gamut Warning compares with (%1):</source>

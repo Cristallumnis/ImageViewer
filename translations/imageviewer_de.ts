@@ -315,6 +315,10 @@
         <translation>UI-Elemente automatisch ausblenden nach:</translation>
     </message>
     <message>
+        <source>Magenta</source>
+        <translation>Magenta</translation>
+    </message>
+    <message>
         <source>Colors</source>
         <comment>histogram</comment>
         <extracomment>The information panel&apos;s histogram: the red, green and blue channels.</extracomment>
@@ -371,6 +375,16 @@
         <source>Quality checks</source>
         <extracomment>Settings → Color &amp; HDR: the group of the checks of an image&apos;s technical quality (altered pixels, Gamut Warning, waveform).</extracomment>
         <translation>Qualitätsprüfungen</translation>
+    </message>
+    <message>
+        <source>Color of the altered pixels:</source>
+        <extracomment>Settings → Color &amp; HDR: what the pixels altered by clipping or tone mapping are painted with. A row of color swatches follows.</extracomment>
+        <translation>Farbe der veränderten Pixel:</translation>
+    </message>
+    <message>
+        <source>Color of the Altered Pixels</source>
+        <extracomment>The title of the window that chooses a color of the user&apos;s own.</extracomment>
+        <translation>Farbe der veränderten Pixel</translation>
     </message>
     <message>
         <source>Left</source>
@@ -1033,9 +1047,9 @@
         <translation>Tone-Mapping auf HDR-Bilder anwenden, die den Bildschirm übersteigen, ITU-R BT.2390 (%1)</translation>
     </message>
     <message>
-        <source>Highlight pixels altered by clipping or tone mapping in magenta (%1)</source>
+        <source>Highlight pixels altered by clipping or tone mapping (%1)</source>
         <extracomment>%1: the keyboard shortcut, e.g. &quot;C&quot;.</extracomment>
-        <translation>Durch Clipping oder Tone-Mapping veränderte Pixel in Magenta hervorheben (%1)</translation>
+        <translation>Durch Clipping oder Tone-Mapping veränderte Pixel hervorheben (%1)</translation>
     </message>
     <message>
         <source>Gamut Warning compares with (%1):</source>
