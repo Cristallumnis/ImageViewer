@@ -35,12 +35,13 @@ image's own pixels (D-102: split from tests/ui_test.py, whose harness tests/ui_d
      with A alone in its folder, B moved by the side zones and the slideshow; the magnifier and the
      picker's loupe beside B;
   9. the HDR quality checks (O7, D-169): Shift+C gives each luminance its zone's colour, striped above the
-     display's peak, Shift+K the stripes of the colours outside the gamut the menu chooses, saved, their
-     legend at the bottom right (D-171); Shift+P the waveform above it, saved for the next launch, each of
-     the image's columns at its luminance; at the left, where the Settings say so, both over the information
-     panel and the color picker, all as wide as the widest, next to them where the window is not tall
-     enough (D-170); the waveform, then the legend, gone without room; both themes; in the comparison, on A and B, the waveform the pointer's image's,
-     none of them in the difference; Restore Defaults turns the three off.
+     display's peak, Shift+K the stripes of the colours outside the gamut the menu chooses, both saved
+     (D-180), their legend at the bottom right (D-171); Shift+P the waveform above it, saved for the next
+     launch, each of the image's columns at its luminance; at the left, where the Settings say so, both over
+     the information panel and the color picker, all as wide as the widest, next to them where the window is
+     not tall enough (D-170); the waveform, then the legend, gone without room; both themes; in the
+     comparison, on A and B, the waveform the pointer's image's, none of them in the difference; Restore
+     Defaults turns the three off.
 3 and 4 need the SVG renderer (scripts/build-svg.sh): a build without it skips them, CI fails.
 The application runs with its own HOME, XDG_CONFIG_HOME and XDG_DATA_HOME (trash), so the
 user's settings and trash are never touched.
@@ -756,15 +757,21 @@ try:
                 xdotool("windowfocus", "--sync", dialog)
                 return dialog
 
+            def click_button(dialog, from_left=None, from_right=None):
+                """One of the buttons at the dialog's bottom."""
+                info = dict(line.split("=", 1) for line in xdotool("getwindowgeometry", "--shell", dialog).stdout.split())
+                across = from_left if from_left is not None else int(info["WIDTH"]) - from_right
+                xdotool("mousemove", "--sync", str(int(info["X"]) + across), str(int(info["Y"]) + int(info["HEIGHT"]) - 24))
+                xdotool("click", "1")
+
+            def click_defaults(dialog):
+                click_button(dialog, from_left=60)  # Restore Defaults, the leftmost
+
             def apply_settings(dialog, defaults=False):
                 """Apply, after Restore Defaults if asked to, the dialog left open."""
-                info = dict(line.split("=", 1) for line in xdotool("getwindowgeometry", "--shell", dialog).stdout.split())
-                button_y = str(int(info["Y"]) + int(info["HEIGHT"]) - 24)
                 if defaults:
-                    xdotool("mousemove", "--sync", str(int(info["X"]) + 60), button_y)
-                    xdotool("click", "1")  # Restore Defaults, the leftmost button
-                xdotool("mousemove", "--sync", str(int(info["X"]) + int(info["WIDTH"]) - 50), button_y)
-                xdotool("click", "1")  # Apply, the rightmost
+                    click_defaults(dialog)
+                click_button(dialog, from_right=50)  # Apply, the rightmost
 
             def restore_defaults():
                 apply_settings(open_settings(), defaults=True)
@@ -778,8 +785,24 @@ try:
                 xdotool("key", "shift+l")  # none, then halves, thirds, quarters (D-135)
             wait_until("Shift+L three times: quarters, what L turns on next",
                        lambda: stored(r"(?m)^gridLines=quarters$") and stored(r"(?m)^gridLinesLast=quarters$"))
-            restore_defaults()
-            wait_until("Restore Defaults, applied, closes the information panel", lambda: stored(r"(?m)^showInfo=false$"))
+            # Ctrl+R restores and applies at once, the dialog left open (the owner, D-180); in the window, next to
+            # R, it does nothing, and the button alone changes nothing until Apply or OK, Esc dropping it.
+            xdotool("key", "ctrl+r")
+            dialog = open_settings()
+            click_defaults(dialog)
+            time.sleep(1)
+            unchanged = r"(?m)^gridLinesLast=quarters$"
+            if not stored(unchanged) or not stored(r"(?m)^showInfo=true$"):
+                fail("Ctrl+R in the window, or Restore Defaults without Apply, restored the defaults")
+            close_settings()
+            time.sleep(0.5)
+            if not stored(unchanged) or "RestoreDefaults" in log_text()[mark:] or "picker off" in log_text()[mark:]:
+                fail("Esc did not drop what Restore Defaults showed")
+            print("ok   Ctrl+R in the window does nothing; Restore Defaults waits for Apply, and Esc drops it")
+            open_settings()
+            xdotool("key", "ctrl+r")
+            wait_until("Ctrl+R in Settings restores and applies at once: it closes the information panel",
+                       lambda: stored(r"(?m)^showInfo=false$"))
             wait_until("... the grid lines off, and Thirds what L turns on next",
                        lambda: stored(r"(?m)^gridLines=none$") and stored(r"(?m)^gridLinesLast=thirds$"))
             wait_until("... and the color picker", lambda: "picker off" in log_text()[mark:])
@@ -1539,16 +1562,29 @@ try:
             wait_until("... and the two panels where they were, at the right", lambda: placed()[:3] == ("opposite", 0, 0) and traces(range(6)))
             xdotool("key", "k", "p")
             wait_until("... both closed", lambda: stored(r"(?m)^showInfo=false$") and "picker off" in log_text()[mark:])
-            # Color & HDR's groups (D-172, D-174, D-175): the altered pixels' box heads the quality checks, the
-            # third row, their colour is under it, its swatches one stop, at the first (ruby, then emerald), and
-            # the gamut ends them, the seventh; all back as they were at the second turn. The bars above the
-            # display's peak are painted in that colour.
+            # Color & HDR's groups (D-172, D-174, D-175, D-180): the altered pixels' box heads the quality checks,
+            # the third row, their colour is under it, its swatches one stop, at the first (ruby, then emerald),
+            # the Gamut Warning's box is the seventh and its gamut ends them; all back as they were at the second
+            # turn. The bars above the display's peak are painted in that colour, and the information panel says
+            # so in its last line, under the tone mapping, after a disc of that colour.
             RUBY = (224, 17, 95)
+
+            def disc():
+                """The ruby disc below the image: its width, its height, how full, its middle above the window's bottom."""
+                shot = grab()
+                if shot is None:
+                    return None
+                found = np.abs(shot[cy + 130:y + h, x:x + w, :3].astype(int) - np.array(RUBY)).max(axis=2) <= 2
+                if not found.any():
+                    return ()
+                rows, columns = np.nonzero(found.any(axis=1))[0], np.nonzero(found.any(axis=0))[0]
+                down, across = rows[-1] - rows[0] + 1, columns[-1] - columns[0] + 1
+                return across, down, found.sum() / (across * down), h // 2 - 130 - (rows[0] + rows[-1]) / 2
             for gamut, step, altered, swatch, colour in (("p3", "Down", "true", "space", "#e0115f"),
                                                          ("srgb", "Up", "false", "Right", "#50c878")):
                 dialog = open_settings()
                 time.sleep(0.5)
-                for key in ("Tab",) * 3 + ("space", "Tab", swatch) + ("Tab",) * 3 + (step,):
+                for key in ("Tab",) * 3 + ("space", "Tab", swatch) + ("Tab",) * 3 + ("space", "Tab", step):
                     xdotool("key", key)
                     time.sleep(0.05)
                 apply_settings(dialog)
@@ -1558,6 +1594,27 @@ try:
                 wait_until(f"... their colour {colour}, on the image too",
                            lambda: stored(rf"(?m)^clipColor={colour}$")
                            and all((share(bar, RUBY) > 0.99) == (altered == "true") for bar in (1, 2, 3)))
+                shown = "false" if altered == "true" else "true"  # on before, by its key
+                wait_until(f"... the Gamut Warning's box, clear or ticked: {shown}, its stripes and its legend with it",
+                           lambda: stored(rf"(?m)^showGamutWarning={shown}$")
+                           and ("no gamut" if shown == "false" else "Outside gamut sRGB") in (panels(mark) or "")
+                           and (abs(share(4, CYAN) - 3 / 8) < 0.05 if shown == "true" else share(4, CYAN) == 0))
+                xdotool("key", "p")
+                if altered == "true":
+                    wait_until("P: a ruby disc in the information panel's last line",
+                               lambda: (lambda d: bool(d) and abs(d[0] - d[1]) <= 1 and 4 <= d[0] <= 16 and 0.6 < d[2] < 0.95
+                                        and SPACING + 10 < d[3] < SPACING + 32)(disc()))
+                    xdotool("key", "shift+c")
+                    wait_until("... none under False Color, which shows another image in their place", lambda: disc() == ())
+                    xdotool("key", "shift+c")
+                    wait_until("... and back", lambda: bool(disc()))
+                else:
+                    wait_until("P: the information panel", lambda: stored(r"(?m)^showInfo=true$"))
+                    time.sleep(0.5)
+                    if disc() != ():
+                        fail("a ruby disc in the information panel with nothing highlighted")
+                xdotool("key", "p")
+                wait_until("... closed", lambda: stored(r"(?m)^showInfo=false$"))
             dialog = open_settings()
             time.sleep(0.5)
             for key in ("Tab",) * 6 + ("Up",):  # the position, above the gamut, its first choice
@@ -1632,14 +1689,17 @@ try:
             xdotool("key", "q")
             app.wait(15)
 
-            # The next launch, in the light theme: the waveform shown and the gamut kept, both checks off; the
-            # panels white, the plot on the dark theme's well in both themes, as the histogram's (D-164 (5)).
+            # The next launch, in the light theme: the waveform and the Gamut Warning on again (D-180), its gamut
+            # kept, False Color off; the panels white, the plot on the dark theme's well in both themes, as the histogram's (D-164 (5)).
             edit_settings(("window", "theme", "light"), ("session", "settingsTab", "5"))
             before = mark = len(log_text())
             app = launch([os.path.join(bars_dir, "bars.pfm")], log)
-            wait_until("launched again in the light theme: the waveform alone",
-                       lambda: (panels(before) or "").startswith("Waveform | no zones | no gamut |"))
+            wait_until("launched again in the light theme: the waveform and the Gamut Warning, False Color off",
+                       lambda: (panels(before) or "").startswith("Waveform | no zones | Outside gamut sRGB |"))
             focus_viewer()
+            xdotool("key", "shift+k")
+            wait_until("Shift+K: the waveform alone, saved", lambda: stored(r"(?m)^showGamutWarning=false$")
+                       and (panels(before) or "").startswith("Waveform | no zones | no gamut |"))
             x, y, w, h = window_geometry()
             cx, cy = x + w // 2, y + h // 2
             wait_until("... each bar at its luminance, light on the dark well", lambda: traces(range(6)))
@@ -1659,6 +1719,7 @@ try:
             restore_defaults()
             wait_until("Restore Defaults, applied, turns the three off, their panels at the right again (D-171)",
                        lambda: panels(before) == "none" and stored(r"(?m)^showWaveform=false$") and share(5, CYAN) == 0
+                       and stored(r"(?m)^showGamutWarning=false$")
                        and stored(r"(?m)^waveformSide=opposite$"))
             close_settings()
             xdotool("key", "q")
@@ -1666,7 +1727,7 @@ try:
             with open(settings_file, "w", encoding="utf-8") as f:
                 f.write(kept)
             edit_settings(("window", "theme", "system"), ("color", "showWaveform", "false"), ("color", "gamutTarget", "p3"),
-                          ("color", "waveformSide", "opposite"))
+                          ("color", "showGamutWarning", "false"), ("color", "waveformSide", "opposite"))
 
             # In the comparison (D-140): B the bars in the other order.
             if "--compare" in subprocess.run([exe, "--help"], capture_output=True, text=True,

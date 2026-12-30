@@ -34,6 +34,7 @@ class QLineEdit;
 class QListWidget;
 class QListWidgetItem;
 class QPushButton;
+class QShortcut;
 class QSpinBox;
 class QTabWidget;
 class QToolButton;
@@ -199,9 +200,10 @@ struct Settings {
     bool clipWarning = false;  // clipped or tone-mapped pixels painted in clipColor (a toggle, C)
     // A choice of its own (the owner, D-175), with the interface's highlight's colours and default (D-178).
     QColor clipColor = kDefaultHighlight;
-    GamutTarget gamutTarget = GamutTarget::DisplayP3; // what the Gamut Warning compares with (D-169)
     bool showWaveform = false; // the waveform's panel (a toggle, Shift+P, D-169)
     ScopesSide scopesSide = ScopesSide::Opposite; // its place and the legend's (the owner, D-171)
+    bool showGamutWarning = false; // a toggle, Shift+K, kept as the waveform's (the owner, D-180)
+    GamutTarget gamutTarget = GamutTarget::DisplayP3; // what it compares with (D-169)
     Renderer::OutputPreference output = Renderer::OutputPreference::Automatic;
     // Shortcuts (D-52): the user's own, per command key; a command not listed has its defaults.
     QMap<QString, QList<QKeySequence>> shortcuts;
@@ -399,6 +401,7 @@ protected:
 private:
     void buildUi();
     void rebuildUi(); // in the new language, keeping what the dialog shows
+    void restoreDefaults(); // in the dialog: Apply and OK apply them
     void apply();
     void updateApplyButton();
     void setValues(const Settings &settings);
@@ -468,6 +471,8 @@ private:
 
     QTabWidget *m_tabs = nullptr;
     QPushButton *m_apply = nullptr;
+    QPushButton *m_defaultsButton = nullptr; // names the command's key (refreshShortcutTexts)
+    QShortcut *m_defaultsShortcut = nullptr; // the button's
 
     QComboBox *m_language = nullptr;
     QComboBox *m_fontSize = nullptr;
@@ -535,6 +540,7 @@ private:
     QLabel *m_gamutTargetLabel = nullptr;
     QComboBox *m_gamutTarget = nullptr;
     QCheckBox *m_showWaveform = nullptr;
+    QCheckBox *m_showGamutWarning = nullptr;
     QComboBox *m_scopesSide = nullptr;
     QComboBox *m_output = nullptr;
 };

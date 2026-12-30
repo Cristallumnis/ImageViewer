@@ -99,8 +99,9 @@ std::optional<Glyph> ViewerWindow::glyphFor(Command command)
     case Command::PreviousFrame: return Glyph::PreviousFrame;
     case Command::NextFrame: return Glyph::NextFrame;
     case Command::Slideshow: return Glyph::Slideshow;
-    // A submenu's own item, the toolbar itself, the Help menu's: not buttons.
+    // A submenu's own item, the toolbar itself, the Help menu's, the Settings window's: not buttons.
     case Command::ClearRecent:
+    case Command::RestoreDefaults:
     case Command::OpenWithOther:
     case Command::ShowGridLines: // the keys of the grid lines' button's menu (D-135)
     case Command::MoreGridLines:

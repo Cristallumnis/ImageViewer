@@ -19,6 +19,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
+#include <QShortcut>
 #include <QSpinBox>
 #include <QTabWidget>
 #include <QVBoxLayout>
@@ -367,11 +368,13 @@ void SettingsDialog::buildUi()
     m_scopesSide->addItem(rtl ? left : right, int(ScopesSide::Opposite));
     //: Settings → Color & HDR: the window's side (Left, Right) where the waveform's panel and the legend of False Color and the Gamut Warning show.
     checksForm->addRow(tr("Position of the waveform and the legend:"), m_scopesSide);
-    // The Gamut Warning's gamut last (the owner, D-174).
+    // The Gamut Warning last (the owner, D-174): its switch, then its gamut (the owner, D-180).
+    m_showGamutWarning = new QCheckBox; // its text names the command's shortcut
+    checksForm->addRow(m_showGamutWarning);
     m_gamutTarget = new QComboBox;
     for (const GamutTarget target : {GamutTarget::Srgb, GamutTarget::DisplayP3, GamutTarget::Bt2020})
         m_gamutTarget->addItem(FalseColor::gamutName(target), int(target));
-    m_gamutTargetLabel = new QLabel; // its text names the command's shortcut, as the two boxes'
+    m_gamutTargetLabel = new QLabel; // its text names the command's shortcut, as the boxes'
     m_gamutTargetLabel->setBuddy(m_gamutTarget);
     checksForm->addRow(m_gamutTargetLabel, m_gamutTarget);
     colorLayout->addWidget(checksBox);
@@ -397,7 +400,7 @@ void SettingsDialog::buildUi()
     QPushButton *ok = buttons->addButton(tr("OK"), QDialogButtonBox::AcceptRole);
     buttons->addButton(tr("Cancel"), QDialogButtonBox::RejectRole);
     m_apply = buttons->addButton(tr("Apply"), QDialogButtonBox::ApplyRole);
-    QPushButton *defaults = buttons->addButton(tr("Restore Defaults"), QDialogButtonBox::ResetRole);
+    m_defaultsButton = buttons->addButton(QString(), QDialogButtonBox::ResetRole); // its text names the command's shortcut
     ok->setDefault(true);
     connect(buttons, &QDialogButtonBox::accepted, this, [this] {
         apply();
@@ -405,13 +408,14 @@ void SettingsDialog::buildUi()
     });
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject); // keeps what Apply applied
     connect(m_apply, &QPushButton::clicked, this, &SettingsDialog::apply);
-    connect(defaults, &QPushButton::clicked, this, [this] {
-        // Every option the dialog shows, the language included; settings() keeps the rest, but for what
-        // L turns on next, which goes with the grid lines' row (Thirds, D-134; the review before 1.5).
-        m_initial.gridLinesLast = Settings().gridLinesLast;
-        setValues(Settings());
-        m_defaults = true;
-        updateApplyButton(); // also when no row changed
+    connect(m_defaultsButton, &QPushButton::clicked, this, &SettingsDialog::restoreDefaults); // Apply or OK then applies them
+    // Its key, the one the Shortcuts tab shows (refreshShortcutTexts), restores and applies at once (the
+    // owner, D-180). A field that records a key takes this one as any other.
+    m_defaultsShortcut = new QShortcut(m_defaultsButton);
+    m_defaultsShortcut->setAutoRepeat(false);
+    connect(m_defaultsShortcut, &QShortcut::activated, this, [this] {
+        restoreDefaults();
+        apply();
     });
 
     auto *layout = new QVBoxLayout(this);
@@ -445,6 +449,16 @@ void SettingsDialog::buildUi()
     connect(buttonsModel, &QAbstractItemModel::rowsMoved, this, &SettingsDialog::updateApplyButton);
     connect(buttonsModel, &QAbstractItemModel::rowsInserted, this, &SettingsDialog::updateApplyButton);
     connect(buttonsModel, &QAbstractItemModel::rowsRemoved, this, &SettingsDialog::updateApplyButton);
+}
+
+void SettingsDialog::restoreDefaults()
+{
+    // Every option the dialog shows, the language included; settings() keeps the rest, but for what
+    // L turns on next, which goes with the grid lines' row (Thirds, D-134; the review before 1.5).
+    m_initial.gridLinesLast = Settings().gridLinesLast;
+    setValues(Settings());
+    m_defaults = true;
+    updateApplyButton(); // also when no row changed
 }
 
 void SettingsDialog::apply()
@@ -608,8 +622,9 @@ void SettingsDialog::setValues(const Settings &settings)
     m_toneMap->setChecked(settings.toneMap);
     m_clipWarning->setChecked(settings.clipWarning);
     setColor(m_clipColor, settings.clipColor);
-    m_gamutTarget->setCurrentIndex(std::max(0, m_gamutTarget->findData(int(settings.gamutTarget))));
     m_showWaveform->setChecked(settings.showWaveform);
+    m_showGamutWarning->setChecked(settings.showGamutWarning);
+    m_gamutTarget->setCurrentIndex(std::max(0, m_gamutTarget->findData(int(settings.gamutTarget))));
     m_scopesSide->setCurrentIndex(std::max(0, m_scopesSide->findData(int(settings.scopesSide))));
     m_output->setCurrentIndex(std::max(0, m_output->findData(int(settings.output))));
     m_shortcuts.clear();
@@ -703,8 +718,9 @@ Settings SettingsDialog::settings() const
     s.toneMap = m_toneMap->isChecked();
     s.clipWarning = m_clipWarning->isChecked();
     s.clipColor = m_clipColor.color;
-    s.gamutTarget = GamutTarget(m_gamutTarget->currentData().toInt());
     s.showWaveform = m_showWaveform->isChecked();
+    s.showGamutWarning = m_showGamutWarning->isChecked();
+    s.gamutTarget = GamutTarget(m_gamutTarget->currentData().toInt());
     s.scopesSide = ScopesSide(m_scopesSide->currentData().toInt());
     s.output = Renderer::OutputPreference(m_output->currentData().toInt());
     s.shortcuts.clear(); // the commands of this version only (D-59)

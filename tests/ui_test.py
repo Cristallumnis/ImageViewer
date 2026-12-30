@@ -28,7 +28,8 @@ opened from a folder; every step waits until the expected pixels are on screen, 
      size within 50 % of the screen;
   7. shortcuts (D-52): an unknown key name in the settings leaves the defaults, Shift+1 runs
      the command bound to "!" before Actual Size ("1"), and a key recorded in the Shortcuts
-     tab replaces the first shortcut while the others stay; O opens a file, Shift+O another
+     tab replaces the first shortcut while the others stay, one of the dialog's own (Ctrl+R,
+     Restore Defaults, D-180) taken from it; O opens a file, Shift+O another
      application (D-79), Center (macOS's Window menu's) takes no key elsewhere, not even one
      written in the settings (D-152), M asks the window manager to minimize the viewer (D-78);
   8. a still pointer hides after 2 s and a move shows it again; T and C, toggled from the
@@ -527,7 +528,8 @@ try:
 
             def stored_previous():
                 with open(settings_file, encoding="utf-8") as f:
-                    return re.search(r'(?m)^Previous="N; PgUp"$', f.read()) is not None
+                    text = f.read()
+                return re.search(r'(?m)^Previous="N; PgUp"$', text) is not None and re.search(r"(?m)^RestoreDefaults=$", text) is not None
             xdotool("key", "ctrl+comma")
             dialog = find_dialog("Settings")
             if not dialog:
@@ -536,14 +538,22 @@ try:
             xdotool("key", "ctrl+shift+Tab", "ctrl+shift+Tab", "Tab")  # Shortcuts, before About (D-130); then its list
             xdotool("type", "--delay", "50", "Previous")  # Previous Image: Left, PgUp
             xdotool("key", "Tab")
-            xdotool("key", "n")  # recorded in the Shortcut field in place of Left
+            xdotool("key", "ctrl+r")  # recorded in place of Left, not given: Restore Defaults loses it (D-180)
+            time.sleep(0.5)
+            xdotool("key", "n")  # recorded in the Shortcut field in its place
             time.sleep(0.5)
             xdotool("key", "Tab", "Tab")  # through the Alternative field, unchanged
             info = dict(line.split("=", 1) for line in xdotool("getwindowgeometry", "--shell", dialog).stdout.split())
             xdotool("mousemove", "--sync", str(int(info["X"]) + int(info["WIDTH"]) - 50),
                     str(int(info["Y"]) + int(info["HEIGHT"]) - 24))
             xdotool("click", "1")  # Apply
-            wait_until("a key recorded in the Shortcuts tab replaces the first shortcut, the others stay", stored_previous)
+            wait_until("a key recorded in the Shortcuts tab replaces the first shortcut, the others stay; Ctrl+R, recorded "
+                       "too, taken from Restore Defaults", stored_previous)
+            xdotool("key", "ctrl+r")
+            time.sleep(1)
+            if not stored_previous() or not stored(r"(?m)^AboutQt=!$"):
+                fail("Ctrl+R restored the defaults once the Shortcuts tab had taken it from them")
+            print("ok   ... and Ctrl+R in Settings then does nothing")
             xdotool("key", "Escape")
             wait_until("Settings closes", lambda: not xdotool("search", "--onlyvisible", "--name", "^Settings$").stdout.split())
             wait_until("and saves the tab it closed on (Shortcuts, the eighth)", lambda: stored(r"(?m)^settingsTab=7$"))

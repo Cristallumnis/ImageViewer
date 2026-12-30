@@ -12,6 +12,7 @@
 #include <QKeySequenceEdit>
 #include <QLabel>
 #include <QPushButton>
+#include <QShortcut>
 #include <QTimer>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -191,6 +192,11 @@ void SettingsDialog::refreshShortcutTexts()
     m_gamutTargetLabel->setText(tr("Gamut Warning compares with (%1):").arg(keyName("GamutWarning")));
     //: The video waveform monitor. %1: the keyboard shortcut, e.g. "Shift+P".
     m_showWaveform->setText(tr("Show the waveform (%1)").arg(keyName("Waveform")));
+    //: The stripes over the colors outside a gamut. %1: the keyboard shortcut, e.g. "Shift+K".
+    m_showGamutWarning->setText(tr("Show the Gamut Warning (%1)").arg(keyName("GamutWarning")));
+    //: The button that puts every setting back to its default. %1: the keyboard shortcut, e.g. "Ctrl+R".
+    m_defaultsButton->setText(tr("Restore Defaults (%1)").arg(keyName("RestoreDefaults")));
+    m_defaultsShortcut->setKeys(m_shortcuts.value(QStringLiteral("RestoreDefaults")));
     //: %1: the keyboard shortcut, e.g. "Z". The zoom of the image shown stays for the next ones.
     m_lockZoom->setText(tr("Keep the zoom for the next images (%1)").arg(keyName("LockZoom")));
 }

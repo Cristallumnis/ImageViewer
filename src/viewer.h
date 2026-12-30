@@ -137,7 +137,7 @@ public:
     // Every user command: one table drives the keyboard, the context menu and its submenus.
     enum class Command {
         Open, OpenRecent, ClearRecent, ShowInFolder, OpenWith, OpenWithOther, CopyImage, CopyPath,
-        Rename, MoveToTrash, DeletePermanently, UndoTrash, Settings, Quit,
+        Rename, MoveToTrash, DeletePermanently, UndoTrash, Settings, RestoreDefaults, Quit,
         Previous, Next, First, Last,
         ZoomIn, ZoomOut, Fit, FitWidth, FitHeight, Fill, ActualSize, LockZoom,
         FullScreen, Minimize, FillScreen, CenterWindow, Info, InfoBar, GridLines, ShowGridLines, MoreGridLines, FewerGridLines, Checkerboard,
@@ -406,7 +406,7 @@ private:
     void setUpQualityChecks(); // the constructor
     bool qualityChecksAvailable() const; // an image on screen, and not the A/B comparison's difference
     void setFalseColor(bool on);
-    void setGamutWarning(bool on);
+    void toggleGamutWarning();
     void toggleWaveform();
     void chooseGamut(GamutTarget target); // ...and the warning on
     QString gamutMenuTitle() const;
@@ -673,7 +673,6 @@ private:
 
     // The quality checks (D-169, qualitycheck.cpp).
     bool m_falseColor = false;
-    bool m_gamutWarning = false;
     QTimer m_headroomTimer;        // macOS: the display's headroom read again while False Color is on
     QSize m_scopesSize;            // the texture of the waveform's and the legend's panels, device pixels; empty: none
     QString m_scopesKey;           // what it shows...

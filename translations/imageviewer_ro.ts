@@ -1009,10 +1009,6 @@
         <translation>Aplică</translation>
     </message>
     <message>
-        <source>Restore Defaults</source>
-        <translation>Restabilire valori implicite</translation>
-    </message>
-    <message>
         <source>Show the information bar at the top (%1)</source>
         <extracomment>%1: the keyboard shortcut, e.g. &quot;I&quot;.</extracomment>
         <translation>Afișează bara de informații în partea de sus (%1)</translation>
@@ -1056,6 +1052,16 @@
         <source>Show the waveform (%1)</source>
         <extracomment>The video waveform monitor. %1: the keyboard shortcut, e.g. &quot;Shift+P&quot;.</extracomment>
         <translation>Afișează forma de undă (%1)</translation>
+    </message>
+    <message>
+        <source>Show the Gamut Warning (%1)</source>
+        <extracomment>The stripes over the colors outside a gamut. %1: the keyboard shortcut, e.g. &quot;Shift+K&quot;.</extracomment>
+        <translation>Afișează avertismentul de gamă (%1)</translation>
+    </message>
+    <message>
+        <source>Restore Defaults (%1)</source>
+        <extracomment>The button that puts every setting back to its default. %1: the keyboard shortcut, e.g. &quot;Ctrl+R&quot;.</extracomment>
+        <translation>Restabilire valori implicite (%1)</translation>
     </message>
     <message>
         <source>Keep the zoom for the next images (%1)</source>
@@ -1393,6 +1399,11 @@
     <message>
         <source>Settings…</source>
         <translation>Setări…</translation>
+    </message>
+    <message>
+        <source>Restore Defaults</source>
+        <extracomment>In the Shortcuts tab&apos;s list, after &quot;Settings ›&quot;: puts every setting back to its default.</extracomment>
+        <translation>Restabilire valori implicite</translation>
     </message>
     <message>
         <source>Quit</source>
