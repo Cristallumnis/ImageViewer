@@ -1009,6 +1009,10 @@
         <translation>適用</translation>
     </message>
     <message>
+        <source>Restore Defaults</source>
+        <translation>既定値に戻す</translation>
+    </message>
+    <message>
         <source>Show the information bar at the top (%1)</source>
         <extracomment>%1: the keyboard shortcut, e.g. &quot;I&quot;.</extracomment>
         <translation>上部に情報バーを表示（%1）</translation>
@@ -1057,11 +1061,6 @@
         <source>Show the Gamut Warning (%1)</source>
         <extracomment>The stripes over the colors outside a gamut. %1: the keyboard shortcut, e.g. &quot;Shift+K&quot;.</extracomment>
         <translation>色域警告を表示（%1）</translation>
-    </message>
-    <message>
-        <source>Restore Defaults (%1)</source>
-        <extracomment>The button that puts every setting back to its default. %1: the keyboard shortcut, e.g. &quot;Ctrl+R&quot;.</extracomment>
-        <translation>既定値に戻す（%1）</translation>
     </message>
     <message>
         <source>Keep the zoom for the next images (%1)</source>
@@ -1391,11 +1390,6 @@
     <message>
         <source>Settings…</source>
         <translation>設定…</translation>
-    </message>
-    <message>
-        <source>Restore Defaults</source>
-        <extracomment>In the Shortcuts tab&apos;s list, after &quot;Settings ›&quot;: puts every setting back to its default.</extracomment>
-        <translation>既定値に戻す</translation>
     </message>
     <message>
         <source>Quit</source>

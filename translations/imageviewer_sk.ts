@@ -1009,6 +1009,10 @@
         <translation>Použiť</translation>
     </message>
     <message>
+        <source>Restore Defaults</source>
+        <translation>Obnoviť predvolené</translation>
+    </message>
+    <message>
         <source>Show the information bar at the top (%1)</source>
         <extracomment>%1: the keyboard shortcut, e.g. &quot;I&quot;.</extracomment>
         <translation>Zobraziť informačnú lištu hore (%1)</translation>
@@ -1057,11 +1061,6 @@
         <source>Show the Gamut Warning (%1)</source>
         <extracomment>The stripes over the colors outside a gamut. %1: the keyboard shortcut, e.g. &quot;Shift+K&quot;.</extracomment>
         <translation>Zobraziť upozornenie na gamut (%1)</translation>
-    </message>
-    <message>
-        <source>Restore Defaults (%1)</source>
-        <extracomment>The button that puts every setting back to its default. %1: the keyboard shortcut, e.g. &quot;Ctrl+R&quot;.</extracomment>
-        <translation>Obnoviť predvolené (%1)</translation>
     </message>
     <message>
         <source>Keep the zoom for the next images (%1)</source>
@@ -1399,11 +1398,6 @@
     <message>
         <source>Settings…</source>
         <translation>Nastavenia…</translation>
-    </message>
-    <message>
-        <source>Restore Defaults</source>
-        <extracomment>In the Shortcuts tab&apos;s list, after &quot;Settings ›&quot;: puts every setting back to its default.</extracomment>
-        <translation>Obnoviť predvolené</translation>
     </message>
     <message>
         <source>Quit</source>

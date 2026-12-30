@@ -34,7 +34,6 @@ class QLineEdit;
 class QListWidget;
 class QListWidgetItem;
 class QPushButton;
-class QShortcut;
 class QSpinBox;
 class QTabWidget;
 class QToolButton;
@@ -401,7 +400,6 @@ protected:
 private:
     void buildUi();
     void rebuildUi(); // in the new language, keeping what the dialog shows
-    void restoreDefaults(); // in the dialog: Apply and OK apply them
     void apply();
     void updateApplyButton();
     void setValues(const Settings &settings);
@@ -471,8 +469,6 @@ private:
 
     QTabWidget *m_tabs = nullptr;
     QPushButton *m_apply = nullptr;
-    QPushButton *m_defaultsButton = nullptr; // names the command's key (refreshShortcutTexts)
-    QShortcut *m_defaultsShortcut = nullptr; // the button's
 
     QComboBox *m_language = nullptr;
     QComboBox *m_fontSize = nullptr;

@@ -19,7 +19,6 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
-#include <QShortcut>
 #include <QSpinBox>
 #include <QTabWidget>
 #include <QVBoxLayout>
@@ -400,7 +399,7 @@ void SettingsDialog::buildUi()
     QPushButton *ok = buttons->addButton(tr("OK"), QDialogButtonBox::AcceptRole);
     buttons->addButton(tr("Cancel"), QDialogButtonBox::RejectRole);
     m_apply = buttons->addButton(tr("Apply"), QDialogButtonBox::ApplyRole);
-    m_defaultsButton = buttons->addButton(QString(), QDialogButtonBox::ResetRole); // its text names the command's shortcut
+    QPushButton *defaults = buttons->addButton(tr("Restore Defaults"), QDialogButtonBox::ResetRole);
     ok->setDefault(true);
     connect(buttons, &QDialogButtonBox::accepted, this, [this] {
         apply();
@@ -408,14 +407,13 @@ void SettingsDialog::buildUi()
     });
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject); // keeps what Apply applied
     connect(m_apply, &QPushButton::clicked, this, &SettingsDialog::apply);
-    connect(m_defaultsButton, &QPushButton::clicked, this, &SettingsDialog::restoreDefaults); // Apply or OK then applies them
-    // Its key, the one the Shortcuts tab shows (refreshShortcutTexts), restores and applies at once (the
-    // owner, D-180). A field that records a key takes this one as any other.
-    m_defaultsShortcut = new QShortcut(m_defaultsButton);
-    m_defaultsShortcut->setAutoRepeat(false);
-    connect(m_defaultsShortcut, &QShortcut::activated, this, [this] {
-        restoreDefaults();
-        apply();
+    connect(defaults, &QPushButton::clicked, this, [this] {
+        // Every option the dialog shows, the language included; settings() keeps the rest, but for what
+        // L turns on next, which goes with the grid lines' row (Thirds, D-134; the review before 1.5).
+        m_initial.gridLinesLast = Settings().gridLinesLast;
+        setValues(Settings());
+        m_defaults = true;
+        updateApplyButton(); // also when no row changed
     });
 
     auto *layout = new QVBoxLayout(this);
@@ -449,16 +447,6 @@ void SettingsDialog::buildUi()
     connect(buttonsModel, &QAbstractItemModel::rowsMoved, this, &SettingsDialog::updateApplyButton);
     connect(buttonsModel, &QAbstractItemModel::rowsInserted, this, &SettingsDialog::updateApplyButton);
     connect(buttonsModel, &QAbstractItemModel::rowsRemoved, this, &SettingsDialog::updateApplyButton);
-}
-
-void SettingsDialog::restoreDefaults()
-{
-    // Every option the dialog shows, the language included; settings() keeps the rest, but for what
-    // L turns on next, which goes with the grid lines' row (Thirds, D-134; the review before 1.5).
-    m_initial.gridLinesLast = Settings().gridLinesLast;
-    setValues(Settings());
-    m_defaults = true;
-    updateApplyButton(); // also when no row changed
 }
 
 void SettingsDialog::apply()

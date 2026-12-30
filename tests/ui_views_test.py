@@ -785,23 +785,20 @@ try:
                 xdotool("key", "shift+l")  # none, then halves, thirds, quarters (D-135)
             wait_until("Shift+L three times: quarters, what L turns on next",
                        lambda: stored(r"(?m)^gridLines=quarters$") and stored(r"(?m)^gridLinesLast=quarters$"))
-            # Ctrl+R restores and applies at once, the dialog left open (the owner, D-180); in the window, next to
-            # R, it does nothing, and the button alone changes nothing until Apply or OK, Esc dropping it.
-            xdotool("key", "ctrl+r")
+            # The button alone changes nothing until Apply or OK, Esc dropping it.
             dialog = open_settings()
             click_defaults(dialog)
             time.sleep(1)
             unchanged = r"(?m)^gridLinesLast=quarters$"
             if not stored(unchanged) or not stored(r"(?m)^showInfo=true$"):
-                fail("Ctrl+R in the window, or Restore Defaults without Apply, restored the defaults")
+                fail("Restore Defaults without Apply restored the defaults")
             close_settings()
             time.sleep(0.5)
-            if not stored(unchanged) or "RestoreDefaults" in log_text()[mark:] or "picker off" in log_text()[mark:]:
+            if not stored(unchanged) or "picker off" in log_text()[mark:]:
                 fail("Esc did not drop what Restore Defaults showed")
-            print("ok   Ctrl+R in the window does nothing; Restore Defaults waits for Apply, and Esc drops it")
-            open_settings()
-            xdotool("key", "ctrl+r")
-            wait_until("Ctrl+R in Settings restores and applies at once: it closes the information panel",
+            print("ok   Restore Defaults waits for Apply, and Esc drops it")
+            restore_defaults()
+            wait_until("Restore Defaults, applied, closes the information panel",
                        lambda: stored(r"(?m)^showInfo=false$"))
             wait_until("... the grid lines off, and Thirds what L turns on next",
                        lambda: stored(r"(?m)^gridLines=none$") and stored(r"(?m)^gridLinesLast=thirds$"))

@@ -1009,6 +1009,10 @@
         <translation>लागू करा</translation>
     </message>
     <message>
+        <source>Restore Defaults</source>
+        <translation>डीफॉल्ट पुनर्संचयित करा</translation>
+    </message>
+    <message>
         <source>Show the information bar at the top (%1)</source>
         <extracomment>%1: the keyboard shortcut, e.g. &quot;I&quot;.</extracomment>
         <translation>वर माहिती बार दाखवा (%1)</translation>
@@ -1057,11 +1061,6 @@
         <source>Show the Gamut Warning (%1)</source>
         <extracomment>The stripes over the colors outside a gamut. %1: the keyboard shortcut, e.g. &quot;Shift+K&quot;.</extracomment>
         <translation>गॅमट चेतावणी दाखवा (%1)</translation>
-    </message>
-    <message>
-        <source>Restore Defaults (%1)</source>
-        <extracomment>The button that puts every setting back to its default. %1: the keyboard shortcut, e.g. &quot;Ctrl+R&quot;.</extracomment>
-        <translation>डीफॉल्ट पुनर्संचयित करा (%1)</translation>
     </message>
     <message>
         <source>Keep the zoom for the next images (%1)</source>
@@ -1391,11 +1390,6 @@
     <message>
         <source>Settings…</source>
         <translation>सेटिंग्ज…</translation>
-    </message>
-    <message>
-        <source>Restore Defaults</source>
-        <extracomment>In the Shortcuts tab&apos;s list, after &quot;Settings ›&quot;: puts every setting back to its default.</extracomment>
-        <translation>डीफॉल्ट पुनर्संचयित करा</translation>
     </message>
     <message>
         <source>Quit</source>

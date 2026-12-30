@@ -137,7 +137,7 @@ public:
     // Every user command: one table drives the keyboard, the context menu and its submenus.
     enum class Command {
         Open, OpenRecent, ClearRecent, ShowInFolder, OpenWith, OpenWithOther, CopyImage, CopyPath,
-        Rename, MoveToTrash, DeletePermanently, UndoTrash, Settings, RestoreDefaults, Quit,
+        Rename, MoveToTrash, DeletePermanently, UndoTrash, Settings, Quit,
         Previous, Next, First, Last,
         ZoomIn, ZoomOut, Fit, FitWidth, FitHeight, Fill, ActualSize, LockZoom,
         FullScreen, Minimize, FillScreen, CenterWindow, Info, InfoBar, GridLines, ShowGridLines, MoreGridLines, FewerGridLines, Checkerboard,

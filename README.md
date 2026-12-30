@@ -91,7 +91,6 @@ The packages are **not signed yet**:
 | Ctrl+Shift+E | Show the file in the file manager |
 | M (⌘M on macOS too) | Minimize the window |
 | Ctrl+, | Settings |
-| Ctrl+R, in Settings | Restore the defaults, applied at once |
 | V | About ImageViewer |
 | Q (or Ctrl+Q) | Quit |
 | Right-click | Menu with every command (on macOS, the menu bar too) |

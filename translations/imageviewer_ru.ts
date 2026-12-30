@@ -1009,6 +1009,10 @@
         <translation>Применить</translation>
     </message>
     <message>
+        <source>Restore Defaults</source>
+        <translation>Восстановить значения по умолчанию</translation>
+    </message>
+    <message>
         <source>Show the information bar at the top (%1)</source>
         <extracomment>%1: the keyboard shortcut, e.g. &quot;I&quot;.</extracomment>
         <translation>Показывать информационную строку вверху (%1)</translation>
@@ -1057,11 +1061,6 @@
         <source>Show the Gamut Warning (%1)</source>
         <extracomment>The stripes over the colors outside a gamut. %1: the keyboard shortcut, e.g. &quot;Shift+K&quot;.</extracomment>
         <translation>Показывать предупреждение об охвате (%1)</translation>
-    </message>
-    <message>
-        <source>Restore Defaults (%1)</source>
-        <extracomment>The button that puts every setting back to its default. %1: the keyboard shortcut, e.g. &quot;Ctrl+R&quot;.</extracomment>
-        <translation>Восстановить значения по умолчанию (%1)</translation>
     </message>
     <message>
         <source>Keep the zoom for the next images (%1)</source>
@@ -1391,11 +1390,6 @@
     <message>
         <source>Settings…</source>
         <translation>Настройки…</translation>
-    </message>
-    <message>
-        <source>Restore Defaults</source>
-        <extracomment>In the Shortcuts tab&apos;s list, after &quot;Settings ›&quot;: puts every setting back to its default.</extracomment>
-        <translation>Восстановить значения по умолчанию</translation>
     </message>
     <message>
         <source>Quit</source>

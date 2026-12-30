@@ -87,7 +87,6 @@ const QList<ViewerWindow::CommandInfo> &ViewerWindow::commands()
         {C::DeletePermanently, either(mac, K(Qt::CTRL | Qt::SHIFT | Qt::Key_Backspace), K(Qt::SHIFT | Qt::Key_Delete)), false},
         {C::UndoTrash, {K(Qt::CTRL | Qt::Key_Z)}, false},
         {C::Settings, {K(Qt::CTRL | Qt::Key_Comma)}, false},
-        {C::RestoreDefaults, {K(Qt::CTRL | Qt::Key_R)}, false}, // the Settings window's alone (the owner, D-180)
         {C::Quit, {K(Qt::Key_Q), K(Qt::CTRL | Qt::Key_Q)}, false}, // Ctrl/⌘+Q: the platforms' own
         {C::Previous, {K(Qt::Key_Left), K(Qt::Key_PageUp)}, true},
         {C::Next, {K(Qt::Key_Right), K(Qt::Key_PageDown)}, true},
@@ -186,8 +185,6 @@ QString ViewerWindow::commandText(Command command) const
     case Command::CopyImage: return tr("Copy Image");
     case Command::CopyPath: return tr("Copy File Path");
     case Command::Settings: return tr("Settings…");
-    //: In the Shortcuts tab's list, after "Settings ›": puts every setting back to its default.
-    case Command::RestoreDefaults: return tr("Restore Defaults");
     case Command::Quit: return tr("Quit");
     case Command::Previous: return tr("Previous Image");
     case Command::Next: return tr("Next Image");
@@ -323,8 +320,6 @@ bool ViewerWindow::isCommandEnabled(Command command) const
     case Command::Info:
     case Command::InfoBar:
     case Command::Gallery: return !m_image.path.isEmpty();
-    // One key next to Rotate would clear every setting unseen: only where the settings show (D-180).
-    case Command::RestoreDefaults: return false;
     // The window's place on the screen, where offered (D-152): from full screen too, which they
     // leave first (the owner, D-158).
     case Command::FillScreen:
@@ -419,7 +414,6 @@ void ViewerWindow::execute(Command command)
     case Command::DeletePermanently: deletePermanently(); break;
     case Command::UndoTrash: undoTrash(); break;
     case Command::Settings: showSettings(); break;
-    case Command::RestoreDefaults: break; // the Settings window's own key (settingsdialog.cpp), never enabled here
     case Command::Quit: close(); break;
     case Command::Previous: step(-1); break;
     case Command::Next: step(+1); break;
@@ -625,14 +619,11 @@ void ViewerWindow::showSettings()
             if (!offered(info.command)) // Fill and Center outside macOS (D-152)
                 continue;
             QString name = commandText(info.command);
-            // Outside their submenu, "Clear List" and "Other Application…" need its title, and
-            // "Restore Defaults" the window's it works in.
+            // Outside their submenu, "Clear List" and "Other Application…" need its title.
             if (info.command == Command::ClearRecent)
                 name = commandText(Command::OpenRecent) + QStringLiteral(" › ") + name;
             else if (info.command == Command::OpenWithOther)
                 name = commandText(Command::OpenWith) + QStringLiteral(" › ") + name;
-            else if (info.command == Command::RestoreDefaults)
-                name = buttonName(Command::Settings) + QStringLiteral(" › ") + name;
             list.append({commandKey(info.command), name, info.shortcuts, glyphFor(info.command), buttonName(info.command)});
         }
         return list;
