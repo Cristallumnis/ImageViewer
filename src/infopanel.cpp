@@ -27,6 +27,7 @@ struct Row {
     QString value;
     bool gapBefore = false; // first row of a section
     bool choice = false;    // the histogram's choice (D-116): a value that opens a menu, the plot below it
+    QColor marker = {};     // a disc of this colour before the value; without a label, the row above's next line (D-180)
 };
 } // namespace
 
@@ -208,8 +209,6 @@ void ViewerWindow::updateOverlay()
             view << tr("exposure %1 EV")
                         .arg((m_exposureEv > 0 ? locale.positiveSign() : QString())
                              + locale.toString(double(m_exposureEv), 'f', 1));
-        if (imageFrame().clipWarning) // not while False Color shows another image in its place (D-169)
-            view << tr("altered pixels highlighted");
         if (!view.isEmpty())
             rows.append({infoBarFieldName(InfoBarField::Zoom), view.join(dot), true});
         rows.append({tr("Output"), m_renderer.output().description + dot + m_renderer.backendName(), view.isEmpty()});
@@ -224,6 +223,7 @@ void ViewerWindow::updateOverlay()
             // In single precision, as the peak was divided: back to the very value the Output row rounds (D-174).
             const float toNits = out.nitsPerUnit;
             const double peakNits = double(stage.peak * toNits);
+            const QString highlights = tr("Highlights");
             if (stage.sourcePeak > stage.peak) {
                 //: nits: candela per square metre, the unit of luminance.
                 QString line = tr("BT.2390 tone mapping from %1 to %2 nits, unchanged up to %3 nits")
@@ -235,15 +235,20 @@ void ViewerWindow::updateOverlay()
                 if (double(image.maxComponent) * stage.exposure * stage.scale * toNits > color::kPqPeakNits)
                     //: nits: candela per square metre, the unit of luminance.
                     line += dot + tr("clipped above %1 nits").arg(locale.toString(double(color::kPqPeakNits), 'f', 0));
-                rows.append({tr("Highlights"), line});
+                rows.append({highlights, line});
             } else if (image.maxComponent * stage.exposure * stage.scale > stage.peak) {
-                rows.append({tr("Highlights"),
+                rows.append({highlights,
                              //: nits: candela per square metre, the unit of luminance.
                              (m_settings.toneMap ? tr("clipped above %1 nits (colors outside the output gamut)")
                                         //: nits: candela per square metre, the unit of luminance.
                                         : tr("clipped above %1 nits (tone mapping off)"))
                                  .arg(locale.toString(peakNits, 'f', 0))});
             }
+            // Under it, the colour those pixels are painted in (the owner, D-180); not while False Color shows
+            // another image in their place (D-169).
+            if (frame.clipWarning)
+                rows.append({rows.constLast().label == highlights ? QString() : highlights, tr("altered pixels highlighted"),
+                             false, false, m_settings.clipColor});
         }
     }
 
@@ -287,7 +292,8 @@ void ViewerWindow::updateOverlay()
         for (const QList<Row> *list : {&messages, &rows}) {
             key += QChar(0x1d);
             for (const Row &row : *list)
-                key += QChar(0x1e) + row.label + QChar(0x1f) + row.value + (row.gapBefore ? u'+' : u'-');
+                key += QChar(0x1e) + row.label + QChar(0x1f) + row.value + (row.gapBefore ? u'+' : u'-')
+                       + (row.marker.isValid() ? row.marker.name() : QString());
         }
     }
     if (key == m_panelKey) {
@@ -301,6 +307,8 @@ void ViewerWindow::updateOverlay()
     const qreal padding = 10.0, columnGap = 14.0, sectionGap = 6.0, lineHeight = metrics.height() + 2.0;
     // The histogram: 256 bins at least one logical pixel each, and 128 px tall (the owner, D-150).
     const qreal histogramWidth = Histogram::kBins, histogramHeight = 128.0, histogramGap = 2 * sectionGap;
+    // A row's disc: as tall as a capital letter, and the space to its text.
+    const qreal markerSize = std::round(metrics.capHeight()), markerRoom = markerSize + 6.0;
     struct Layout {
         qreal labelWidth = 0;
         qreal contentWidth = 0;
@@ -313,11 +321,11 @@ void ViewerWindow::updateOverlay()
         qreal valueWidth = 0, spanWidth = 0;
         for (qsizetype i = 0; i < list.size(); ++i) {
             const Row &row = list.at(i);
-            if (row.label.isEmpty()) {
+            if (row.label.isEmpty() && !row.marker.isValid()) {
                 spanWidth = std::max(spanWidth, metrics.horizontalAdvance(row.value));
             } else {
                 layout.labelWidth = std::max(layout.labelWidth, metrics.horizontalAdvance(row.label));
-                valueWidth = std::max(valueWidth, metrics.horizontalAdvance(row.value));
+                valueWidth = std::max(valueWidth, metrics.horizontalAdvance(row.value) + (row.marker.isValid() ? markerRoom : 0.0));
             }
             layout.height += lineHeight + (gapBefore(list, i) ? sectionGap : 0.0);
         }
@@ -425,13 +433,22 @@ void ViewerWindow::updateOverlay()
                 }
                 continue;
             }
-            if (row.label.isEmpty()) {
+            if (row.label.isEmpty() && !row.marker.isValid()) {
                 drawPanelText(painter, cell(0, y, inner), Qt::AlignLeft | Qt::AlignTop,
                               isolated(metrics.elidedText(row.value, Qt::ElideRight, inner)), valueColour, outline);
             } else {
-                const qreal valueX = labelColumn + columnGap;
+                qreal valueX = labelColumn + columnGap;
                 drawPanelText(painter, cell(0, y, labelColumn), Qt::AlignLeft | Qt::AlignTop,
                               metrics.elidedText(row.label, Qt::ElideRight, labelColumn), labelColour, outline);
+                if (row.marker.isValid()) { // its edge the legend's samples', for a colour near the panel's
+                    const QRectF place = cell(valueX, y, markerSize);
+                    QColor edge = valueColour;
+                    edge.setAlphaF(edge.alphaF() * 0.45f);
+                    painter.setPen(QPen(edge, 1.0));
+                    painter.setBrush(row.marker);
+                    painter.drawEllipse(QRectF(place.left(), y + metrics.ascent() - markerSize, markerSize, markerSize));
+                    valueX += markerRoom;
+                }
                 const qreal w = std::max<qreal>(0.0, inner - valueX);
                 drawPanelText(painter, cell(valueX, y, w), Qt::AlignLeft | Qt::AlignTop,
                               isolated(metrics.elidedText(row.value, Qt::ElideMiddle, w)), valueColour, outline);

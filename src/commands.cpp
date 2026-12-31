@@ -369,7 +369,7 @@ bool ViewerWindow::isCommandOn(Command command, bool *checkable) const
     case Command::ToneMap: return m_settings.toneMap;
     case Command::ClipWarning: return m_settings.clipWarning;
     case Command::FalseColor: return m_falseColor;
-    case Command::GamutWarning: return m_gamutWarning;
+    case Command::GamutWarning: return m_settings.showGamutWarning;
     case Command::Waveform: return m_settings.showWaveform;
     case Command::ColorPicker: return m_pickerOn;
     case Command::Magnifier: return m_magnifier.on();
@@ -463,7 +463,7 @@ void ViewerWindow::execute(Command command)
     case Command::ToneMap: toggleToneMap(); break;
     case Command::ClipWarning: toggleClipWarning(); break;
     case Command::FalseColor: setFalseColor(!m_falseColor); break;
-    case Command::GamutWarning: setGamutWarning(!m_gamutWarning); break;
+    case Command::GamutWarning: toggleGamutWarning(); break;
     case Command::Waveform: toggleWaveform(); break;
     case Command::PlayPause: m_slideshow.running() ? toggleSlideshowPause() : togglePause(); break;
     case Command::PreviousFrame: stepFrame(-1); break;
@@ -638,8 +638,7 @@ void ViewerWindow::showSettings()
     connect(&dialog, &SettingsDialog::defaultsApplied, this, [this] {
         if (m_pickerOn)
             togglePicker();
-        setFalseColor(false); // the quality checks no setting holds (D-169); the waveform's is one of the defaults
-        setGamutWarning(false);
+        setFalseColor(false); // the one quality check no setting holds (D-169)
 #ifdef IMAGEVIEWER_COMPARISON
         if (m_comparison.on()) // A/B comparison (D-140)
             run(Command::Compare);

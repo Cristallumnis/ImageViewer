@@ -403,10 +403,6 @@
         <translation>Увеличаване на изображенията, по-малки от прозореца</translation>
     </message>
     <message>
-        <source>Magenta</source>
-        <translation>Магента</translation>
-    </message>
-    <message>
         <source>Keep its size</source>
         <translation>Запазване на размера</translation>
     </message>
@@ -1060,6 +1056,11 @@
         <source>Show the waveform (%1)</source>
         <extracomment>The video waveform monitor. %1: the keyboard shortcut, e.g. &quot;Shift+P&quot;.</extracomment>
         <translation>Показване на формата на сигнала (%1)</translation>
+    </message>
+    <message>
+        <source>Show the Gamut Warning (%1)</source>
+        <extracomment>The stripes over the colors outside a gamut. %1: the keyboard shortcut, e.g. &quot;Shift+K&quot;.</extracomment>
+        <translation>Показване на предупреждението за гамата (%1)</translation>
     </message>
     <message>
         <source>Keep the zoom for the next images (%1)</source>

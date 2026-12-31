@@ -1,6 +1,6 @@
 {
   "name": "libheif",
-  "$comment": "ImageViewer overlay of the vcpkg baseline port (434307da): no default features ('hevc' pulls the x265 encoder, GPL-2.0-or-later) and no libde265 (HEVC decoding is not shipped: HEIC comes from the operating system's decoders, docs/PLAN.md D-39). portfile.cmake passes -DWITH_LIBDE265=OFF, and builds dav1d in, not as a plugin (D-177). Keep the rest identical to the baseline port when it is updated.",
+  "$comment": "ImageViewer overlay of the vcpkg baseline port (434307da): no default features ('hevc' pulls the x265 encoder, GPL-2.0-or-later) and no libde265 (HEVC decoding is not shipped: HEIC comes from the operating system's decoders, docs/PLAN.md D-39). portfile.cmake passes -DWITH_LIBDE265=OFF, and builds dav1d in, not as a plugin (D-177); cmake-project-include.cmake keeps the conversion to RGB the same on every processor (D-178). Keep the rest identical to the baseline port when it is updated.",
   "version": "1.23.7",
   "description": "libheif is an HEIF and AVIF file format decoder and encoder.",
   "homepage": "http://www.libheif.org/",

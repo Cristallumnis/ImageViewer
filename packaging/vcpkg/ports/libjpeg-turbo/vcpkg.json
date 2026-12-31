@@ -1,7 +1,7 @@
 {
   "name": "libjpeg-turbo",
-  "$comment": "ImageViewer overlay (docs/PLAN.md D-46, D-67, D-91, D-108): 3.2.1 ahead of vcpkg's baseline 3.2.0, fetched by git at the tag's commit; vcpkg's port otherwise.",
-  "version": "3.2.1",
+  "$comment": "ImageViewer overlay (docs/PLAN.md D-46, D-67, D-91, D-108, D-180): 3.2.2 ahead of vcpkg's baseline 3.2.0, fetched by git at the tag's commit; vcpkg's port otherwise.",
+  "version": "3.2.2",
   "description": "libjpeg-turbo is a JPEG image codec that uses SIMD instructions (MMX, SSE2, NEON, AltiVec) to accelerate baseline JPEG compression and decompression on x86, x86-64, ARM, and PowerPC systems.",
   "homepage": "https://libjpeg-turbo.org/",
   "license": "BSD-3-Clause AND IJG",

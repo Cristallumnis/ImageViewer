@@ -10,6 +10,7 @@
 #include <QApplication>
 #include <QByteArrayView>
 #include <QCommandLineParser>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -161,6 +162,13 @@ int printInfo(const QString &path, int thumbnail)
             parts << c.taken.toString(Qt::ISODate);
         out << "camera:      " << parts.join(QStringLiteral(" | ")) << '\n';
     }
+    // Every pixel as decoded and converted, in one value: two files that hold the same image give the same one
+    // on the same system (the exact comparisons of tests/smoke.sh, D-178); an animation's, with all its frames.
+    QCryptographicHash pixels(QCryptographicHash::Sha256);
+    const auto addPixels = [&pixels](const PixelBuffer &frame) {
+        pixels.addData(QByteArrayView(reinterpret_cast<const char *>(frame->data()), qsizetype(frame->size() * sizeof(qfloat16))));
+    };
+    addPixels(image.pixels);
     if (const std::shared_ptr<Animation> &animation = image.animation) {
         // Every frame once, as the viewer plays them (at most 10 000).
         QStringList durations;
@@ -175,6 +183,7 @@ int printInfo(const QString &path, int thumbnail)
             if (frame.index == 0)
                 break;
             frames = i;
+            addPixels(frame.pixels);
         }
         QStringList firstPixels; // straight colour of pixel (0,0) of each frame, and its alpha below 1
         for (int i = 0; i <= frames && i < 8; ++i) {
@@ -194,6 +203,7 @@ int printInfo(const QString &path, int thumbnail)
             << durations.join(QLatin1Char(' ')) << more << '\n'
             << "frame px:    " << firstPixels.join(QStringLiteral(" | ")) << more << '\n';
     }
+    out << "pixels:      " << pixels.result().toHex() << '\n';
     // First pixel in working units, useful for colour checks on synthetic files.
     const qfloat16 *pixel = image.pixels->data();
     const float a = pixel[3];

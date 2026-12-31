@@ -69,9 +69,9 @@ void ViewerWindow::setFalseColor(bool on)
     updateOverlay();
 }
 
-void ViewerWindow::setGamutWarning(bool on)
+void ViewerWindow::toggleGamutWarning()
 {
-    m_gamutWarning = on;
+    savePreference([on = !m_settings.showGamutWarning](Settings &s) { s.showGamutWarning = on; });
     updateOverlay();
 }
 
@@ -83,8 +83,11 @@ void ViewerWindow::toggleWaveform()
 
 void ViewerWindow::chooseGamut(GamutTarget target)
 {
-    savePreference([target](Settings &s) { s.gamutTarget = target; });
-    setGamutWarning(true); // a choice shows at once, as the grid lines'
+    savePreference([target](Settings &s) {
+        s.gamutTarget = target;
+        s.showGamutWarning = true; // a choice shows at once, as the grid lines'
+    });
+    updateOverlay();
 }
 
 QString ViewerWindow::gamutMenuTitle() const
@@ -113,7 +116,7 @@ FalseColor::Checks ViewerWindow::qualityChecks() const
     if (!qualityChecksAvailable())
         return checks;
     checks.falseColor = m_falseColor;
-    checks.gamutWarning = m_gamutWarning;
+    checks.gamutWarning = m_settings.showGamutWarning;
     checks.target = m_settings.gamutTarget;
     checks.period = float(std::max(2.0, std::round(FalseColor::kStripePeriod * devicePixelRatio())));
     return checks;

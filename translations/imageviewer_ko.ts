@@ -403,10 +403,6 @@
         <translation>창보다 작은 이미지 확대</translation>
     </message>
     <message>
-        <source>Magenta</source>
-        <translation>마젠타</translation>
-    </message>
-    <message>
         <source>Keep its size</source>
         <translation>크기 유지</translation>
     </message>
@@ -1060,6 +1056,11 @@
         <source>Show the waveform (%1)</source>
         <extracomment>The video waveform monitor. %1: the keyboard shortcut, e.g. &quot;Shift+P&quot;.</extracomment>
         <translation>파형 표시(%1)</translation>
+    </message>
+    <message>
+        <source>Show the Gamut Warning (%1)</source>
+        <extracomment>The stripes over the colors outside a gamut. %1: the keyboard shortcut, e.g. &quot;Shift+K&quot;.</extracomment>
+        <translation>색역 경고 표시(%1)</translation>
     </message>
     <message>
         <source>Keep the zoom for the next images (%1)</source>

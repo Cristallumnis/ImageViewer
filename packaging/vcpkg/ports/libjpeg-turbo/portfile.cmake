@@ -1,9 +1,9 @@
-# ImageViewer overlay (D-46, D-67, D-91, D-108): libjpeg-turbo 3.2.1 (fixes OSV-2026-1068, out of the
-# packages' reach, and decoder defects in paths our readers do not take) ahead of vcpkg's baseline
-# 3.2.0; vcpkg's port (baseline 9eec002d), fetched by git at the tag's commit, which pins the source.
-# Its patches for libjpeg-turbo issue #901 are in 3.2.1 (upstream 9515623, 240e20d, 204e5c2) and went;
-# the processor workaround is the same line on 3.2.1's CMakeLists.txt. Drop the overlay once vcpkg's
-# baseline has 3.2.1 or later past the cooldown.
+# ImageViewer overlay (D-46, D-67, D-91, D-108, D-180): libjpeg-turbo 3.2.2 (since 3.2.1 with the fix of
+# OSV-2026-1068, out of the packages' reach; its defects fixed since are in paths our readers do not take)
+# ahead of vcpkg's baseline 3.2.0; vcpkg's port (baseline 9eec002d), fetched by git at the tag's commit,
+# which pins the source. Its patches for libjpeg-turbo issue #901 are in 3.2.1 (upstream 9515623, 240e20d,
+# 204e5c2) and went; the processor workaround is the same line on 3.2.2's CMakeLists.txt. Drop the overlay
+# once vcpkg's baseline has 3.2.2 or later past the cooldown.
 if(EXISTS "${CURRENT_INSTALLED_DIR}/share/mozjpeg/copyright")
     message(FATAL_ERROR "Can't build ${PORT} if mozjpeg is installed. Please remove mozjpeg:${TARGET_TRIPLET}, and try to install ${PORT}:${TARGET_TRIPLET} again.")
 endif()
@@ -13,7 +13,7 @@ endif()
 vcpkg_from_git(
     OUT_SOURCE_PATH SOURCE_PATH
     URL https://github.com/libjpeg-turbo/libjpeg-turbo
-    REF 7b4993786d856cbccabfc0ed2f923ba000e326cc # 3.2.1
+    REF 1c00544ba99ec151c3f4aa3c93c099f9079950cc # 3.2.2
     FETCH_REF "${VERSION}"
     HEAD_REF main
     PATCHES

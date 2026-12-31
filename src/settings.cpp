@@ -368,6 +368,7 @@ Settings Settings::load()
     s.clipColor = colorValue(store, QStringLiteral("color/clipColor"), defaults.clipColor);
     s.gamutTarget = fromKey(kGamuts, store.value(QStringLiteral("color/gamutTarget")).toString(), defaults.gamutTarget);
     s.showWaveform = boolValue(store, QStringLiteral("color/showWaveform"), defaults.showWaveform);
+    s.showGamutWarning = boolValue(store, QStringLiteral("color/showGamutWarning"), defaults.showGamutWarning);
     s.scopesSide = fromKey(kScopesSides, store.value(QStringLiteral("color/waveformSide")).toString(), defaults.scopesSide);
     s.output = fromKey(kOutputs, store.value(QStringLiteral("color/output")).toString(), defaults.output);
     return s;
@@ -465,6 +466,7 @@ void Settings::save() const
     store.setValue(QStringLiteral("color/clipColor"), clipColor.name(QColor::HexRgb));
     store.setValue(QStringLiteral("color/gamutTarget"), QString::fromLatin1(keyOf(kGamuts, gamutTarget)));
     store.setValue(QStringLiteral("color/showWaveform"), showWaveform);
+    store.setValue(QStringLiteral("color/showGamutWarning"), showGamutWarning);
     store.setValue(QStringLiteral("color/waveformSide"), QString::fromLatin1(keyOf(kScopesSides, scopesSide)));
     store.setValue(QStringLiteral("color/output"), QString::fromLatin1(keyOf(kOutputs, output)));
 }

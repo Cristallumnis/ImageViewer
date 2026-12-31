@@ -353,8 +353,8 @@ void SettingsDialog::buildUi()
     //: Settings → Color & HDR: what the pixels altered by clipping or tone mapping are painted with. A row of color swatches follows.
     checksForm->addRow(tr("Color of the altered pixels:"),
                        //: The title of the window that chooses a color of the user's own.
-                       accentRow(m_clipColor, 0, tr("Color of the Altered Pixels")));
-    m_showWaveform = new QCheckBox; // likewise
+                       accentRow(m_clipColor, tr("Color of the Altered Pixels")));
+    m_showWaveform = new QCheckBox; // its text names the command's shortcut
     checksForm->addRow(m_showWaveform);
     // The first is the side of the other panels, the window's right one in right-to-left languages (D-170).
     m_scopesSide = new QComboBox;
@@ -367,11 +367,13 @@ void SettingsDialog::buildUi()
     m_scopesSide->addItem(rtl ? left : right, int(ScopesSide::Opposite));
     //: Settings → Color & HDR: the window's side (Left, Right) where the waveform's panel and the legend of False Color and the Gamut Warning show.
     checksForm->addRow(tr("Position of the waveform and the legend:"), m_scopesSide);
-    // The Gamut Warning's gamut last (the owner, D-174).
+    // The Gamut Warning last (the owner, D-174): its switch, then its gamut (the owner, D-180).
+    m_showGamutWarning = new QCheckBox; // its text names the command's shortcut
+    checksForm->addRow(m_showGamutWarning);
     m_gamutTarget = new QComboBox;
     for (const GamutTarget target : {GamutTarget::Srgb, GamutTarget::DisplayP3, GamutTarget::Bt2020})
         m_gamutTarget->addItem(FalseColor::gamutName(target), int(target));
-    m_gamutTargetLabel = new QLabel; // its text names the command's shortcut, as the two boxes'
+    m_gamutTargetLabel = new QLabel; // its text names the command's shortcut, as the boxes'
     m_gamutTargetLabel->setBuddy(m_gamutTarget);
     checksForm->addRow(m_gamutTargetLabel, m_gamutTarget);
     colorLayout->addWidget(checksBox);
@@ -608,8 +610,9 @@ void SettingsDialog::setValues(const Settings &settings)
     m_toneMap->setChecked(settings.toneMap);
     m_clipWarning->setChecked(settings.clipWarning);
     setColor(m_clipColor, settings.clipColor);
-    m_gamutTarget->setCurrentIndex(std::max(0, m_gamutTarget->findData(int(settings.gamutTarget))));
     m_showWaveform->setChecked(settings.showWaveform);
+    m_showGamutWarning->setChecked(settings.showGamutWarning);
+    m_gamutTarget->setCurrentIndex(std::max(0, m_gamutTarget->findData(int(settings.gamutTarget))));
     m_scopesSide->setCurrentIndex(std::max(0, m_scopesSide->findData(int(settings.scopesSide))));
     m_output->setCurrentIndex(std::max(0, m_output->findData(int(settings.output))));
     m_shortcuts.clear();
@@ -703,8 +706,9 @@ Settings SettingsDialog::settings() const
     s.toneMap = m_toneMap->isChecked();
     s.clipWarning = m_clipWarning->isChecked();
     s.clipColor = m_clipColor.color;
-    s.gamutTarget = GamutTarget(m_gamutTarget->currentData().toInt());
     s.showWaveform = m_showWaveform->isChecked();
+    s.showGamutWarning = m_showGamutWarning->isChecked();
+    s.gamutTarget = GamutTarget(m_gamutTarget->currentData().toInt());
     s.scopesSide = ScopesSide(m_scopesSide->currentData().toInt());
     s.output = Renderer::OutputPreference(m_output->currentData().toInt());
     s.shortcuts.clear(); // the commands of this version only (D-59)

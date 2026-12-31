@@ -91,7 +91,7 @@ public:
         float exposure = 1.0f; // linear multiplier
         bool toneMap = true;   // BT.2390 EETF when the content exceeds the output peak; otherwise clip
         bool clipWarning = false; // not drawn with False Color, which shows another image (D-169)
-        float clipColour[3] = {1.0f, 0.0f, 1.0f}; // sRGB-encoded: what it paints them with (D-175)
+        float clipColour[3] = {}; // sRGB-encoded: what it paints them with (D-175)
         FalseColor::Checks checks; // the quality checks on the image (D-169), before exposure and tone mapping
         float contentPeak = 0.0f;          // brightest RGB component, working units
         float contentLuminancePeak = 0.0f; // brightest luminance, working units

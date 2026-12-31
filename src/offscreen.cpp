@@ -8,6 +8,7 @@
 #include <QMatrix4x4>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <memory>
 

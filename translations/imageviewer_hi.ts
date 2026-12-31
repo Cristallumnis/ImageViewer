@@ -315,10 +315,6 @@
         <translation>इंटरफ़ेस तत्वों को स्वतः छिपाएँ इसके बाद:</translation>
     </message>
     <message>
-        <source>Magenta</source>
-        <translation>मैजेंटा</translation>
-    </message>
-    <message>
         <source>Colors</source>
         <comment>histogram</comment>
         <extracomment>The information panel&apos;s histogram: the red, green and blue channels.</extracomment>
@@ -1060,6 +1056,11 @@
         <source>Show the waveform (%1)</source>
         <extracomment>The video waveform monitor. %1: the keyboard shortcut, e.g. &quot;Shift+P&quot;.</extracomment>
         <translation>वेवफ़ॉर्म दिखाएँ (%1)</translation>
+    </message>
+    <message>
+        <source>Show the Gamut Warning (%1)</source>
+        <extracomment>The stripes over the colors outside a gamut. %1: the keyboard shortcut, e.g. &quot;Shift+K&quot;.</extracomment>
+        <translation>गैमट चेतावनी दिखाएँ (%1)</translation>
     </message>
     <message>
         <source>Keep the zoom for the next images (%1)</source>
