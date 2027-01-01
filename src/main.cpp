@@ -130,7 +130,8 @@ protected:
 int printInfo(const QString &path, int thumbnail)
 {
     QTextStream out(stdout);
-    const Image image = thumbnail > 0 ? decodeThumbnailImage(path, thumbnail, 0) : decodeImage(path, 0);
+    const Image image = thumbnail > 0 ? decodeThumbnailImage(path, thumbnail, 0)
+                                      : decodeImage(path, 0, 0, true, false, nullptr, {}, true);
     if (!image.isValid()) {
         out << "error: " << image.error << Qt::endl;
         return 1;
@@ -145,6 +146,21 @@ int printInfo(const QString &path, int thumbnail)
         << "max:         " << image.maxComponent << "x SDR white ("
         << image.maxComponent * color::kSdrReferenceWhiteNits << " nits)\n"
         << "decode:      " << QString::number(image.decodeMs, 'f', 1) << " ms\n";
+    if (image.alternate) { // the other version of an image with a gain map (D-183), in the same terms
+        const GainMapMix &mix = image.alternate->mix;
+        const qfloat16 *pixel = image.alternatePixels->data();
+        const float a = pixel[3];
+        QCryptographicHash pixels(QCryptographicHash::Sha256);
+        pixels.addData(QByteArrayView(reinterpret_cast<const char *>(pixel), qsizetype(image.alternatePixels->size() * sizeof(qfloat16))));
+        out << "gain map:    " << gainMapTypeName(mix.type) << ", up to " << QString::number(mix.maxStops, 'f', 3) << " stops, headroom "
+            << QString::number(mix.baseHeadroom, 'f', 3) << " to " << QString::number(mix.alternateHeadroom, 'f', 3) << '\n'
+            << "alternate:   max " << mix.alternatePeak << ", pixel[0,0] " << (a > 0 ? float(pixel[0]) / a : 0.f) << ' '
+            << (a > 0 ? float(pixel[1]) / a : 0.f) << ' ' << (a > 0 ? float(pixel[2]) / a : 0.f) << " a=" << a << ", pixels "
+            << pixels.result().toHex() << '\n';
+    } else if (image.gainMapProblem != GainMap::Problem::None) {
+        static constexpr const char *kProblems[] = {"", "metadata", "image", "unsupported", "memory"};
+        out << "gain map:    not used: " << kProblems[int(image.gainMapProblem)] << '\n';
+    }
     if (const CameraInfo &c = image.camera; !c.isEmpty()) {
         QStringList parts;
         for (const QString &text : {c.make, c.model, c.lens})
@@ -366,7 +382,9 @@ int main(int argc, char *argv[])
                                                 QStringLiteral("gamut"));
     const QCommandLineOption reduceOption(QStringLiteral("reduce"),
                                           QStringLiteral("--render --false-color drawn 1:n (1 to 4)."), QStringLiteral("n"));
-    parser.addOptions({renderOption, outputOption, whiteOption, peakOption, exposureOption, noToneMapOption,
+    const QCommandLineOption gainMapOption(QStringLiteral("gain-map"),
+                                           QStringLiteral("--render with the file's gain map, mixed for the output (D-183)."));
+    parser.addOptions({renderOption, outputOption, whiteOption, peakOption, exposureOption, noToneMapOption, gainMapOption,
                        toleranceOption, pfmOption, panelCheckOption, clipWarningOption, falseColorOption, gamutWarningOption, reduceOption});
 #ifdef IMAGEVIEWER_COMPARISON
     // A/B comparison (D-140): its harness.
@@ -435,6 +453,7 @@ int main(int argc, char *argv[])
             || !readNumber(parser, exposureOption, &opt.exposureEv) || !readNumber(parser, toleranceOption, &opt.tolerance))
             return 2;
         opt.toneMap = !parser.isSet(noToneMapOption);
+        opt.gainMap = parser.isSet(gainMapOption);
         opt.pfm = parser.value(pfmOption);
         if (parser.isSet(clipWarningOption)) {
             opt.clipColour = QColor::fromString(parser.value(clipWarningOption));

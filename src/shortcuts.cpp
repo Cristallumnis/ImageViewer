@@ -185,6 +185,8 @@ void SettingsDialog::refreshShortcutTexts()
     m_checkerboard->setText(tr("Show a checkerboard behind transparent areas (%1)").arg(keyName("Checkerboard")));
     //: %1: the keyboard shortcut, e.g. "Ctrl+T".
     m_toneMap->setText(tr("Tone map HDR images that exceed the display, ITU-R BT.2390 (%1)").arg(keyName("ToneMap")));
+    //: A gain map is a part of some photographs' files that holds their HDR version; the term is usually kept in English. %1: the keyboard shortcut, e.g. "D".
+    m_gainMap->setText(tr("Show the HDR version of photographs with a gain map (%1)").arg(keyName("GainMap")));
     //: %1: the keyboard shortcut, e.g. "C".
     m_clipWarning->setText(tr("Highlight pixels altered by clipping or tone mapping (%1)").arg(keyName("ClipWarning")));
     //: %1: the keyboard shortcut, e.g. "Shift+K". A list of gamuts follows: sRGB, Display P3, BT.2020.

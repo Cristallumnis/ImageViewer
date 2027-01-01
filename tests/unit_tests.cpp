@@ -1,7 +1,8 @@
 // Unit tests of the window's parts with state of their own (D-102): the gallery's thumbnails and
 // layout, the slideshow's clock, the zoom's detail of an SVG and the toolbar's layout and hiding
 // (D-112), and the magnifier's steps and magnification (D-125 to D-127), each driven alone, its decoding handed in;
-// and a thumbnail's reduction, against the whole image's conversion (D-176). The rules here are the ones a defect once broke: a folder that keeps changing never got
+// and a thumbnail's reduction, against the whole image's conversion (D-176); and the gain maps' readers, given
+// damaged metadata, and mix (D-183; tests/gainmap_test.py goes over whole files). The rules here are the ones a defect once broke: a folder that keeps changing never got
 // its thumbnails (D-100), a slow image was skipped by the slideshow (D-100), a failed detail was
 // asked for again without end (D-95); and the scale an SVG is drawn at for its window, by which the
 // window draws an SVG again when the window outgrows it (D-106). Run by CI on the three systems; no
@@ -15,6 +16,7 @@
 #include "folder.h"
 #include "detail.h"
 #include "falsecolor.h"
+#include "gainmap.h"
 #include "gallery.h"
 #include "histogram.h"
 #include "magnifier.h"
@@ -24,6 +26,8 @@
 #include "toolbar.h"
 #include "waveform.h"
 
+#include <QBuffer>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QFontMetricsF>
@@ -40,6 +44,7 @@
 #include <QTest>
 #include <QThread>
 #include <QWaitCondition>
+#include <QtEndian>
 
 #include <lcms2.h>
 
@@ -52,6 +57,17 @@
 #include <optional>
 #include <thread>
 #include <vector>
+
+// What gainmap.cpp asks the decoders for, without their libraries: the memory there is, and a JPEG's samples.
+static qint64 s_memoryBudget = 0;
+qint64 decodeMemoryBudget()
+{
+    return s_memoryBudget;
+}
+std::unique_ptr<unsigned char[]> decodeReducedJpeg(const QByteArray &, int, int components, int width, int height)
+{
+    return std::make_unique<unsigned char[]>(std::size_t(width) * std::size_t(height) * std::size_t(components));
+}
 
 namespace {
 
@@ -1907,6 +1923,26 @@ private Q_SLOTS:
         QCOMPARE(row(picker.rows(), QStringLiteral("File"), false), QStringLiteral("—"));
         hdr.firstFrame = false; // an animation's later frame: not read
         QCOMPARE(row(ColorPicker::values(bright, hdr, c), QStringLiteral("File")), QStringLiteral("(none)"));
+
+        // A gain map (D-183): the HDR version's cd/m² while it is used, every other value the base's.
+        ColorPicker::Sample mapped = sample(1, 1, 1);
+        mapped.other.emplace();
+        mapped.other->mix.alternateHeadroom = 2.0f;
+        std::fill_n(mapped.other->rgb, 3, 4.0f);
+        ColorPicker::Source used = srgb;
+        QCOMPARE(row(ColorPicker::values(mapped, used, c), QStringLiteral("Luminance")), QStringLiteral("(none)"));
+        used.gainMap = true;
+        rows = ColorPicker::values(mapped, used, c);
+        QCOMPARE(row(rows, QStringLiteral("Luminance")), QStringLiteral("812"));
+        QCOMPARE(row(rows, QStringLiteral("HEX")), QStringLiteral("#FFFFFF"));
+        mapped.other->mix.baseHeadroom = 2.0f; // the base is the HDR version
+        mapped.other->mix.alternateHeadroom = 0.0f;
+        QCOMPARE(row(ColorPicker::values(mapped, used, c), QStringLiteral("Luminance")), QStringLiteral("203"));
+        ColorPicker mappedPicker;
+        QVERIFY(!mappedPicker.setGainMap(true, c)); // nothing picked
+        mappedPicker.pick(mapped, srgb, c);
+        QVERIFY(mappedPicker.setGainMap(true, c) && !mappedPicker.setGainMap(true, c));
+        QCOMPARE(row(mappedPicker.rows(), QStringLiteral("Luminance")), QStringLiteral("203"));
     }
 
     // The Pixel row's column and row have no group separators in any language (the owner, D-119 (6)):
@@ -2818,6 +2854,313 @@ private Q_SLOTS:
     }
 };
 
+class GainMapTest : public QObject {
+    Q_OBJECT
+
+    static QByteArray number(quint32 v, int bytes)
+    {
+        QByteArray out;
+        for (int i = bytes - 1; i >= 0; --i)
+            out += char(v >> (8 * i));
+        return out;
+    }
+    // ISO 21496-1's metadata of one channel, in thousandths.
+    static QByteArray iso(int gamma = 1000, int max = 2300, int denominator = 1000, int version = 0, int headroom = 2300)
+    {
+        QByteArray out = number(quint32(version), 2) + number(quint32(version), 2) + number(0x40, 1);
+        for (const int n : {0, headroom, 0, max, gamma, 16, -16})
+            out += number(quint32(n), 4) + number(quint32(denominator), 4);
+        return out;
+    }
+    static QByteArray adobe(const QByteArray &attributes, const QByteArray &elements = {}, const QByteArray &after = {})
+    {
+        return "<x:xmpmeta xmlns:x='adobe:ns:meta/'><rdf:RDF xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'>"
+               "<rdf:Description xmlns:hdrgm='http://ns.adobe.com/hdr-gain-map/1.0/' " + attributes + ">" + elements
+               + "</rdf:Description></rdf:RDF></x:xmpmeta>" + after;
+    }
+    static QByteArray testFile(const char *name)
+    {
+        QFile file(QStringLiteral(IMAGEVIEWER_TEST_DATA "/") + QLatin1String(name));
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    }
+    static std::shared_ptr<const GainMap> readJpeg(const QByteArray &bytes, GainMap::Problem *problem)
+    {
+        QByteArray copy = bytes;
+        QBuffer buffer(&copy);
+        return buffer.open(QIODevice::ReadOnly) ? GainMap::readJpeg(buffer, problem) : nullptr;
+    }
+
+private Q_SLOTS:
+    void theWeightOfADisplay()
+    {
+        GainMapMix mix;
+        mix.baseHeadroom = 1.0f;
+        mix.alternateHeadroom = 3.0f;
+        QCOMPARE(mix.weight(1.0f), 0.0f); // an SDR display
+        QCOMPARE(mix.weight(2.0f), 0.0f);
+        QCOMPARE(mix.weight(4.0f), 0.5f);
+        QCOMPARE(mix.weight(8.0f), 1.0f);
+        QCOMPARE(mix.weight(1000.0f), 1.0f);
+        QCOMPARE(mix.weight(0.0f), 0.0f); // no display is darker than SDR white
+        std::swap(mix.baseHeadroom, mix.alternateHeadroom); // the base is the HDR version
+        QCOMPARE(mix.weight(1.0f), 1.0f);
+        QCOMPARE(mix.weight(4.0f), 0.5f);
+        QCOMPARE(mix.weight(8.0f), 0.0f);
+        mix.baseHeadroom = mix.alternateHeadroom; // the same display for both: the base
+        QCOMPARE(mix.weight(8.0f), 0.0f);
+    }
+
+    void theMixOfTwoVersions()
+    {
+        GainMapMix mix;
+        mix.alternateHeadroom = 2.0f;
+        const float base[4] = {0.25f, 0.1f, 0.0f, 0.5f}, other[4] = {1.0f, 0.4f, 0.0f, 0.5f}; // premultiplied
+        float out[4];
+        mix.mix(0.0f, base, other, out);
+        QVERIFY(std::equal(out, out + 4, base));
+        mix.mix(1.0f, base, other, out);
+        QVERIFY(std::equal(out, out + 4, other));
+        mix.mix(0.5f, base, other, out); // halfway in stops: two of them apart
+        QVERIFY(std::abs(out[0] - 0.5f) < 1e-5f && std::abs(out[1] - 0.2f) < 1e-5f && std::abs(out[2]) < 1e-4f);
+        QCOMPARE(out[3], 0.5f);
+        const float clear[4] = {0, 0, 0, 0};
+        mix.mix(0.5f, clear, clear, out);
+        QVERIFY(std::equal(out, out + 4, clear));
+    }
+
+    // Tone mapping counts on it: no mix is brighter than peak() says.
+    void nothingIsBrighterThanThePeak()
+    {
+        GainMapMix mix;
+        mix.alternateHeadroom = 3.0f;
+        mix.baseOffset = {1 / 64.0f, 0.01f, 0.0f};
+        mix.alternateOffset = {0.0f, 1 / 64.0f, 0.01f};
+        for (const float weight : {0.0f, 0.1f, 0.5f, 0.9f, 1.0f})
+            for (const float base : {0.0f, 0.01f, 0.3f, 1.0f})
+                for (const float other : {0.0f, 0.01f, 0.9f, 8.0f}) {
+                    const float b[4] = {base, base, base, 1}, o[4] = {other, other, other, 1};
+                    float out[4];
+                    mix.mix(weight, b, o, out);
+                    QVERIFY(std::max({out[0], out[1], out[2]}) <= mix.peak(weight, 1.0f, 8.0f) * 1.0001f);
+                }
+        // What an SDR version has above SDR white is not counted: its displays cut it.
+        QCOMPARE(mix.peak(0.5f, 1.4f, 8.0f), mix.peak(0.5f, 1.0f, 8.0f));
+        QCOMPARE(mix.peak(0.0f, 1.4f, 8.0f), 1.4f); // ...but on the base alone, as without a map
+    }
+
+    void metadataOfIso21496()
+    {
+        GainMap map;
+        bool unsupported = true;
+        QVERIFY(GainMap::parseIso(iso(), &map, &unsupported) && !unsupported);
+        QCOMPARE(map.max[2], 2.3f);
+        QCOMPARE(map.alternateOffset[1], -0.016f);
+        QVERIFY(map.inBasePrimaries);
+        for (qsizetype size = 0; size < iso().size(); ++size) { // cut anywhere
+            QVERIFY(!GainMap::parseIso(iso().first(size), &map, &unsupported));
+            QVERIFY(!unsupported);
+        }
+        QVERIFY(!GainMap::parseIso(iso(1000, 2300, 1000, 1), &map, &unsupported) && unsupported);
+        for (const QByteArray &wrong : {iso(0), iso(-1000), iso(1000, 2300, 0), iso(1000, 65000), iso(1000, -65000),
+                                        iso(1000, 2300, 1000, 0, 65000)})
+            QVERIFY(!GainMap::parseIso(wrong, &map, &unsupported) && !unsupported);
+        // Random bytes: whatever is accepted is within bounds.
+        quint32 seed = 1;
+        for (int i = 0; i < 20000; ++i) {
+            QByteArray bytes = iso();
+            for (int n = 0; n < 3; ++n) {
+                seed = seed * 1664525 + 1013904223;
+                bytes[qsizetype(seed >> 8) % bytes.size()] = char(seed >> 24);
+            }
+            GainMap read;
+            if (!GainMap::parseIso(bytes, &read, &unsupported))
+                continue;
+            for (std::size_t c = 0; c < 3; ++c)
+                QVERIFY(std::abs(read.min[c]) <= 64 && std::abs(read.max[c]) <= 64 && read.gamma[c] > 0 && read.gamma[c] <= 64
+                        && std::abs(read.baseOffset[c]) <= 64 && std::abs(read.alternateOffset[c]) <= 64);
+        }
+    }
+
+    void metadataOfXmp()
+    {
+        const QByteArray usual = "hdrgm:Version='1.0' hdrgm:GainMapMax='2' hdrgm:HDRCapacityMax='3'";
+        const auto read = [](const QByteArray &xmp, GainMap *map, bool *isGainMap) {
+            *isGainMap = false;
+            return GainMap::parseXmp(xmp, map, isGainMap);
+        };
+        GainMap map;
+        bool isGainMap = false;
+        QVERIFY(read(adobe(usual), &map, &isGainMap) && isGainMap);
+        QCOMPARE(map.type, GainMap::Type::Adobe);
+        QCOMPARE(map.max[1], 2.0f);
+        QCOMPARE(map.gamma[1], 1.0f); // the defaults of the specification
+        QCOMPARE(map.baseOffset[1], 1 / 64.0f);
+        QCOMPARE(map.alternateHeadroom, 3.0f);
+        QVERIFY(read(adobe(usual, {}, QByteArray("\0\0", 2)), &map, &isGainMap)); // as some writers end it
+        QVERIFY(read(adobe(usual, {}, "<?xpacket end='w'?> trailing < bytes"), &map, &isGainMap));
+        // The base the HDR version: the gain from it to the other is the file's, turned round.
+        GainMap down;
+        QVERIFY(read(adobe(usual + " hdrgm:BaseRenditionIsHDR='True' hdrgm:OffsetHDR='0.5'"), &down, &isGainMap));
+        QCOMPARE(down.max[0], -2.0f);
+        QCOMPARE(down.baseHeadroom, 3.0f);
+        QCOMPARE(down.alternateHeadroom, 0.0f);
+        QCOMPARE(down.baseOffset[0], 0.5f);
+
+        const QByteArray two = "<hdrgm:Gamma><rdf:Seq><rdf:li>1</rdf:li><rdf:li>1</rdf:li></rdf:Seq></hdrgm:Gamma>";
+        for (const QByteArray &wrong : {adobe("hdrgm:Version='1.0' hdrgm:HDRCapacityMax='3'"), adobe("hdrgm:Version='1.0' hdrgm:GainMapMax='2'"),
+                                        adobe(usual + " hdrgm:Gamma='0'"), adobe(usual + " hdrgm:Gamma='inf'"),
+                                        adobe(usual + " hdrgm:OffsetSDR='x'"), adobe(usual + " hdrgm:GainMapMin='1e9'"),
+                                        adobe(usual + " hdrgm:HDRCapacityMin='-1'"), adobe(usual, two)})
+            QVERIFY(!read(wrong, &map, &isGainMap) && isGainMap);
+        read(adobe("hdrgm:Gamma='1'"), &map, &isGainMap); // no gain map: another image's packet
+        QVERIFY(!isGainMap);
+        const QByteArray whole = adobe(usual);
+        for (qsizetype size = 0; size < whole.size() - 1; ++size)
+            QVERIFY(!read(whole.first(size), &map, &isGainMap) || !isGainMap);
+    }
+
+    void headroomOfApplesMakerNotes()
+    {
+        const auto exif = [](double m33, double m48) {
+            const auto rational = [](double v) { return number(quint32(qint32(std::lround(v * 100000))), 4) + number(100000, 4); };
+            const QByteArray note = QByteArray("Apple iOS\0\0\1MM", 14) + number(2, 2) + number(33, 2) + number(10, 2) + number(1, 4)
+                                    + number(44, 4) + number(48, 2) + number(10, 2) + number(1, 4) + number(52, 4) + number(0, 4)
+                                    + rational(m33) + rational(m48);
+            return QByteArray("MM\0*", 4) + number(8, 4) + number(1, 2) + number(0x8769, 2) + number(4, 2) + number(1, 4) + number(26, 4)
+                   + number(0, 4) + number(1, 2) + number(0x927C, 2) + number(7, 2) + number(quint32(note.size()), 4) + number(44, 4)
+                   + number(0, 4) + note;
+        };
+        // Apple's four cases, in stops.
+        struct Case { double m33, m48, stops; };
+        for (const Case &c : {Case{0.5, 0.0, 1.8}, Case{0.5, 0.01, 1.6}, Case{0.5, 1.0, 1.5}, Case{1.0, 0.0, 3.0}, Case{1.2, 0.01, 2.3},
+                              Case{1.2, 1.0, 2.0}, Case{1.2, 20.0, 0.0}}) {
+            const std::optional<float> stops = GainMap::appleHeadroom(exif(c.m33, c.m48));
+            QVERIFY(stops && std::abs(*stops - c.stops) < 1e-4);
+        }
+        const QByteArray whole = exif(1.2, 0.45);
+        for (qsizetype size = 0; size < whole.size() - 8; ++size) // the second value's 8 bytes may be missing
+            QVERIFY(!GainMap::appleHeadroom(whole.first(size)));
+    }
+
+    // Files cut short at every length, and with every byte changed: read or refused, never more.
+    void damagedFiles()
+    {
+        GainMap::Problem problem = GainMap::Problem::None;
+        for (const char *name : {"gainmap-iso.jpg", "gainmap-adobe.jpg", "gainmap-apple.jpg"}) {
+            const QByteArray whole = testFile(name);
+            QVERIFY(!whole.isEmpty());
+            const std::shared_ptr<const GainMap> map = readJpeg(whole, &problem);
+            QVERIFY(map && problem == GainMap::Problem::None);
+            QCOMPARE(map->width, 16);
+            QCOMPARE(map->height, 12);
+            for (qsizetype size = 0; size < whole.size(); size += 3)
+                QVERIFY(!readJpeg(whole.first(size), &problem) || size > whole.size() / 2);
+            for (qsizetype at = 0; at < whole.size(); ++at) {
+                QByteArray changed = whole;
+                changed[at] = char(~changed[at]);
+                const std::shared_ptr<const GainMap> read = readJpeg(changed, &problem);
+                QVERIFY(!read || (read->samples && read->width > 0 && read->height > 0 && (read->channels == 1 || read->channels == 3)));
+                QVERIFY(!read || problem == GainMap::Problem::None);
+            }
+        }
+        const QByteArray avif = testFile("gainmap-iso.avif");
+        const std::optional<color::Descriptor> colour = GainMap::itemColour(avif, 3);
+        QVERIFY(colour && colour->primaries.g[1] == color::kBt2020.g[1]);
+        QVERIFY(!GainMap::itemColour(avif, 4)); // no such item
+        // A large profile named by the item a hundred thousand times: copied once, not for each.
+        const auto box = [](const char *type, const QByteArray &content) {
+            QByteArray size(4, '\0');
+            qToBigEndian(quint32(content.size() + 8), size.data());
+            return size + type + content;
+        };
+        const QByteArray zeros(4, '\0'), properties = box("ipco", box("colr", "prof" + QByteArray(8 << 20, 'p')));
+        QByteArray associations = zeros + QByteArray::fromHex("00000200");
+        for (int i = 0; i < 512; ++i)
+            associations += QByteArray::fromHex("0003ff") + QByteArray(255, '\1');
+        const QByteArray repeated = box("meta", zeros + box("iprp", properties + box("ipma", associations)));
+        QElapsedTimer timer;
+        timer.start();
+        const std::optional<color::Descriptor> profile = GainMap::itemColour(repeated, 3);
+        QVERIFY(profile && profile->icc.size() == 8 << 20);
+        QVERIFY(timer.elapsed() < 5000);
+        for (qsizetype size = 0; size < 1000; ++size)
+            GainMap::itemColour(avif.first(size), 3);
+        for (qsizetype at = 0; at < 1000; ++at)
+            for (const char value : {'\0', '\1', '\x7F', '\xFF'}) {
+                QByteArray changed = avif;
+                changed[at] = value;
+                GainMap::itemColour(changed, 3);
+            }
+    }
+
+    // A few bytes of a file ask for no more memory than the image may take.
+    void theMapsSize()
+    {
+        const auto budget = qScopeGuard([] { s_memoryBudget = 0; });
+        GainMap map;
+        map.width = 1024;
+        map.height = 1024;
+        QCOMPARE(map.oversize(100), GainMap::Problem::None); // a small map, whatever the image
+        map.width = 1025;
+        QCOMPARE(map.oversize(100), GainMap::Problem::Unsupported);
+        map.width = 65535;
+        map.height = 65535;
+        QCOMPARE(map.oversize(50'000'000), GainMap::Problem::Unsupported);
+        map.width = 4000;
+        map.height = 3000;
+        QCOMPARE(map.oversize(12'000'000), GainMap::Problem::None);
+        s_memoryBudget = 200'000'000;
+        QCOMPARE(map.oversize(12'000'000), GainMap::Problem::Memory);
+    }
+
+    // The strips an image is converted in do not show, and 16-bit samples say what 8-bit ones do.
+    void theMapAppliedInStrips()
+    {
+        constexpr int kWidth = 37, kHeight = 23;
+        color::Descriptor p3;
+        p3.primaries = color::kDisplayP3;
+        p3.transfer = color::Transfer::Linear;
+        const color::Converter converter(p3, 0);
+        std::vector<float> base(kWidth * kHeight * 4);
+        for (std::size_t i = 0; i < base.size(); ++i)
+            base[i] = i % 4 == 3 ? 1.0f : float(i * 7919 % 1000) / 1000.0f;
+        for (const int channels : {1, 3}) {
+            std::vector<float> results[2];
+            for (const int bytes : {1, 2}) {
+                GainMap map;
+                map.width = 9;
+                map.height = 5;
+                map.channels = channels;
+                map.sampleBytes = bytes;
+                map.max = {1.5f, channels == 3 ? 2.0f : 1.5f, 1.5f};
+                map.gamma.fill(1.2f);
+                map.baseOffset.fill(1 / 64.0f);
+                map.samples = std::make_unique<unsigned char[]>(std::size_t(map.bytes()));
+                for (int i = 0; i < map.width * map.height * channels; ++i) {
+                    const quint16 v = quint16(i * 53 % 256);
+                    if (bytes == 1)
+                        map.samples[std::size_t(i)] = uchar(v);
+                    else
+                        reinterpret_cast<quint16 *>(map.samples.get())[i] = quint16(v * 257);
+                }
+                const GainMapApplier applier(map, converter, kWidth, kHeight);
+                QVERIFY(applier.valid());
+                QCOMPARE(applier.mix().maxStops, channels == 3 ? 2.0f : 1.5f);
+                std::vector<float> &whole = results[bytes - 1];
+                whole.resize(base.size());
+                applier.apply(0, kWidth * kHeight, base.data(), whole.data());
+                std::vector<float> strips(base.size());
+                for (std::size_t first = 0; first < kWidth * kHeight; first += 50)
+                    applier.apply(first, std::min<std::size_t>(50, kWidth * kHeight - first), base.data() + 4 * first,
+                                  strips.data() + 4 * first);
+                QVERIFY(whole == strips);
+            }
+            for (std::size_t i = 0; i < base.size(); ++i)
+                QVERIFY(std::abs(results[0][i] - results[1][i]) < 1e-3f * std::max(1.0f, std::abs(results[1][i])));
+        }
+    }
+};
+
 int main(int argc, char **argv)
 {
     if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM"))
@@ -2856,6 +3199,10 @@ int main(int argc, char **argv)
     }
     {
         ColorTest test;
+        status |= QTest::qExec(&test, argc, argv);
+    }
+    {
+        GainMapTest test;
         status |= QTest::qExec(&test, argc, argv);
     }
     {

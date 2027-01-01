@@ -80,9 +80,17 @@ layout(std140, binding = 0) uniform Params {
     vec4 checks;
     vec4 checksSize;
     vec4 clipColour; // rgb: what the clip warning paints the altered pixels with, times the peak (linear, D-175)
+    // The gain maps (D-183). An image that has one lies in its texture in two versions: layer 0 as the file
+    // stores it, layer 1 with its map applied in full; an image without, in layer 0 alone. gainMix.x: how much
+    // of layer 1 the display shows (0: layer 0 alone, layer 1 is then not read), gainMix.y the layer measured
+    // (the quality checks, the difference): the HDR version's; gainMix.zw the second image's. gainMap[0] to [2],
+    // rows: linear scRGB to the primaries the gain is applied in, and in w the offset of layer 0 in that row's
+    // channel; [3] to [5] back, and the offset of layer 1; [6] to [11] the second's.
+    vec4 gainMix;
+    vec4 gainMap[12];
 };
 
-layout(binding = 1) uniform sampler2D tex; // the image
+layout(binding = 1) uniform sampler2DArray tex; // the image
 layout(binding = 2) uniform sampler2D overlay0;
 layout(binding = 3) uniform sampler2D overlay1;
 layout(binding = 4) uniform sampler2D overlay2;
@@ -95,7 +103,7 @@ layout(binding = 10) uniform sampler2D overlay8;
 layout(binding = 11) uniform sampler2D overlay9;
 layout(binding = 12) uniform sampler2D overlay10;
 layout(binding = 13) uniform sampler2D detail; // the zoom's detail: part of the image drawn again at the scale shown
-layout(binding = 14) uniform sampler2D secondTex; // a second image (the A/B comparison, D-140)
+layout(binding = 14) uniform sampler2DArray secondTex; // a second image (the A/B comparison, D-140)
 
 const int MODE_SDR = 0;
 const int MODE_SCRGB = 1;
@@ -139,6 +147,40 @@ const mat3 BT709_TO_BT2020 = mat3(0.6274039, 0.0690973, 0.0163914,
 const mat3 BT2020_TO_BT709 = mat3(1.6604910, -0.1245505, -0.0181507,
                                   -0.5876411, 1.1328999, -0.1005789,
                                   -0.0728499, -0.0083494, 1.1187296);
+
+// The two versions of a texel of an image with a gain map (premultiplied, linear scRGB) as shown with `weight` of
+// the second: between them along the gain's own curve; `at` the image's place in gainMap[]. GainMapMix::mix(), in
+// lockstep.
+vec4 adapted(vec4 base, vec4 alternate, float weight, int at)
+{
+    if (weight >= 1.0)
+        return alternate;
+    if (weight <= 0.0 || base.a <= 0.0)
+        return base;
+    const float BLACK = 0.00001;
+    vec3 b = vec3(dot(gainMap[at].xyz, base.rgb), dot(gainMap[at + 1].xyz, base.rgb), dot(gainMap[at + 2].xyz, base.rgb));
+    vec3 a = vec3(dot(gainMap[at].xyz, alternate.rgb), dot(gainMap[at + 1].xyz, alternate.rgb),
+                  dot(gainMap[at + 2].xyz, alternate.rgb));
+    vec3 offset = vec3(gainMap[at + 3].w, gainMap[at + 4].w, gainMap[at + 5].w);
+    vec3 from = max(b / base.a + vec3(gainMap[at].w, gainMap[at + 1].w, gainMap[at + 2].w), vec3(BLACK));
+    vec3 to = max(a / base.a + offset, vec3(BLACK));
+    vec3 m = (from * pow(to / from, vec3(weight)) - offset) * base.a;
+    return vec4(dot(gainMap[at + 3].xyz, m), dot(gainMap[at + 4].xyz, m), dot(gainMap[at + 5].xyz, m), base.a);
+}
+
+// An image at texture coordinates `uv` as the display shows it: filtered (where every pixel reads it, for its
+// mipmaps' derivatives), and the full-size level's texel.
+vec4 shownAt(sampler2DArray image, vec2 uv, float weight, int at)
+{
+    vec4 base = texture(image, vec3(uv, 0.0));
+    return weight > 0.0 ? adapted(base, texture(image, vec3(uv, 1.0)), weight, at) : base;
+}
+
+vec4 shownTexel(sampler2DArray image, vec2 uv, float weight, int at)
+{
+    vec4 base = textureLod(image, vec3(uv, 0.0), 0.0);
+    return weight > 0.0 ? adapted(base, textureLod(image, vec3(uv, 1.0), 0.0), weight, at) : base;
+}
 
 // A texel of an image (premultiplied) shown over `under`: linear, output units, before the encoding;
 // `scale` the image's output units per working unit (the second image has its own, D-140).
@@ -210,7 +252,7 @@ const mat3 BT709_TO_P3 = mat3(0.8224620, 0.0331942, 0.0170826,
 // into its surroundings. Every texel whose centre lies in the pixel, each in one pixel only, down to a view of
 // 4:1; below it the same on the mipmap that brings the pixel back within 4 by 4. -1 in a view not reduced:
 // what the pixel shows is its texel.
-float brightestAt(sampler2D image, vec2 uv, vec2 size, vec2 span)
+float brightestAt(sampler2DArray image, float layer, vec2 uv, vec2 size, vec2 span)
 {
     float reduced = max(span.x, span.y);
     if (reduced < 1.001)
@@ -225,7 +267,7 @@ float brightestAt(sampler2D image, vec2 uv, vec2 size, vec2 span)
         for (int i = 0; i < 4; ++i) {
             vec2 t = first + vec2(float(i), float(j));
             if (all(lessThan(t, end)) && all(greaterThanEqual(t, vec2(0.0))) && all(lessThan(t, levelSize)))
-                brightest = max(brightest, max(luminanceOf(textureLod(image, (t + 0.5) / levelSize, level)), 0.0));
+                brightest = max(brightest, max(luminanceOf(textureLod(image, vec3((t + 0.5) / levelSize, layer), level)), 0.0));
         }
     }
     return brightest;
@@ -240,13 +282,13 @@ void findBrightest(vec2 p)
     if (checks.x < 0.5)
         return;
     vec2 d = p - imageRect.xy;
-    firstBrightest = brightestAt(tex, uvMap.xy + d.x * uvMap.zw + d.y * uvMapY.xy, checksSize.xy,
+    firstBrightest = brightestAt(tex, gainMix.y, uvMap.xy + d.x * uvMap.zw + d.y * uvMapY.xy, checksSize.xy,
                                  (abs(uvMap.zw) + abs(uvMapY.xy)) * checksSize.xy);
     if (compare.x < 0.5)
         return;
     d = p - secondRect.xy;
-    secondBrightest = brightestAt(secondTex, secondUvMap.xy + d.x * secondUvMap.zw + d.y * secondUvMapY.xy, checksSize.zw,
-                                  (abs(secondUvMap.zw) + abs(secondUvMapY.xy)) * checksSize.zw);
+    secondBrightest = brightestAt(secondTex, gainMix.w, secondUvMap.xy + d.x * secondUvMap.zw + d.y * secondUvMapY.xy,
+                                  checksSize.zw, (abs(secondUvMap.zw) + abs(secondUvMapY.xy)) * checksSize.zw);
 }
 
 // Whether a colour (straight, linear BT.709) lies outside the Gamut Warning's gamut: FalseColor::outsideGamut().
@@ -270,11 +312,11 @@ vec3 zoneColour(float luminance)
     return srgbEncodeExtended(vec3(clamp(luminance, 0.0, 1.0)));
 }
 
-// As shadeAt() for the view of an image at the device pixel `p`, with the checks that are on; `brightest`
-// the luminance False Color shows there (brightestAt()).
-vec3 viewed(vec4 texel, float brightest, vec3 under, float scale, vec2 p)
+// As shadeAt() for the view of an image at the device pixel `p`, with the checks that are on, of `measured`, what
+// the image holds there; `brightest` the luminance False Color shows (brightestAt()).
+vec3 viewed(vec4 texel, vec4 measured, float brightest, vec3 under, float scale, vec2 p)
 {
-    bool striped = checks.y > 0.5 && outsideGamut(texel.a > 0.0 ? texel.rgb / texel.a : vec3(0.0))
+    bool striped = checks.y > 0.5 && outsideGamut(measured.a > 0.0 ? measured.rgb / measured.a : vec3(0.0))
                    && mod(p.x - p.y, checks.z) < 0.375 * checks.z;
     if (checks.x < 0.5 && !striped)
         return shadeAt(texel, under, scale);
@@ -287,7 +329,7 @@ vec3 viewed(vec4 texel, float brightest, vec3 under, float scale, vec2 p)
     return srgbDecodeExtended(colour) * adjust.w * texel.a + under * (1.0 - texel.a);
 }
 #else
-vec3 viewed(vec4 texel, float brightest, vec3 under, float scale, vec2 p)
+vec3 viewed(vec4 texel, vec4 measured, float brightest, vec3 under, float scale, vec2 p)
 {
     return shadeAt(texel, under, scale);
 }
@@ -299,15 +341,19 @@ vec3 displayed(vec2 uv, vec2 p)
 {
     // The image; where the zoom's detail covers it, the detail (D-93). Both are read on every
     // pixel, so the image's mipmaps get well-defined derivatives.
-    vec4 texel = texture(tex, uv);
+    vec4 texel = shownAt(tex, uv, gainMix.x, 0);
     vec2 duv = (uv - detailRect.xy) / max(detailRect.zw, vec2(1e-9));
     vec4 fine = texture(detail, duv);
     bool finer = detailRect.z > 0.0 && all(greaterThanEqual(duv, vec2(0.0))) && all(lessThanEqual(duv, vec2(1.0)));
     if (finer)
         texel = fine;
+    vec4 measured = texel;
     float brightest = 0.0;
 #ifdef QUALITY_CHECKS
-    brightest = finer || firstBrightest < 0.0 ? luminanceOf(texel) : firstBrightest; // the detail is at the scale shown
+    vec4 content = texture(tex, vec3(uv, gainMix.y));
+    if (!finer)
+        measured = content;
+    brightest = finer || firstBrightest < 0.0 ? luminanceOf(measured) : firstBrightest; // the detail is at the scale shown
 #endif
     // The checkerboard only chooses what lies underneath; color::applyOutputStage()
     // composites over the plain background, which is what the harness checks.
@@ -317,7 +363,7 @@ vec3 displayed(vec2 uv, vec2 p)
         if (mod(cell.x + cell.y, 2.0) >= 1.0)
             under = checkerColour.rgb;
     }
-    return viewed(texel, brightest, under, adjust.y, p);
+    return viewed(texel, measured, brightest, under, adjust.y, p);
 }
 
 bool within(vec2 p, vec4 r)
@@ -340,7 +386,7 @@ vec3 pickerChecks(vec2 p)
 vec3 pickerTexel(vec2 uv, vec3 under)
 {
     bool second = compare.w > 0.5;
-    vec4 texel = second ? textureLod(secondTex, uv, 0.0) : textureLod(tex, uv, 0.0);
+    vec4 texel = second ? shownTexel(secondTex, uv, gainMix.z, 6) : shownTexel(tex, uv, gainMix.x, 0);
     bool inside = all(greaterThanEqual(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)));
     return inside ? shadeAt(texel, under, second ? compare.y : adjust.y) : under;
 }
@@ -402,20 +448,25 @@ float band(float r, float a, float b)
 vec3 secondDisplayed(vec2 uv, vec2 p)
 {
     vec2 size = max(secondSize.xy, vec2(1.0));
-    vec4 texel = texture(secondTex, uv); // read on every pixel, so its mipmaps get well-defined derivatives
+    vec4 texel = shownAt(secondTex, uv, gainMix.z, 6); // on every pixel, so its mipmaps get well-defined derivatives
+    vec2 centre = (floor(uv * size) + 0.5) / size;
     if (compare.z > 0.5)
-        texel = textureLod(secondTex, (floor(uv * size) + 0.5) / size, 0.0);
+        texel = shownTexel(secondTex, centre, gainMix.z, 6);
     vec3 under = background.rgb;
     if (secondUvMapY.z > 0.0) {
         vec2 cell = floor(uv * secondUvMapY.zw);
         if (mod(cell.x + cell.y, 2.0) >= 1.0)
             under = checkerColour.rgb;
     }
+    vec4 measured = texel;
     float brightest = 0.0;
 #ifdef QUALITY_CHECKS
-    brightest = secondBrightest < 0.0 ? luminanceOf(texel) : secondBrightest;
+    measured = texture(secondTex, vec3(uv, gainMix.w));
+    if (compare.z > 0.5)
+        measured = textureLod(secondTex, vec3(centre, gainMix.w), 0.0);
+    brightest = secondBrightest < 0.0 ? luminanceOf(measured) : secondBrightest;
 #endif
-    return viewed(texel, brightest, under, compare.y, p);
+    return viewed(texel, measured, brightest, under, compare.y, p);
 }
 
 // ICtCp (ITU-R BT.2100) of linear BT.709 `rgb` in working units (1.0 = 203 cd/m², ITU-R BT.2408), with T
@@ -463,8 +514,8 @@ vec3 differenceAt(vec2 p)
     vec2 sizeB = max(secondSize.xy, vec2(1.0));
     if (firstToSecondY.z > 0.5)
         uvB = (floor(uvB * sizeB) + 0.5) / sizeB;
-    vec4 a = textureLod(tex, centre, 0.0);
-    vec4 b = textureLod(secondTex, uvB, 0.0);
+    vec4 a = textureLod(tex, vec3(centre, gainMix.y), 0.0); // the HDR version of an image with a gain map (D-183)
+    vec4 b = textureLod(secondTex, vec3(uvB, gainMix.w), 0.0);
     if (!(all(greaterThanEqual(uvB, vec2(0.0))) && all(lessThan(uvB, vec2(1.0)))))
         return outside.rgb;
     vec3 colour = vec3(0.0);
@@ -564,8 +615,13 @@ vec3 lensView(vec2 q, vec2 p)
     bool fine = detailRect.z > 0.0 && all(greaterThanEqual(duv, vec2(0.0))) && all(lessThanEqual(duv, vec2(1.0)));
     vec2 detailSize = max(lensTexture.zw, vec2(1.0));
     vec2 detailTexel = (floor(duv * detailSize) + 0.5) / detailSize;
-    vec4 seen = fine ? textureLod(detail, detailTexel, 0.0) : textureLod(tex, texel, 0.0);
-    return within(q, imageRect) ? viewed(seen, luminanceOf(seen), under, adjust.y, p) : outside.rgb;
+    vec4 seen = fine ? textureLod(detail, detailTexel, 0.0) : shownTexel(tex, texel, gainMix.x, 0);
+    vec4 measured = seen;
+#ifdef QUALITY_CHECKS
+    if (!fine)
+        measured = textureLod(tex, vec3(texel, gainMix.y), 0.0);
+#endif
+    return within(q, imageRect) ? viewed(seen, measured, luminanceOf(measured), under, adjust.y, p) : outside.rgb;
 }
 
 // The same while two images are compared (D-140): the image whose clip holds the lens's centre, as the view
@@ -587,8 +643,12 @@ vec3 lensCompared(vec2 q, vec2 p)
         if (mod(cell.x + cell.y, 2.0) >= 1.0)
             under = checkerColour.rgb;
     }
-    vec4 seen = textureLod(secondTex, texel, 0.0);
-    return within(q, secondRect) ? viewed(seen, luminanceOf(seen), under, compare.y, p) : outside.rgb;
+    vec4 seen = shownTexel(secondTex, texel, gainMix.z, 6);
+    vec4 measured = seen;
+#ifdef QUALITY_CHECKS
+    measured = textureLod(secondTex, vec3(texel, gainMix.w), 0.0);
+#endif
+    return within(q, secondRect) ? viewed(seen, measured, luminanceOf(measured), under, compare.y, p) : outside.rgb;
 }
 
 // The magnifier (D-125) at `p` over `rgb`, what the view shows there: within the lens, the point of

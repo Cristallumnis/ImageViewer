@@ -301,6 +301,7 @@ void ViewerWindow::fillColorMenu(QMenu *color)
     addCommand(color, Command::ExposureDown);
     addCommand(color, Command::ExposureReset);
     addCommand(color, Command::ToneMap);
+    addCommand(color, Command::GainMap);
     color->addSeparator(); // as the Settings' groups: how the image is shown, then its checks (the owner, D-172)
     addCommand(color, Command::ClipWarning);
     addCommand(color, Command::FalseColor); // the quality checks (O7, D-169)

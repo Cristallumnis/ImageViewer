@@ -40,7 +40,9 @@ void ViewerWindow::updateOverlay()
     updateMessage();
     updateMainToolbar();      // the window's width and the device pixel ratio may have changed
     updateSlideshowToolbar(); // likewise
+    m_picker.setGainMap(m_settings.gainMap, QLocale());
     updatePicker();           // the color picker's panel: its look, its values (D-115)
+    followHeadroom();
 #ifdef IMAGEVIEWER_COMPARISON
     updateComparisonLabels(); // A/B comparison (D-140): its labels and the difference's legend
 #endif
@@ -69,7 +71,10 @@ void ViewerWindow::updateOverlay()
     const Image &image = panelImage(); // A, or the image compared under the pointer (D-140)
     // Its histogram at the top (D-115), counted when the image (the frame on screen) was decoded: a
     // row with the choice of what it shows, which stays when it shows none, and the plot (D-116).
-    const std::shared_ptr<const Histogram> counted = m_frameHistogram && &image == &m_image ? m_frameHistogram : image.histogram;
+    const AlternateVersion *hdr = hdrVersion(image); // (D-183)
+    const std::shared_ptr<const Histogram> counted = m_frameHistogram && &image == &m_image ? m_frameHistogram
+                                                     : hdr                                  ? hdr->histogram
+                                                                                            : image.histogram;
     const bool histogramRow = panel && image.width > 0 && image.error.isEmpty() && counted;
     const bool histogram = histogramRow && m_settings.histogram != HistogramMode::Off;
     // The color picker's panel goes between the information panel and the notices (D-115); its own
@@ -153,10 +158,14 @@ void ViewerWindow::updateOverlay()
             rows.append({tr("Orientation"), orientation});
         }
         rows.append({tr("Color"), image.colour.description});
+        if (const QString gainMap = gainMapText(image, locale); !gainMap.isEmpty())
+            //: The information panel's row about a photograph's gain map, which holds its HDR version; the term is usually kept in English.
+            rows.append({tr("Gain map"), gainMap});
+        const float brightest = hdr ? hdr->mix.alternatePeak : image.maxComponent;
         //: nits: candela per square metre, the unit of luminance.
         const QString peak = tr("%1× SDR white (≈%2 nits)")
-                                 .arg(locale.toString(double(image.maxComponent), 'f', 2),
-                                      locale.toString(double(image.maxComponent * color::kSdrReferenceWhiteNits), 'f', 0));
+                                 .arg(locale.toString(double(brightest), 'f', 2),
+                                      locale.toString(double(brightest * color::kSdrReferenceWhiteNits), 'f', 0));
         rows.append({tr("Peak"), peak});
         //: Unit after a duration in milliseconds.
         const QString decoded = tr("%1 ms").arg(locale.toString(image.decodeMs, 'f', 0));
@@ -220,6 +229,7 @@ void ViewerWindow::updateOverlay()
             fillSecondStage(&frame); // A/B comparison (D-140): one EETF for both, each image its scale
 #endif
             const color::OutputStage stage = Renderer::stageFor(out, frame, &image != &m_image);
+            const Renderer::Peaks shown = Renderer::shownPeaks(out, gainMapOf(image), image.maxComponent, image.maxLuminance);
             // In single precision, as the peak was divided: back to the very value the Output row rounds (D-174).
             const float toNits = out.nitsPerUnit;
             const double peakNits = double(stage.peak * toNits);
@@ -232,11 +242,11 @@ void ViewerWindow::updateOverlay()
                                         locale.toString(color::eetfKneeNits(float(stage.sourcePeak * toNits),
                                                                             float(peakNits)),
                                                         'f', 0));
-                if (double(image.maxComponent) * stage.exposure * stage.scale * toNits > color::kPqPeakNits)
+                if (double(shown.component) * stage.exposure * stage.scale * toNits > color::kPqPeakNits)
                     //: nits: candela per square metre, the unit of luminance.
                     line += dot + tr("clipped above %1 nits").arg(locale.toString(double(color::kPqPeakNits), 'f', 0));
                 rows.append({highlights, line});
-            } else if (image.maxComponent * stage.exposure * stage.scale > stage.peak) {
+            } else if (shown.component * stage.exposure * stage.scale > stage.peak * shown.slack) {
                 rows.append({highlights,
                              //: nits: candela per square metre, the unit of luminance.
                              (m_settings.toneMap ? tr("clipped above %1 nits (colors outside the output gamut)")
@@ -468,6 +478,36 @@ void ViewerWindow::updateOverlay()
     m_panelSize = overlay.size();
     m_renderer.setOverlay(Renderer::InfoLayer, overlay);
     requestUpdate();
+}
+
+QString ViewerWindow::gainMapText(const Image &image, const QLocale &locale) const
+{
+    switch (image.gainMapProblem) {
+    case GainMap::Problem::None: break;
+    //: The information panel, after "Gain map": why the file's gain map is not used; the photograph shows without it.
+    case GainMap::Problem::Metadata: return tr("not used (damaged metadata)");
+    //: The information panel, after "Gain map": why the file's gain map is not used; "its image" is the map itself, a small image.
+    case GainMap::Problem::Image: return tr("not used (its image is missing or damaged)");
+    //: The information panel, after "Gain map": why the file's gain map is not used.
+    case GainMap::Problem::Unsupported: return tr("not used (unsupported kind)");
+    //: The information panel, after "Gain map": why the file's gain map is not used.
+    case GainMap::Problem::Memory: return tr("not used (not enough memory)");
+    }
+    if (!image.alternate)
+        return {};
+    const GainMapMix &mix = image.alternate->mix;
+    const auto appliedText = [&]() -> QString {
+        if (!m_settings.gainMap)
+            //: The information panel, after "Gain map": turned off by the user (the HDR Gain Map command).
+            return tr("turned off");
+        const int percent = int(std::lround(Renderer::gainWeight(m_renderer.output(), mix) * 100.0f));
+        //: The information panel, after "Gain map": how much of it the display's brightness range uses, e.g. "80 % applied on this display".
+        return tr("%1 % applied on this display").arg(locale.toString(percent));
+    };
+    //: The largest change of brightness a gain map makes, in photographic stops, e.g. "up to 2.3 stops".
+    const QStringList parts = {gainMapTypeName(mix.type), tr("up to %1 stops").arg(locale.toString(double(mix.maxStops), 'f', 1)),
+                               appliedText()};
+    return parts.join(QStringLiteral("  ·  "));
 }
 
 QColor ViewerWindow::drawPlotWell(QPainter &painter, const QRectF &plot) const

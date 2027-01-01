@@ -72,6 +72,10 @@ std::vector<qfloat16> downscale(const std::vector<qfloat16> &src, int &w, int &h
 // (D-169).
 Converted convertFrame(Decoded &dec, const color::Converter &converter, int factor,
                        const HistogramCounter *counter = nullptr);
+// The same for an image with a gain map (D-183), and its other version, the map applied in full, into
+// *alternate, whose histogram and waveform are counted with `alternateCounter`.
+Converted convertFrame(Decoded &dec, const color::Converter &converter, int factor, const HistogramCounter *counter,
+                       const GainMapApplier *gain, const HistogramCounter *alternateCounter, Converted *alternate);
 
 // A thumbnail (D-176): what convertFrame() gives with `factor`, but the average of each box taken straight
 // from the samples, read in pieces (Decoded::pieces) or whole, and converted once where the colour allows it;

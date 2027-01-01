@@ -10,6 +10,7 @@
 #include <cmath>
 #include <exception>
 #include <mutex>
+#include <optional>
 
 #ifdef Q_OS_LINUX
 #include <sys/resource.h> // setpriority()
@@ -137,22 +138,11 @@ std::vector<qfloat16> orient(const std::vector<qfloat16> &src, int &w, int &h, i
     return out;
 }
 
-// Pixels [range.begin, range.end) into linear scRGB, premultiplied, at `out`: their peaks into the range, and
-// with a `counter` their histogram.
-void convertRange(const Decoded &dec, const color::Converter &converter, const HistogramCounter *counter, Range &range,
-                  float *out)
+// Pixels [range.begin, range.end) in linear scRGB premultiplied at `out`: their peaks into the range, and with a
+// `counter` their histogram.
+void finishRange(const HistogramCounter *counter, Range &range, float *out)
 {
     const std::size_t n = range.end - range.begin;
-    if (dec.cmyk) {
-        const std::unique_ptr<float[]> cmyka(new float[n * 5]);
-        expandCmyk(dec, range.begin, range.end, cmyka.get());
-        converter.applyCmyk(cmyka.get(), n, out);
-    } else {
-        expand(dec, range.begin, range.end, out);
-        if (counter)
-            counter->countSignal(out, n, range.histogram.get());
-        converter.apply(out, n);
-    }
     if (counter)
         counter->countLinear(out, n, range.histogram.get());
     Peaks peaks;
@@ -168,6 +158,30 @@ void convertRange(const Decoded &dec, const color::Converter &converter, const H
     }
     range.max = peaks.component;
     range.maxLuminance = peaks.luminance;
+}
+
+// Pixels [range.begin, range.end) into linear scRGB, premultiplied, at `out`, and finishRange()'s. With `gain`,
+// their other version at `alternate`, its own into `other`.
+void convertRange(const Decoded &dec, const color::Converter &converter, const HistogramCounter *counter, Range &range,
+                  float *out, const GainMapApplier *gain = nullptr, const HistogramCounter *alternateCounter = nullptr,
+                  Range *other = nullptr, float *alternate = nullptr)
+{
+    const std::size_t n = range.end - range.begin;
+    if (dec.cmyk) {
+        const std::unique_ptr<float[]> cmyka(new float[n * 5]);
+        expandCmyk(dec, range.begin, range.end, cmyka.get());
+        converter.applyCmyk(cmyka.get(), n, out);
+    } else {
+        expand(dec, range.begin, range.end, out);
+        if (counter)
+            counter->countSignal(out, n, range.histogram.get());
+        converter.apply(out, n);
+    }
+    if (gain) { // from the straight colours, in linear light
+        gain->apply(range.begin, n, out, alternate);
+        finishRange(alternateCounter, *other, alternate);
+    }
+    finishRange(counter, range, out);
 }
 
 // The boxes of a reduction along one side of the image as the file stores it: downscale()'s, which
@@ -336,44 +350,86 @@ std::vector<qfloat16> downscale(const std::vector<qfloat16> &src, int &w, int &h
 
 Converted convertFrame(Decoded &dec, const color::Converter &converter, int factor, const HistogramCounter *counter)
 {
-    Converted out;
+    return convertFrame(dec, converter, factor, counter, nullptr, nullptr, nullptr);
+}
+
+Converted convertFrame(Decoded &dec, const color::Converter &converter, int factor, const HistogramCounter *counter,
+                       const GainMapApplier *gain, const HistogramCounter *alternateCounter, Converted *alternate)
+{
+    constexpr std::size_t kChunk = std::size_t(1) << 15;
     const std::size_t pixelCount = std::size_t(dec.width) * dec.height;
-    std::vector<qfloat16> pixels(pixelCount * 4);
-    // The waveform (D-169) wherever the histogram is counted, of the colours as the screen gets them.
-    std::unique_ptr<WaveformCounter> waves = counter ? std::make_unique<WaveformCounter>(dec.width, dec.height) : nullptr;
-    std::vector<Range> ranges;
-    forEachRange(pixelCount, std::size_t(1) << 15, [&](Range &range) {
+    // One version of the image: itself, and with `gain` the other.
+    struct Version {
+        Version(const Decoded &dec, const HistogramCounter *by)
+            : counter(by), pixels(std::size_t(dec.width) * dec.height * 4),
+              // The waveform (D-169) wherever the histogram is counted, of the colours as the screen gets them.
+              waves(by ? std::make_unique<WaveformCounter>(dec.width, dec.height) : nullptr)
+        {
+        }
+        void store(const Range &range, const float *rgba)
+        {
+            const std::size_t n = range.end - range.begin;
+            if (waves)
+                waves->count(range.begin, rgba, n);
+            qFloatToFloat16(pixels.data() + range.begin * 4, rgba, qsizetype(n * 4));
+        }
+        Converted finish(const std::vector<Range> &ranges, int orientation, int w, int h, int factor)
+        {
+            Converted out;
+            for (const Range &r : ranges) {
+                out.maxComponent = std::max(out.maxComponent, r.max);
+                out.maxLuminance = std::max(out.maxLuminance, r.maxLuminance);
+            }
+            if (waves)
+                out.waveform = std::make_shared<const Waveform>(waves->finish().oriented(orientation));
+            if (counter) {
+                Histogram counted = counter->empty();
+                for (const Range &r : ranges)
+                    counted.add(*r.histogram);
+                out.histogram = std::make_shared<const Histogram>(std::move(counted));
+            }
+            if (orientation >= 2 && orientation <= 8)
+                pixels = orient(pixels, w, h, orientation);
+            if (factor > 1)
+                pixels = downscale(pixels, w, h, factor);
+            out.pixels = std::move(pixels);
+            out.width = w;
+            out.height = h;
+            return out;
+        }
+        const HistogramCounter *counter;
+        std::vector<qfloat16> pixels;
+        std::unique_ptr<WaveformCounter> waves;
+    };
+    Version image(dec, counter);
+    std::optional<Version> other;
+    std::vector<Range> ranges, otherRanges;
+    if (gain) {
+        other.emplace(dec, alternateCounter);
+        otherRanges.resize((pixelCount + kChunk - 1) / kChunk);
+    }
+    forEachRange(pixelCount, kChunk, [&](Range &range) {
         const std::size_t n = range.end - range.begin;
         const std::unique_ptr<float[]> rgba(new float[n * 4]); // not zero-filled: convertRange() writes every value
         if (counter)
             range.histogram = std::make_shared<Histogram>(counter->empty());
-        convertRange(dec, converter, counter, range, rgba.get());
-        if (waves)
-            waves->count(range.begin, rgba.get(), n);
-        qFloatToFloat16(pixels.data() + range.begin * 4, rgba.get(), qsizetype(n * 4));
+        if (!gain) {
+            convertRange(dec, converter, counter, range, rgba.get());
+        } else {
+            const std::unique_ptr<float[]> otherRgba(new float[n * 4]);
+            Range &otherRange = otherRanges[range.begin / kChunk];
+            otherRange = {range.begin, range.end, 0.0f, 0.0f};
+            if (alternateCounter)
+                otherRange.histogram = std::make_shared<Histogram>(alternateCounter->empty());
+            convertRange(dec, converter, counter, range, rgba.get(), gain, alternateCounter, &otherRange, otherRgba.get());
+            other->store(otherRange, otherRgba.get());
+        }
+        image.store(range, rgba.get());
     }, &ranges);
-    for (const Range &r : ranges) {
-        out.maxComponent = std::max(out.maxComponent, r.max);
-        out.maxLuminance = std::max(out.maxLuminance, r.maxLuminance);
-    }
-    if (waves)
-        out.waveform = std::make_shared<const Waveform>(waves->finish().oriented(dec.orientation));
-    if (counter) {
-        Histogram counted = counter->empty();
-        for (const Range &r : ranges)
-            counted.add(*r.histogram);
-        out.histogram = std::make_shared<const Histogram>(std::move(counted));
-    }
     dec.data.reset(); // release native samples early
-
-    int w = dec.width, h = dec.height;
-    if (dec.orientation >= 2 && dec.orientation <= 8)
-        pixels = orient(pixels, w, h, dec.orientation);
-    if (factor > 1)
-        pixels = downscale(pixels, w, h, factor);
-    out.pixels = std::move(pixels);
-    out.width = w;
-    out.height = h;
+    Converted out = image.finish(ranges, dec.orientation, dec.width, dec.height, factor);
+    if (other)
+        *alternate = other->finish(otherRanges, dec.orientation, dec.width, dec.height, factor);
     return out;
 }
 

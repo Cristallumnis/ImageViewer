@@ -1,4 +1,5 @@
-// AVIF image sequences through libheif's track API (libheif 1.23 or later; decision D-38).
+// AVIF image sequences through libheif's track API (libheif 1.23 or later; decision D-38), an AVIF grid's
+// tiles for a thumbnail (D-176) and an AVIF still's gain map (D-183).
 // Still AVIF images go through OpenImageIO; this reader plays the files whose "ftyp" box
 // names an image sequence ("avis"), as browsers do when a file has both. The colour of a
 // still image comes from libheif too: OpenImageIO reads no ICC profile from HEIF files.
@@ -16,6 +17,8 @@
 #ifdef LIBHEIF_HAVE_VERSION
 #if LIBHEIF_HAVE_VERSION(1, 23, 0) // sequences, repetitions, nclx passthrough
 #define IMAGEVIEWER_HEIF_SEQUENCES
+#include <libheif/heif_entity_groups.h>
+#include <libheif/heif_items.h>
 #include <libheif/heif_sequences.h>
 #include <libheif/heif_tiling.h>
 #endif
@@ -445,6 +448,57 @@ private:
     std::vector<std::unique_ptr<File>> m_idle;
     quint64 m_next = 0;
 };
+
+// A gain map's own image (D-183): one gray channel or RGB, at 8 bits or widened to 16. Gray in the narrow
+// range is stretched here: libheif does so only for colour.
+bool readGainMapImage(const heif_image_handle *handle, GainMap *map)
+{
+    const bool gray = map->channels == 1, wide = map->sampleBytes == 2;
+    heif_image *raw = nullptr;
+    const heif_error result = heif_decode_image(handle, &raw, gray ? heif_colorspace_monochrome : heif_colorspace_RGB,
+                                                gray ? heif_chroma_monochrome
+                                                     : wide ? heif_chroma_interleaved_RRGGBB_LE : heif_chroma_interleaved_RGB,
+                                                nullptr);
+    const ImagePtr image(raw, heif_image_release);
+    const heif_channel channel = gray ? heif_channel_Y : heif_channel_interleaved;
+    if (result.code != heif_error_Ok || !image || heif_image_get_width(raw, channel) != map->width
+        || heif_image_get_height(raw, channel) != map->height)
+        return false;
+    const int bits = heif_image_get_bits_per_pixel_range(raw, channel);
+    const std::size_t rowBytes = std::size_t(map->width) * std::size_t(map->channels * map->sampleBytes);
+    size_t stride = 0;
+    const uint8_t *plane = heif_image_get_plane_readonly2(raw, channel, &stride);
+    if (!plane || stride < rowBytes || bits > 16 || (wide ? bits <= 8 : bits != 8))
+        return false;
+    bool narrow = false;
+    heif_color_profile_nclx *nclx = nullptr;
+    if (gray && heif_image_get_nclx_color_profile(raw, &nclx).code == heif_error_Ok && nclx) {
+        narrow = !nclx->full_range_flag;
+        heif_nclx_color_profile_free(nclx);
+    }
+    map->samples.reset(new unsigned char[rowBytes * std::size_t(map->height)]);
+    for (int y = 0; y < map->height; ++y) {
+        unsigned char *to = map->samples.get() + std::size_t(y) * rowBytes;
+        if (wide)
+            widen(plane + std::size_t(y) * stride, rowBytes, bits, to);
+        else
+            std::memcpy(to, plane + std::size_t(y) * stride, rowBytes);
+    }
+    if (narrow) {
+        // Black at 16 and white at 235 of 8 bits, each with the zeros of the bits beyond them.
+        const double eighths = double((1 << bits) - 1) / double(1 << (bits - 8));
+        const auto stretch = [n = std::size_t(map->width) * std::size_t(map->height), eighths](auto *v, double white) {
+            for (std::size_t i = 0; i < n; ++i)
+                v[i] = std::remove_reference_t<decltype(*v)>(
+                    std::clamp((double(v[i]) * eighths / white - 16.0) / 219.0, 0.0, 1.0) * white + 0.5);
+        };
+        if (wide)
+            stretch(reinterpret_cast<quint16 *>(map->samples.get()), 65535.0);
+        else
+            stretch(map->samples.get(), 255.0);
+    }
+    return true;
+}
 #endif // IMAGEVIEWER_HEIF_SEQUENCES
 
 } // namespace
@@ -477,6 +531,100 @@ bool openHeifTiles(QByteArray bytes, int side, qint64 maxPixels, Decoded *out)
     Q_UNUSED(out);
     return false;
 #endif
+}
+
+std::shared_ptr<const GainMap> readHeifGainMap(const QByteArray &bytes, GainMap::Problem *problem)
+{
+    *problem = GainMap::Problem::None;
+#ifdef IMAGEVIEWER_HEIF_SEQUENCES
+    constexpr quint32 kToneMapped = heif_fourcc('t', 'm', 'a', 'p'), kInputs = heif_fourcc('d', 'i', 'm', 'g');
+    // The brand is what tells a reader that the item is there to be used (ISO 21496-1 in HEIF, libavif alike).
+    if (heif_has_compatible_brand(reinterpret_cast<const uint8_t *>(bytes.constData()), int(std::min<qsizetype>(bytes.size(), 4096)), "tmap") != 1)
+        return nullptr;
+    const std::unique_ptr<heif_context, decltype(&heif_context_free)> owner(heif_context_alloc(), &heif_context_free);
+    heif_context *const context = owner.get();
+    heif_item_id primary = 0;
+    if (!context
+        || heif_context_read_from_memory_without_copy(context, bytes.constData(), std::size_t(bytes.size()), nullptr).code != heif_error_Ok
+        || heif_context_get_primary_image_ID(context, &primary).code != heif_error_Ok)
+        return nullptr;
+    const auto handleOf = [context](heif_item_id item) {
+        heif_image_handle *raw = nullptr;
+        const bool ok = heif_context_get_image_handle(context, item, &raw).code == heif_error_Ok;
+        return std::unique_ptr<heif_image_handle, decltype(&heif_image_handle_release)>(ok ? raw : nullptr, heif_image_handle_release);
+    };
+    // Whether the item stands before the image itself among its alternatives: the file's own preference.
+    const auto preferred = [context, primary](heif_item_id item) {
+        int count = 0;
+        heif_entity_group *groups = heif_context_get_entity_groups(context, heif_fourcc('a', 'l', 't', 'r'), item, &count);
+        bool found = false;
+        for (int i = 0; groups && i < count && !found; ++i) {
+            const heif_item_id *first = groups[i].entities, *end = first + groups[i].num_entities;
+            found = std::find(std::find(first, end, item), end, primary) != end;
+        }
+        if (groups)
+            heif_entity_groups_release(groups, count);
+        return found;
+    };
+    std::vector<heif_item_id> items(std::size_t(std::max(heif_context_get_number_of_items(context), 0)));
+    items.resize(std::size_t(std::max(heif_context_get_list_of_item_IDs(context, items.data(), int(items.size())), 0)));
+    for (const heif_item_id item : items) {
+        if (heif_item_get_item_type(context, item) != kToneMapped)
+            continue;
+        heif_item_id gainMapItem = 0; // made from two images: the one shown, then the map
+        for (int i = 0;; ++i) {
+            uint32_t type = 0;
+            heif_item_id *to = nullptr;
+            const std::size_t count = heif_context_get_item_references(context, item, i, &type, &to);
+            if (count == 2 && type == kInputs && to[0] == primary)
+                gainMapItem = to[1];
+            heif_release_item_references(context, &to);
+            if (count == 0)
+                break;
+        }
+        if (gainMapItem == 0 || !preferred(item))
+            continue;
+        heif_metadata_compression compression{};
+        uint8_t *data = nullptr;
+        std::size_t size = 0;
+        if (heif_item_get_item_data(context, item, &compression, &data, &size).code != heif_error_Ok)
+            size = 0;
+        const QByteArray metadata(reinterpret_cast<const char *>(data), qsizetype(size));
+        heif_release_item_data(context, &data);
+        auto map = std::make_shared<GainMap>();
+        bool unsupported = metadata.size() > 1 && metadata.front() != 0; // the item's own version, then ISO 21496-1's block
+        if (unsupported || !GainMap::parseIso(QByteArrayView(metadata).sliced(std::min<qsizetype>(metadata.size(), 1)), map.get(), &unsupported)) {
+            *problem = unsupported ? GainMap::Problem::Unsupported : GainMap::Problem::Metadata;
+            return nullptr;
+        }
+        if (!map->inBasePrimaries)
+            map->alternateColour = GainMap::itemColour(bytes, item);
+        const auto image = handleOf(primary), handle = handleOf(gainMapItem);
+        heif_colorspace space = heif_colorspace_undefined;
+        heif_chroma chroma = heif_chroma_undefined;
+        const int bits = handle ? heif_image_handle_get_luma_bits_per_pixel(handle.get()) : 0;
+        if (!image || !handle || bits < 8 || bits > 16
+            || heif_image_handle_get_preferred_decoding_colorspace(handle.get(), &space, &chroma).code != heif_error_Ok) {
+            *problem = GainMap::Problem::Image;
+            return nullptr;
+        }
+        map->width = heif_image_handle_get_width(handle.get());
+        map->height = heif_image_handle_get_height(handle.get());
+        map->channels = space == heif_colorspace_monochrome ? 1 : 3;
+        map->sampleBytes = bits > 8 ? 2 : 1;
+        *problem = map->oversize(qint64(heif_image_handle_get_width(image.get())) * heif_image_handle_get_height(image.get()));
+        if (*problem != GainMap::Problem::None)
+            return nullptr;
+        if (!readGainMapImage(handle.get(), map.get())) {
+            *problem = GainMap::Problem::Image;
+            return nullptr;
+        }
+        return map;
+    }
+#else
+    Q_UNUSED(bytes);
+#endif
+    return nullptr;
 }
 
 bool heifSequencesAvailable()

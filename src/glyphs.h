@@ -21,7 +21,8 @@ enum class Glyph {
 #ifdef IMAGEVIEWER_COMPARISON
     Compare, // A/B comparison (D-140)
 #endif
-    ExposureUp, ExposureDown, ExposureReset, ToneMap, ClipWarning, FalseColor, GamutWarning, Waveform, PlayPause, PreviousFrame, NextFrame, Slideshow,
+    ExposureUp, ExposureDown, ExposureReset, ToneMap, GainMap, ClipWarning, FalseColor, GamutWarning, Waveform,
+    PlayPause, PreviousFrame, NextFrame, Slideshow,
     // The slideshow's states in its button's place, and the button of what a narrow toolbar cannot hold.
     Pause, Play, Stop, More,
     // The slideshow's first design, a picture on the screen, kept at the owner's word (2026-11-18).

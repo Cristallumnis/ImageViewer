@@ -1043,6 +1043,11 @@
         <translation>డిస్‌ప్లే సామర్థ్యాన్ని మించిన HDR చిత్రాలకు టోన్ మ్యాపింగ్ వర్తింపజేయి, ITU-R BT.2390 (%1)</translation>
     </message>
     <message>
+        <source>Show the HDR version of photographs with a gain map (%1)</source>
+        <extracomment>A gain map is a part of some photographs&apos; files that holds their HDR version; the term is usually kept in English. %1: the keyboard shortcut, e.g. &quot;D&quot;.</extracomment>
+        <translation>gain map ఉన్న ఫోటోల HDR వెర్షన్‌ను చూపు (%1)</translation>
+    </message>
+    <message>
         <source>Highlight pixels altered by clipping or tone mapping (%1)</source>
         <extracomment>%1: the keyboard shortcut, e.g. &quot;C&quot;.</extracomment>
         <translation>క్లిప్పింగ్ లేదా టోన్ మ్యాపింగ్ వల్ల మార్చబడిన పిక్సెల్‌లను హైలైట్ చేయి (%1)</translation>
@@ -1172,6 +1177,41 @@
         <translation>ఓరియంటేషన్</translation>
     </message>
     <message>
+        <source>not used (damaged metadata)</source>
+        <extracomment>The information panel, after &quot;Gain map&quot;: why the file&apos;s gain map is not used; the photograph shows without it.</extracomment>
+        <translation>ఉపయోగించలేదు (మెటాడేటా పాడైంది)</translation>
+    </message>
+    <message>
+        <source>not used (its image is missing or damaged)</source>
+        <extracomment>The information panel, after &quot;Gain map&quot;: why the file&apos;s gain map is not used; &quot;its image&quot; is the map itself, a small image.</extracomment>
+        <translation>ఉపయోగించలేదు (దాని చిత్రం లేదు లేదా పాడైంది)</translation>
+    </message>
+    <message>
+        <source>not used (unsupported kind)</source>
+        <extracomment>The information panel, after &quot;Gain map&quot;: why the file&apos;s gain map is not used.</extracomment>
+        <translation>ఉపయోగించలేదు (మద్దతు లేని రకం)</translation>
+    </message>
+    <message>
+        <source>not used (not enough memory)</source>
+        <extracomment>The information panel, after &quot;Gain map&quot;: why the file&apos;s gain map is not used.</extracomment>
+        <translation>ఉపయోగించలేదు (తగినంత మెమరీ లేదు)</translation>
+    </message>
+    <message>
+        <source>up to %1 stops</source>
+        <extracomment>The largest change of brightness a gain map makes, in photographic stops, e.g. &quot;up to 2.3 stops&quot;.</extracomment>
+        <translation>గరిష్ఠంగా %1 స్టాప్‌లు</translation>
+    </message>
+    <message>
+        <source>%1 % applied on this display</source>
+        <extracomment>The information panel, after &quot;Gain map&quot;: how much of it the display&apos;s brightness range uses, e.g. &quot;80 % applied on this display&quot;.</extracomment>
+        <translation>ఈ డిస్‌ప్లేలో %1 % వర్తించింది</translation>
+    </message>
+    <message>
+        <source>turned off</source>
+        <extracomment>The information panel, after &quot;Gain map&quot;: turned off by the user (the HDR Gain Map command).</extracomment>
+        <translation>ఆఫ్</translation>
+    </message>
+    <message>
         <source>EXIF %1, applied</source>
         <extracomment>The EXIF orientation tag (2 to 8) of the file, already applied to the image.</extracomment>
         <translation>EXIF %1, వర్తింపజేయబడింది</translation>
@@ -1197,6 +1237,11 @@
         <source>%1 ms</source>
         <extracomment>Unit after a duration in milliseconds.</extracomment>
         <translation>%1 మిల్లీసెకన్లు</translation>
+    </message>
+    <message>
+        <source>Gain map</source>
+        <extracomment>The information panel&apos;s row about a photograph&apos;s gain map, which holds its HDR version; the term is usually kept in English.</extracomment>
+        <translation>Gain map</translation>
     </message>
     <message>
         <source>Camera</source>
@@ -1546,6 +1591,11 @@
     <message>
         <source>Tone Mapping (BT.2390)</source>
         <translation>టోన్ మ్యాపింగ్ (BT.2390)</translation>
+    </message>
+    <message>
+        <source>HDR Gain Map</source>
+        <extracomment>Shows the HDR version that a photograph&apos;s gain map holds; &quot;gain map&quot; is usually kept in English.</extracomment>
+        <translation>HDR gain map</translation>
     </message>
     <message>
         <source>Highlight Altered Pixels</source>

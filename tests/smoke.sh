@@ -378,6 +378,22 @@ check p3icc.avif 'colour: +ICC: Display P3' "AVIF ICC profile read"
 check p3icc.avif 'pixel\[0,0\]: +1\.22[0-9]* -0\.04[0-9]* -0\.019' "AVIF P3 red -> scRGB (1.225, -0.042, -0.019)"
 check pq-icc.avif 'colour: +CICP 9/16/6/1 ' "AVIF with nclx and ICC: CICP first (D-22)"
 check narrow.avif 'pixel\[0,0\]: +(1|0\.9[89][0-9]*) 0\.2[12][0-9]* ' "AVIF narrow range expanded once"
+# Gain maps (D-183), one file of each kind of metadata, made by tests/gainmap_corpus.py, whose calculation gives
+# the brightest component and the first pixel of the other version; tests/gainmap_test.py goes over every pixel.
+gain_map() { # file, kind, its largest gain and the two headrooms, the other version's numbers
+    check "$1" "gain map: +$2, up to $3 stops, headroom $4 to $5\$" "$2 gain map read"
+    check "$1" "alternate: +max $6, pixel\\[0,0\\] $7 a=1," "its other version calculated"
+}
+gain_map gainmap-adobe.jpg Adobe 2.400 0.000 2.000 '4\.05[0-9]*' '-0\.0038[89][0-9]* 0\.0070[0-9]* 0\.0163[0-9]*'
+gain_map gainmap-iso.jpg 'ISO 21496-1' 2.400 0.250 2.000 '4\.05[0-9]*' '-0\.0038[89][0-9]* 0\.0070[0-9]* 0\.0163[0-9]*'
+gain_map gainmap-apple.jpg Apple 2.167 0.000 2.167 '3\.55[0-9]*' '0 0 0'
+if [ -z "${CI:-}" ] && ! "$exe" --formats 2>/dev/null | grep -Eq '^avifs \| .* \| yes \|'; then
+    echo "skip gainmap-*.avif: this build's libheif is older than 1.23"
+else
+    gain_map gainmap-iso.avif 'ISO 21496-1' 2.400 0.000 2.000 '5\.58[0-9]*' '-0\.092[67][0-9]* -0\.0081[0-9]* 2\.22[0-9]*'
+    # The HDR version is the base: the other is for SDR displays.
+    gain_map gainmap-hdr-base.avif 'ISO 21496-1' 3.000 2.600 0.000 '68\.98[0-9]*' '-3\.6[23][0-9]* -0\.413[0-9]* 55\.78[0-9]*'
+fi
 check blend.png 'frames: +3, loops 2, ms 50 60 70$' "APNG loop count"
 # GIF loops as browsers play them: no NETSCAPE block once, a count N (repeats) N + 1 times.
 check noloop.gif 'frames: +3, loops 1, ' "GIF without a loop count plays once"

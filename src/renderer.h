@@ -3,6 +3,7 @@
 
 #include "color.h"
 #include "falsecolor.h"
+#include "gainmap.h"
 
 #include <QtGui/qtguiglobal.h>
 
@@ -20,6 +21,7 @@
 
 #include <array>
 #include <memory>
+#include <optional>
 #include <vector>
 
 class QWindow;
@@ -74,8 +76,8 @@ public:
     static_assert(PickerLayer == 2, "image.frag shows the picker's colours under this layer by its number");
     // image.frag samples the image, each overlay layer, the zoom's detail and a second image (bindings 1 to
     // 3 + OverlayLayerCount): Direct3D 11 and Metal give a shader stage 16 samplers, as many as
-    // Vulkan promises at least. Fourteen now: two more at most, or another way to draw; a gain map (O1)
-    // takes the detail's place for the image, which never has both, and one more for the second (D-169).
+    // Vulkan promises at least. Fourteen now: two more at most, or another way to draw. The two versions of an
+    // image with a gain map are the layers of its one texture (D-183).
     static constexpr int kSamplersPerStage = 16;
     static_assert(1 + OverlayLayerCount + 1 + 1 <= kSamplersPerStage, "image.frag's samplers must fit one shader stage");
 
@@ -96,6 +98,11 @@ public:
         float contentPeak = 0.0f;          // brightest RGB component, working units
         float contentLuminancePeak = 0.0f; // brightest luminance, working units
         bool absoluteLuminance = false;    // PQ content: keep absolute nits where the output allows it
+        // An image with a gain map, while it is used (D-183): the image's two versions (setImage()) mixed for
+        // what the output has above SDR white (gainWeight()), its brightness then relative to SDR white. The
+        // checks and the difference measure the HDR one. The second image's likewise.
+        std::optional<GainMapMix> gainMap;
+        std::optional<GainMapMix> secondGainMap;
         QRectF overlayRects[OverlayLayerCount]; // empty: layer not drawn
         float background[3] = {0.129f, 0.129f, 0.129f}; // sRGB-encoded
         // Checks behind translucent image pixels, anchored to the image: `checkerCells` is the
@@ -179,6 +186,18 @@ public:
     // The output-stage parameters the shader receives for the image layer; `second`: for the second image,
     // its own scale (Frame::secondAbsoluteLuminance), the rest shared (D-140).
     static color::OutputStage stageFor(const Output &output, const Frame &frame, bool second = false);
+    // How much of its alternate version `output` shows of an image with a gain map (D-183): 0 without one.
+    static float gainWeight(const Output &output, const std::optional<GainMapMix> &gainMap);
+    // The brightest component and luminance (1.0 = SDR white) of what `output` is given of an image whose own are
+    // these: its gain map mixed in. `slack`: how far above the output's peak they may end with nothing to tone map or
+    // to report, cut there. An image's own by a rounding, under half a step of 10 bits at white: the white of Apple's
+    // and Google's Display P3 profiles has a luminance of 1.000015, and every such photograph with a white pixel was
+    // tone mapped on an SDR display (D-183). A mix made for that very output, by what the map's offsets leave (1.6 %
+    // at most).
+    struct Peaks {
+        float component = 0.0f, luminance = 0.0f, slack = 1.001f;
+    };
+    static Peaks shownPeaks(const Output &output, const std::optional<GainMapMix> &gainMap, float component, float luminance);
 
     enum class RenderResult { Done, NotReady, DeviceLost };
 
@@ -193,12 +212,17 @@ public:
     // (recovery after RenderResult::DeviceLost). Pending pixels are discarded too.
     void releaseResources();
     void releaseSwapChain();
+    // macOS: whether the display's headroom, which follows its brightness, is no longer the last frame's.
+    bool headroomChanged() const;
     // Re-evaluates the swapchain format (e.g. after moving to another screen).
     void refreshOutput();
 
     // Linear scRGB, premultiplied RGBA16F. The buffer is shared (preload cache, decision D-33)
     // and only read; the renderer keeps its reference until the upload has been submitted.
-    void setImage(std::shared_ptr<const std::vector<qfloat16>> pixels, QSize size);
+    // `alternate`: the other version of an image with a gain map (D-183), of the same size, put on the GPU
+    // once a frame needs it; until then both buffers are kept.
+    void setImage(std::shared_ptr<const std::vector<qfloat16>> pixels, QSize size,
+                  std::shared_ptr<const std::vector<qfloat16>> alternate = {});
     // Another frame of the image shown (same size): uploaded into the same texture.
     void setFrame(std::shared_ptr<const std::vector<qfloat16>> pixels, QSize size);
     void clearImage();
@@ -209,7 +233,8 @@ public:
     void clearDetail();
     // A second image (the A/B comparison, D-140), as setImage(), in a texture of its own: drawn while a
     // frame asks for it (Frame::second); otherwise nothing changes. clearSecondImage() gives its memory back.
-    void setSecondImage(std::shared_ptr<const std::vector<qfloat16>> pixels, QSize size);
+    void setSecondImage(std::shared_ptr<const std::vector<qfloat16>> pixels, QSize size,
+                        std::shared_ptr<const std::vector<qfloat16>> alternate = {});
     void clearSecondImage();
     // True once after the second image could not be put on the GPU; it is then not drawn.
     bool takeSecondImageUploadFailure();
@@ -220,6 +245,9 @@ public:
     // True once after an image could not be put on the GPU (e.g. larger than the
     // device allows); the image is then not shown.
     bool takeImageUploadFailure();
+    // ...and after the other version of the image, or of the second, could not: the image is shown, as its
+    // file stores it.
+    bool takeAlternateUploadFailure(bool second);
 
     // Fidelity harness: draws `frame` with `output` into a float target of `size`
     // cleared to transparent black and reads it back (RGBA, rows top to bottom), with the
@@ -238,7 +266,7 @@ public:
 private:
     static constexpr int kVertexStride = 4 * sizeof(float); // x, y, u, v
     static constexpr int kQuadBytes = 4 * kVertexStride;
-    static constexpr int kUniformBytes = 816; // the shaders' uniform block (offscreen.cpp's Uniforms)
+    static constexpr int kUniformBytes = 1024; // the shaders' uniform block (offscreen.cpp's Uniforms)
     // The image's, one per layer, the magnifier's (D-125), the window's while two images are compared (D-140).
     static constexpr int kQuads = 3 + OverlayLayerCount;
 
@@ -251,7 +279,8 @@ private:
     bool outputIsMeasured() const; // hdrInfo comes from the OS, not Qt's built-in defaults
     // `checks`: with the quality checks (D-169), a second build of the same shader.
     QRhiGraphicsPipeline *createPipeline(QRhiRenderPassDescriptor *renderPass, bool checks);
-    QRhiResourceUpdateBatch *takeUpdates(); // pending uploads for this frame
+    QRhiResourceUpdateBatch *takeUpdates(const Frame &frame, const Output &output); // pending uploads for this frame
+    void uploadsEnded(); // the frame that carried them has been submitted
     void bindImageTexture(QRhiTexture *texture); // with the overlay textures
     // `outside`: what the clear colour is in linear output units (overlay quads need it).
     void recordFrame(QRhiCommandBuffer *cb, QRhiRenderTarget *target, QRhiGraphicsPipeline *pipeline,
@@ -271,7 +300,8 @@ private:
     QRhiSampler *m_linearSampler = nullptr;
     QRhiSampler *m_nearestSampler = nullptr;
     QRhiSampler *m_detailSampler = nullptr;
-    QRhiTexture *m_placeholderTexture = nullptr; // transparent (createPlaceholder()), bound while there is no image
+    QRhiTexture *m_placeholderTexture = nullptr; // transparent (createPlaceholder()), bound while there is no detail
+    QRhiTexture *m_placeholderImage = nullptr;   // ...while there is no image: an array, as an image's texture is
     QRhiTexture *m_imageTexture = nullptr;       // null when there is no image
     QRhiTexture *m_detailTexture = nullptr;      // the zoom's detail; null when there is none
     QRhiTexture *m_secondTexture = nullptr;      // the second image (D-140); null when there is none
@@ -291,20 +321,23 @@ private:
     bool m_outputDirty = true; // hdrInfo must be read again
     Output m_output;
 
-    std::shared_ptr<const std::vector<qfloat16>> m_pendingPixels;
+    using Pixels = std::shared_ptr<const std::vector<qfloat16>>;
+    // Waiting for the next frame, or kept with an alternate that no frame has needed yet (D-183).
+    Pixels m_pendingPixels, m_pendingAlternate;
     QSize m_pendingSize;
-    std::shared_ptr<const std::vector<qfloat16>> m_pendingDetail; // as m_pendingPixels, for the detail
+    Pixels m_pendingDetail; // as m_pendingPixels, for the detail
     QSize m_pendingDetailSize;
     QRectF m_pendingDetailRect;
     QRectF m_detailRect; // what m_detailTexture covers, texture coordinates
     bool m_detailPending = false;
-    std::shared_ptr<const std::vector<qfloat16>> m_pendingSecond; // as m_pendingPixels, for the second image
+    Pixels m_pendingSecond, m_pendingSecondAlternate; // as m_pendingPixels, for the second image
     QSize m_pendingSecondSize;
     bool m_secondPending = false;
     bool m_secondUploadFailed = false;
     bool m_imagePending = false;
-    bool m_uploadInFlight = false; // m_pendingPixels back an upload until the frame ends
+    std::vector<Pixels> m_inFlight; // they back an upload until the frame ends
     bool m_hasImage = false;
     bool m_frameUpdate = false; // the pending pixels are a new frame for the current texture
     bool m_imageUploadFailed = false;
+    std::array<bool, 2> m_alternateUploadFailed{}; // the image's, the second's
 };

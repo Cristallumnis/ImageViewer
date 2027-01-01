@@ -309,6 +309,23 @@ jobs:
           py=python3; [ "$RUNNER_OS" = Windows ] && py=python
           "$py" tests/fuzz_smoke.py "$EXE" 12
 
+      # The one reader of untrusted bytes that no library of ours has fuzzed (D-183), with libFuzzer, AddressSanitizer
+      # and UBSan: two minutes from the samples of tests/data.
+      - name: Fuzz the gain maps' readers (Linux, libFuzzer)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          FINDINGS: ${{ runner.temp }}/fuzz-gainmap
+        run: |
+          cmake --preset "$PRESET" -B "build/$PRESET-fuzz" -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" -DIMAGEVIEWER_FUZZER=ON \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DVCPKG_INSTALLED_DIR="$PWD/build/$PRESET/vcpkg_installed" -DVCPKG_MANIFEST_INSTALL=OFF
+          cmake --build "build/$PRESET-fuzz" --target gainmap_fuzzer
+          mkdir -p "$FINDINGS" "$RUNNER_TEMP/fuzz-corpus" "$RUNNER_TEMP/fuzz-seeds"
+          cp tests/data/gainmap-* "$RUNNER_TEMP/fuzz-seeds"
+          "build/$PRESET-fuzz/gainmap_fuzzer" -max_total_time=120 -timeout=10 -max_len=16384 -print_final_stats=1 \
+            -artifact_prefix="$FINDINGS/" "$RUNNER_TEMP/fuzz-corpus" "$RUNNER_TEMP/fuzz-seeds"
+
       - name: On-screen fidelity test (Linux, Xvfb + lavapipe/llvmpipe)
         if: runner.os == 'Linux'
         env:
@@ -341,6 +358,8 @@ jobs:
         run: |
           python3 tests/render_test.py "$EXE" vulkan
           python3 tests/render_test.py "$EXE" opengl
+          GAINMAP_TEST_DIR="$RENDER_TEST_DIR/gainmap" python3 tests/gainmap_test.py "$EXE" vulkan
+          GAINMAP_TEST_DIR="$RENDER_TEST_DIR/gainmap" python3 tests/gainmap_test.py "$EXE" opengl
 
       # Windows: D3D11 on WARP must work, so any failure fails the job. macOS runners
       # may have no usable Metal device: exit code 4 (no GPU/QRhi) is only a warning there.
@@ -354,6 +373,9 @@ jobs:
           "$py" -m pip install --quiet --only-binary=:all: numpy==2.5.3 pillow==12.3.0
           status=0
           "$py" tests/render_test.py "$EXE" || status=$?
+          if [ "$status" -eq 0 ]; then
+            GAINMAP_TEST_DIR="$RENDER_TEST_DIR/gainmap" "$py" tests/gainmap_test.py "$EXE" || status=$?
+          fi
           if [ "$status" -eq 4 ] && [ "$RUNNER_OS" = macOS ]; then
             echo "::warning title=Output-stage harness skipped::no usable Metal device on this runner (exit 4)"
             exit 0
@@ -379,6 +401,7 @@ jobs:
             ${{ runner.temp }}/ui-test*
             ${{ runner.temp }}/quit-test
             ${{ runner.temp }}/fuzz-smoke
+            ${{ runner.temp }}/fuzz-gainmap
           if-no-files-found: ignore
 
       - name: Deploy

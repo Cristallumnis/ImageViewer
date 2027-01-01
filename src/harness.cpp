@@ -20,6 +20,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <vector>
 
 namespace {
@@ -59,16 +60,45 @@ bool harnessOutput(const RenderOptions &opt, Renderer::Output *output)
 }
 
 // What the output shows at the device pixel (x, y) for a texel drawn 1:1, in its place: with the quality
-// checks (D-169) where they change it, else the output stage alone.
-void reference(const FalseColor::Checks &checks, const color::OutputStage &stage, float white, int x, int y, float texel[4])
+// checks (D-169) where they change it, of `measured`, else the output stage alone.
+void reference(const FalseColor::Checks &checks, const color::OutputStage &stage, float white, int x, int y,
+               const float measured[4], float texel[4])
 {
     float painted[3];
-    if (!FalseColor::paint(checks, stage, white, x, y, texel, painted)) {
+    if (!FalseColor::paint(checks, stage, white, x, y, measured, painted)) {
         color::applyOutputStage(stage, texel);
         return;
     }
     std::copy(painted, painted + 3, texel);
     texel[3] = 1.0f;
+}
+
+// An image for the harness, with its gain map (D-183) or as its file stores it.
+Image decodeForHarness(const QString &path, bool gainMap)
+{
+    return decodeImage(path, 0, 0, true, false, nullptr, {}, gainMap);
+}
+
+std::optional<GainMapMix> mixOf(const Image &image)
+{
+    return image.alternate ? std::optional(image.alternate->mix) : std::nullopt;
+}
+
+// The texel that starts at value `at` as `output` shows it, and as the checks and the difference measure it: the
+// same without a gain map.
+void texelsOf(const Image &image, std::size_t at, const Renderer::Output &output, float shown[4], float measured[4])
+{
+    std::copy_n(image.pixels->data() + at, 4, shown);
+    std::copy_n(shown, 4, measured);
+    if (!image.alternate)
+        return;
+    const GainMapMix &mix = image.alternate->mix;
+    float base[4], alternate[4];
+    std::copy_n(shown, 4, base);
+    std::copy_n(image.alternatePixels->data() + at, 4, alternate);
+    mix.mix(mix.weight(output.peak / output.scale), base, alternate, shown);
+    if (mix.alternateIsHdr())
+        std::copy_n(alternate, 4, measured);
 }
 
 } // namespace
@@ -203,7 +233,7 @@ int panelCheck(const RenderOptions &opt, QVulkanInstance *vulkan)
 int renderHarness(const QString &path, const RenderOptions &opt, QVulkanInstance *vulkan)
 {
     QTextStream out(stdout);
-    Image image = decodeImage(path, 0);
+    Image image = decodeForHarness(path, opt.gainMap);
     if (!image.isValid()) {
         out << "error: " << image.error << Qt::endl;
         return 1;
@@ -238,6 +268,7 @@ int renderHarness(const QString &path, const RenderOptions &opt, QVulkanInstance
     frame.contentPeak = image.maxComponent;
     frame.contentLuminancePeak = image.maxLuminance;
     frame.absoluteLuminance = image.colour.isAbsolute();
+    frame.gainMap = mixOf(image);
     const color::OutputStage stage = Renderer::stageFor(output, frame);
 
     Renderer renderer(nullptr);
@@ -247,8 +278,7 @@ int renderHarness(const QString &path, const RenderOptions &opt, QVulkanInstance
         out << "error: " << error << Qt::endl;
         return 4;
     }
-    const std::vector<qfloat16> &source = *image.pixels; // shared with the renderer, never modified
-    renderer.setImage(image.pixels, QSize(image.width, image.height));
+    renderer.setImage(image.pixels, QSize(image.width, image.height), image.alternatePixels);
     std::vector<float> gpu;
     if (!renderer.renderToBuffer(frame, output, size, &gpu, &error)) {
         out << "error: " << error << Qt::endl;
@@ -260,20 +290,20 @@ int renderHarness(const QString &path, const RenderOptions &opt, QVulkanInstance
     float expected[4];
     for (std::size_t i = 0; i < gpu.size(); i += 4) {
         const int x = int(i / 4) % size.width(), y = int(i / 4) / size.width();
-        float brightest = -1.0f;
+        float brightest = -1.0f, measured[4];
         for (int t = 0; t < opt.reduce * opt.reduce; ++t) { // 1:1: the pixel's one texel
-            float texel[4];
+            float texel[4], content[4];
             const std::size_t at = (std::size_t(y * opt.reduce + t / opt.reduce) * std::size_t(image.width)
                                     + std::size_t(x * opt.reduce + t % opt.reduce)) * 4;
-            for (int c = 0; c < 4; ++c)
-                texel[c] = float(source[at + c]);
-            const float luminance = texel[3] > 0.0f ? color::luminance(texel[0], texel[1], texel[2]) / texel[3] : 0.0f;
+            texelsOf(image, at, output, texel, content);
+            const float luminance = content[3] > 0.0f ? color::luminance(content[0], content[1], content[2]) / content[3] : 0.0f;
             if (t == 0 || luminance > brightest) {
                 brightest = luminance;
                 std::copy(texel, texel + 4, expected);
+                std::copy(content, content + 4, measured);
             }
         }
-        reference(opt.checks, stage, output.scale, x, y, expected);
+        reference(opt.checks, stage, output.scale, x, y, measured, expected);
         for (int c = 0; c < 4; ++c) {
             // A NaN or infinity on either side is the worst possible error, never a silent pass.
             const double e = std::isfinite(gpu[i + c]) && std::isfinite(expected[c])
@@ -292,6 +322,9 @@ int renderHarness(const QString &path, const RenderOptions &opt, QVulkanInstance
         << "output:    " << output.description << '\n'
         << "stage:     scale " << stage.scale << ", peak " << stage.peak << " (" << stage.peak * toNits
         << " nits), exposure " << stage.exposure << '\n';
+    if (image.alternate)
+        out << "gain map:  " << gainMapTypeName(image.alternate->mix.type) << ", weight "
+            << Renderer::gainWeight(output, frame.gainMap) << '\n';
     if (stage.sourcePeak > stage.peak)
         out << "tone map:  BT.2390 " << stage.sourcePeak * toNits << " -> " << stage.peak * toNits << " nits, knee "
             << color::eetfKneeNits(float(stage.sourcePeak * toNits), float(stage.peak * toNits)) << " nits\n";
@@ -328,7 +361,7 @@ constexpr double kBandEdgeMargin = 0.25; // ΔE_ITP: a quarter of BT.2124's thre
 int compareHarness(const QString &pathA, const RenderOptions &opt, QVulkanInstance *vulkan)
 {
     QTextStream out(stdout);
-    const Image a = decodeImage(pathA, 0), b = decodeImage(opt.compare, 0);
+    const Image a = decodeForHarness(pathA, opt.gainMap), b = decodeForHarness(opt.compare, opt.gainMap);
     for (const Image *image : {&a, &b})
         if (!image->isValid()) {
             out << "error: " << image->error << Qt::endl;
@@ -384,6 +417,8 @@ int compareHarness(const QString &pathA, const RenderOptions &opt, QVulkanInstan
     frame.secondContentPeak = b.maxComponent;
     frame.secondContentLuminancePeak = b.maxLuminance;
     frame.secondAbsoluteLuminance = b.colour.isAbsolute();
+    frame.gainMap = mixOf(a);
+    frame.secondGainMap = mixOf(b);
     if (!layout.difference) // which shows neither image
         frame.checks = opt.checks;
     const color::OutputStage stageA = Renderer::stageFor(output, frame), stageB = Renderer::stageFor(output, frame, true);
@@ -395,8 +430,8 @@ int compareHarness(const QString &pathA, const RenderOptions &opt, QVulkanInstan
         out << "error: " << error << Qt::endl;
         return 4;
     }
-    renderer.setImage(a.pixels, imageSize);
-    renderer.setSecondImage(b.pixels, imageSize);
+    renderer.setImage(a.pixels, imageSize, a.alternatePixels);
+    renderer.setSecondImage(b.pixels, imageSize, b.alternatePixels);
     std::vector<float> gpu;
     if (!renderer.renderToBuffer(frame, output, size, &gpu, &error)) {
         out << "error: " << error << Qt::endl;
@@ -412,11 +447,9 @@ int compareHarness(const QString &pathA, const RenderOptions &opt, QVulkanInstan
             std::vector<std::array<float, 4>> accepted;
             if (layout.difference) {
                 const std::size_t t = (std::size_t(y) * std::size_t(a.width) + std::size_t(x)) * 4;
-                float ca[4], cb[4];
-                for (int c = 0; c < 4; ++c) {
-                    ca[c] = float((*a.pixels)[t + c]);
-                    cb[c] = float((*b.pixels)[t + c]);
-                }
+                float shown[4], ca[4], cb[4]; // measured: the HDR version of an image with a gain map
+                texelsOf(a, t, output, shown, ca);
+                texelsOf(b, t, output, shown, cb);
                 const bool same = std::equal(ca, ca + 4, cb);
                 const double deltaE = same ? 0.0 : Comparison::difference(ca, cb);
                 differing += same ? 0 : 1;
@@ -441,9 +474,9 @@ int compareHarness(const QString &pathA, const RenderOptions &opt, QVulkanInstan
                 (which == 'B' ? shownB : shownA) += 1;
                 const std::size_t t = (std::size_t(y) * std::size_t(a.width) + std::size_t(x - int(rect.left()))) * 4;
                 std::array<float, 4> e;
-                for (int c = 0; c < 4; ++c)
-                    e[c] = float((*image.pixels)[t + c]);
-                reference(frame.checks, which == 'B' ? stageB : stageA, output.scale, x, y, e.data());
+                float measured[4];
+                texelsOf(image, t, output, e.data(), measured);
+                reference(frame.checks, which == 'B' ? stageB : stageA, output.scale, x, y, measured, e.data());
                 accepted.push_back(e);
             }
             double best = std::numeric_limits<double>::infinity();

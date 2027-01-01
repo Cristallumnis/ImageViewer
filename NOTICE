@@ -8,5 +8,7 @@ stated in section 6 of the License, the License does not grant permission to
 use them, except as required for reasonable and customary use in describing
 the origin of the Work and reproducing the content of this NOTICE file.
 
+This product includes Gain Map technology under license by Adobe.
+
 Binary distributions also contain third-party libraries (Qt, OpenImageIO,
 Little CMS and their dependencies), each under its own licence.

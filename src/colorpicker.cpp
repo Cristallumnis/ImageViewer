@@ -170,8 +170,10 @@ QList<ColorPicker::Row> ColorPicker::values(const Sample &sample, const Source &
         rows.append(row);
     }
 
-    if (source.hdr) {
-        const double nits = std::max(0.0, double(color::luminance(sample.rgb[0], sample.rgb[1], sample.rgb[2])))
+    const bool other = source.gainMap && sample.other;
+    if (source.hdr || other) {
+        const float *light = other && sample.other->mix.alternateIsHdr() ? sample.other->rgb : sample.rgb;
+        const double nits = std::max(0.0, double(color::luminance(light[0], light[1], light[2])))
                             * color::kSdrReferenceWhiteNits;
         const int decimals = nits < 10 ? 2 : nits < 100 ? 1 : 0;
         //: The color picker: the label of the luminance of an HDR colour.
@@ -200,6 +202,19 @@ bool ColorPicker::pick(const Sample &sample, const Source &source, const QLocale
     m_locale = locale;
     m_file.reset();
     m_rows = values(sample, source, locale);
+    m_hover = -1;
+    m_laidOut = false;
+    m_dirty = true;
+    return true;
+}
+
+bool ColorPicker::setGainMap(bool on, const QLocale &locale)
+{
+    if (m_source.gainMap == on || !m_picked)
+        return false;
+    m_source.gainMap = on;
+    m_locale = locale;
+    m_rows = values(*m_picked, m_source, m_locale, m_file ? &*m_file : nullptr);
     m_hover = -1;
     m_laidOut = false;
     m_dirty = true;

@@ -45,6 +45,7 @@ void ViewerWindow::checkSecondUpload()
     // Rare: B is decoded once the renderer exists, within its texture limit (D-140).
     m_second.error = tr("The GPU did not accept the image.");
     m_second.pixels.reset();
+    m_second.alternatePixels.reset();
     m_renderer.clearSecondImage();
     qCInfo(lcComparison) << "B refused by the GPU";
     updateOverlay();
@@ -148,6 +149,7 @@ void ViewerWindow::fillSecondStage(Renderer::Frame *frame) const
     frame->secondContentPeak = m_second.maxComponent;
     frame->secondContentLuminancePeak = m_second.maxLuminance;
     frame->secondAbsoluteLuminance = m_second.colour.isAbsolute();
+    frame->secondGainMap = gainMapOf(m_second); // its own (D-183)
 }
 
 QRectF ViewerWindow::comparisonLabelsRect() const
@@ -395,12 +397,7 @@ bool ViewerWindow::pickCompared(const QPointF &position)
     const std::size_t count = std::size_t(m_second.width) * std::size_t(m_second.height);
     if (m_second.pixels->size() < count * 4)
         return true;
-    const qfloat16 *p =
-        m_second.pixels->data() + (std::size_t(texel.y()) * std::size_t(m_second.width) + std::size_t(texel.x())) * 4;
-    ColorPicker::Sample sample;
-    sample.alpha = float(p[3]);
-    for (int c = 0; c < 3; ++c)
-        sample.rgb[c] = sample.alpha > 0.0f ? float(p[c]) / sample.alpha : 0.0f;
+    ColorPicker::Sample sample = sampleOf(m_second, m_second.pixels, texel);
     const double scale = m_second.vector && m_second.documentScale > 0.0 ? 1.0 / m_second.documentScale : 0.0;
     sample.position = ColorPicker::filePixel(texel, QSize(m_second.width, m_second.height),
                                              QSize(m_second.sourceWidth, m_second.sourceHeight), scale);
@@ -413,6 +410,7 @@ bool ViewerWindow::pickCompared(const QPointF &position)
     source.bits = m_second.sourceBits;
     source.hasAlpha = m_second.hasAlpha;
     source.hdr = m_second.colour.isHdr() || m_second.maxComponent > 1.0f;
+    source.gainMap = m_settings.gainMap;
     source.firstFrame = true;
     m_picker.pick(sample, source, QLocale());
     m_pickPath = m_second.path;
@@ -434,6 +432,7 @@ void ViewerWindow::keepSecondPixels()
     const std::optional<Image> kept = m_cache.find(m_second.path, m_secondLimit);
     if (kept && kept->pixels && kept->width == m_second.width && kept->height == m_second.height) {
         m_second.pixels = kept->pixels;
+        m_second.alternatePixels = kept->alternatePixels;
     } else {
         m_secondStale = true;
         scheduleWork();

@@ -180,6 +180,9 @@ public:
     float toLinear(int channel, float v) const { return decode(channel, v); }
     // The second, on one pixel.
     void toScRgb(float *rgb) const;
+    // Linear light in the source's primaries to scRGB and back (row-major), for a gain map (D-183): false
+    // where the source has none (LittleCMS, ink, Lab).
+    bool primaries(std::array<float, 9> *toScRgb, std::array<float, 9> *fromScRgb) const;
 
 private:
     bool initMatrixShaper(const QByteArray &icc, int integerSourceBits);

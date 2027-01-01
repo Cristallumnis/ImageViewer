@@ -39,6 +39,7 @@ void ViewerWindow::togglePicker()
             const std::optional<Image> kept = m_cache.find(m_image.path, m_shownLimit);
             if (kept && kept->pixels && kept->width == m_image.width && kept->height == m_image.height) {
                 m_image.pixels = kept->pixels;
+                m_image.alternatePixels = kept->alternatePixels;
             } else {
                 m_imageStale = true;
                 scheduleWork();
@@ -50,8 +51,10 @@ void ViewerWindow::togglePicker()
     } else {
         m_picker.setHover(-1);
         m_image.pixels.reset(); // the cache, or the GPU alone, keeps them
+        m_image.alternatePixels.reset();
 #ifdef IMAGEVIEWER_COMPARISON
         m_second.pixels.reset(); // A/B comparison (D-140): B's as well
+        m_second.alternatePixels.reset();
 #endif
         m_fileSamples.reset();
         pointerActive();
@@ -84,6 +87,7 @@ ColorPicker::Source ViewerWindow::pickerSource() const
     source.bits = m_image.sourceBits;
     source.hasAlpha = m_image.hasAlpha;
     source.hdr = m_image.colour.isHdr() || m_image.maxComponent > 1.0f;
+    source.gainMap = m_settings.gainMap;
     source.firstFrame = m_frameIndex == 0 || !m_animation;
     return source;
 }
@@ -147,6 +151,23 @@ std::optional<QPoint> ViewerWindow::texelAt(const QPointF &position) const
                   std::min(int(uv.y() * m_image.height), m_image.height - 1));
 }
 
+ColorPicker::Sample ViewerWindow::sampleOf(const Image &image, const PixelBuffer &pixels, QPoint texel)
+{
+    const std::size_t at = (std::size_t(texel.y()) * std::size_t(image.width) + std::size_t(texel.x())) * 4;
+    const auto straight = [at](const PixelBuffer &from, float alpha, float *rgb) {
+        for (std::size_t c = 0; c < 3; ++c)
+            rgb[c] = alpha > 0.0f ? float((*from)[at + c]) / alpha : 0.0f;
+    };
+    ColorPicker::Sample sample;
+    sample.alpha = float((*pixels)[at + 3]);
+    straight(pixels, sample.alpha, sample.rgb);
+    if (image.alternate && image.alternatePixels && image.alternatePixels->size() == pixels->size()) {
+        sample.other.emplace().mix = image.alternate->mix;
+        straight(image.alternatePixels, sample.alpha, sample.other->rgb);
+    }
+    return sample;
+}
+
 void ViewerWindow::pickAt(const QPointF &position)
 {
 #ifdef IMAGEVIEWER_COMPARISON
@@ -158,11 +179,7 @@ void ViewerWindow::pickAt(const QPointF &position)
     const std::size_t count = std::size_t(m_image.width) * std::size_t(m_image.height);
     if (!texel || !pixels || pixels->size() < count * 4)
         return; // outside the image: nothing to pick
-    const qfloat16 *p = pixels->data() + (std::size_t(texel->y()) * std::size_t(m_image.width) + std::size_t(texel->x())) * 4;
-    ColorPicker::Sample sample;
-    sample.alpha = float(p[3]);
-    for (int c = 0; c < 3; ++c)
-        sample.rgb[c] = sample.alpha > 0.0f ? float(p[c]) / sample.alpha : 0.0f;
+    ColorPicker::Sample sample = sampleOf(m_image, pixels, *texel);
     // In the file's own pixels: the texture may be smaller (reduced for the GPU) or an SVG drawn at a scale.
     sample.position = ColorPicker::filePixel(*texel, QSize(m_image.width, m_image.height),
                                              QSize(m_image.sourceWidth, m_image.sourceHeight),
@@ -242,8 +259,14 @@ void ViewerWindow::placePicker(Renderer::Frame *frame) const
     }
     frame->loupeTexel = texel;
     if (const std::optional<ColorPicker::Sample> &picked = m_picker.picked()) {
+        const float base[4] = {picked->rgb[0], picked->rgb[1], picked->rgb[2], 1.0f};
+        float colour[4] = {base[0], base[1], base[2], base[3]};
+        if (m_settings.gainMap && picked->other) { // as the image shows it (D-183)
+            const float other[4] = {picked->other->rgb[0], picked->other->rgb[1], picked->other->rgb[2], 1.0f};
+            picked->other->mix.mix(Renderer::gainWeight(m_renderer.output(), picked->other->mix), base, other, colour);
+        }
         for (int c = 0; c < 3; ++c)
-            frame->pickedColour[c] = picked->rgb[c] * picked->alpha;
+            frame->pickedColour[c] = colour[c] * picked->alpha;
         frame->pickedColour[3] = picked->alpha;
     }
 }

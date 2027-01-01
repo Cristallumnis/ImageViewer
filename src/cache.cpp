@@ -81,6 +81,7 @@ void ImageCache::insert(const Image &image, int textureLimit)
         entry.state = State::Skipped; // otherwise the scheduler would decode it again and again
     if (entry.state == State::Skipped) {
         entry.image.pixels.reset();
+        entry.image.alternatePixels.reset();
         entry.image.error.clear(); // not a failure: decoded normally once the user asks for it
     }
     // Evict less important images until this one fits.
