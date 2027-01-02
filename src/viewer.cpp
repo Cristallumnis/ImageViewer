@@ -27,6 +27,10 @@
 #include <limits>
 #include <utility>
 
+#if defined(Q_OS_WIN)
+#include <qt_windows.h> // windows.h, with NOMINMAX
+#endif
+
 Q_LOGGING_CATEGORY(lcView, "imageviewer.view", QtWarningMsg)
 // Off unless asked for, as the others: on, main.cpp ticks every 20 ms for as long as the viewer runs.
 Q_LOGGING_CATEGORY(lcLatency, "imageviewer.latency", QtWarningMsg)
@@ -281,10 +285,7 @@ bool ViewerWindow::event(QEvent *e)
         // Another instance may have opened files meanwhile: Open Recent's button is enabled by them.
         m_recent = loadRecentFiles();
         // The user may have toggled HDR or changed SDR brightness meanwhile.
-        if (m_rendererReady) {
-            m_renderer.refreshOutput();
-            updateOverlay();
-        }
+        refreshOutput();
         break;
     case QEvent::DragEnter:
     case QEvent::DragMove: {
@@ -335,6 +336,24 @@ bool ViewerWindow::event(QEvent *e)
     }
     return QWindow::event(e);
 }
+
+void ViewerWindow::refreshOutput()
+{
+    if (!m_rendererReady)
+        return;
+    m_renderer.refreshOutput();
+    updateOverlay();
+}
+
+#if defined(Q_OS_WIN)
+// HDR switched on or off by its keys (Win+Alt+B) leaves the window active: no WindowActivate follows (D-184).
+bool ViewerWindow::nativeEvent(const QByteArray &type, void *message, qintptr *result)
+{
+    if (static_cast<const MSG *>(message)->message == WM_DISPLAYCHANGE)
+        QMetaObject::invokeMethod(this, &ViewerWindow::refreshOutput, Qt::QueuedConnection);
+    return QWindow::nativeEvent(type, message, result);
+}
+#endif
 
 void ViewerWindow::exposeEvent(QExposeEvent *)
 {
@@ -706,9 +725,10 @@ void ViewerWindow::render()
 
 void ViewerWindow::recoverFromDeviceLoss()
 {
-    // Driver reset, update or GPU switch (D3D11 TDR): every GPU object is gone, including
-    // the image, whose pixels only lived on the GPU. Rebuild and decode it again.
-    qWarning("ImageViewer: graphics device lost; reinitialising the renderer");
+    // Driver reset, update or GPU switch (D3D11 TDR), or a device given up for a new one that sees the displays
+    // as they are now (D-184): every GPU object is gone, including the image, whose pixels only lived on the GPU.
+    // Rebuild and decode it again.
+    qWarning("ImageViewer: graphics device lost or out of date; reinitialising the renderer");
     m_renderer.releaseResources();
     m_rendererReady = false;
     initializeRenderer();

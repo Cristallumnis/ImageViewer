@@ -214,7 +214,7 @@ public:
     void releaseSwapChain();
     // macOS: whether the display's headroom, which follows its brightness, is no longer the last frame's.
     bool headroomChanged() const;
-    // Re-evaluates the swapchain format (e.g. after moving to another screen).
+    // Re-evaluates the swapchain format (e.g. after moving to another screen, or HDR switched on or off).
     void refreshOutput();
 
     // Linear scRGB, premultiplied RGBA16F. The buffer is shared (preload cache, decision D-33)
@@ -272,6 +272,7 @@ private:
 
     bool createRhi();
     int chooseFormat() const; // QRhiSwapChain::Format
+    bool displaysChanged() const;
     bool createSwapChainResources();
     void destroySwapChainResources();
     bool ensureSwapChain();
