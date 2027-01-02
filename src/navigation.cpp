@@ -263,7 +263,7 @@ void ViewerWindow::startDecode(const QString &path, int limit, qint64 maxPixels,
     const QSize view = vectorWindow(path == m_image.path ? m_quarterTurns : 0); // another image starts upright
     m_jobRedraw = redraw ? view : QSize();
     m_watcher.setFuture(QtConcurrent::run(&m_decodePool, [path, limit, maxPixels, cancel = m_jobCancel, view] {
-        return decodeImage(path, limit, maxPixels, true, false, cancel.get(), view);
+        return decodeImage(path, limit, maxPixels, true, false, cancel.get(), view, true);
     }));
 }
 
@@ -354,17 +354,20 @@ void ViewerWindow::showImage(Image image, int limit, bool redrawn)
         m_message.clear();
         m_error = image.error;
         image.pixels.reset();
+        image.alternatePixels.reset();
         m_image = std::move(image);
         m_renderer.clearImage();
         stopAnimation();
     } else {
         m_message.clear();
         m_error.clear();
-        m_renderer.setImage(image.pixels, QSize(image.width, image.height));
+        m_renderer.setImage(image.pixels, QSize(image.width, image.height), image.alternatePixels);
         // The cache keeps them when preloading is on; the GPU has its copy. The window keeps them
         // only while the color picker reads them (D-115).
-        if (!m_pickerOn)
+        if (!m_pickerOn) {
             image.pixels.reset();
+            image.alternatePixels.reset();
+        }
         m_fileSamples.reset(); // read again when picked: another file, or this one changed on disk (D-115)
         m_image = std::move(image);
         if (!sameFile) {

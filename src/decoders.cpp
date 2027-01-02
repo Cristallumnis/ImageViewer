@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <new>
 
 namespace {
 
@@ -251,6 +252,28 @@ bool readWholeFile(const QString &path, QByteArray *bytes, QString *error)
     return true;
 }
 
+namespace {
+
+// The gain map of a file in one of the formats that have them here (D-183); `head` is its beginning.
+std::shared_ptr<const GainMap> readGainMap(const Format &format, QByteArrayView head, const QString &path, GainMap::Problem *problem)
+{
+    try {
+        if (std::strcmp(format.id, "jpeg") == 0) {
+            QFile file(path);
+            return file.open(QIODevice::ReadOnly) ? GainMap::readJpeg(file, problem) : nullptr;
+        }
+        QByteArray bytes;
+        QString ignored; // the image's own reading says it
+        if (std::strcmp(format.id, "avif") == 0 && head.contains("tmap") && readWholeFile(path, &bytes, &ignored))
+            return readHeifGainMap(bytes, problem);
+    } catch (const std::bad_alloc &) {
+        *problem = GainMap::Problem::Memory;
+    }
+    return nullptr;
+}
+
+} // namespace
+
 bool decodeFile(const QString &path, qint64 maxPixels, Decoded *out, QString *error, std::unique_ptr<FrameReader> *frames,
                 DecodeOptions options)
 {
@@ -277,14 +300,24 @@ bool decodeFile(const QString &path, qint64 maxPixels, Decoded *out, QString *er
     const bool notOiio = (format && !oiioMayRead(*format)) || !oiioMayReadContent(head);
     if (!order.contains(Decoder::OpenImageIO) && !notOiio)
         order << Decoder::OpenImageIO;
+    // Before the image, whose two versions take twice the memory: a limit of pixels is then lower (decodeImage()).
+    std::shared_ptr<const GainMap> gainMap;
+    GainMap::Problem gainMapProblem = GainMap::Problem::None;
+    if (options.gainMap && format)
+        gainMap = readGainMap(*format, head, path, &gainMapProblem);
+    if (gainMap)
+        maxPixels = maxPixels / 4 * 3;
     QString firstError;
     for (Decoder decoder : std::as_const(order)) {
         *out = Decoded(); // nothing from a failed attempt may leak into the next one
         if (frames)
             frames->reset();
         QString why;
-        if (decodeWith(decoder, path, format, maxPixels, out, &why, frames, options))
+        if (decodeWith(decoder, path, format, maxPixels, out, &why, frames, options)) {
+            out->gainMap = std::move(gainMap);
+            out->gainMapProblem = gainMapProblem;
             return true;
+        }
         if (out->overLimit)
             return false;
         if (options.cancel && options.cancel->load(std::memory_order_relaxed)) {

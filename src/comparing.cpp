@@ -634,12 +634,13 @@ void ViewerWindow::showSecond()
         return; // being decoded: scheduleComparison() shows it
     m_secondWaiting.reset();
     if (image->isValid()) {
-        m_renderer.setSecondImage(image->pixels, QSize(image->width, image->height));
-        if (!m_pickerOn) // the cache keeps them, as A's; the window only while the color picker reads them
-            image->pixels.reset();
+        m_renderer.setSecondImage(image->pixels, QSize(image->width, image->height), image->alternatePixels);
     } else {
         m_renderer.clearSecondImage();
+    }
+    if (!m_pickerOn || !image->isValid()) { // the cache keeps them, as A's; the window only while the color picker reads them
         image->pixels.reset();
+        image->alternatePixels.reset();
     }
     m_second = std::move(*image);
     m_secondLimit = limit;

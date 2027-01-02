@@ -601,6 +601,7 @@ Renderer::Frame ViewerWindow::imageFrame() const
     frame.contentPeak = m_image.maxComponent;
     frame.contentLuminancePeak = m_image.maxLuminance;
     frame.absoluteLuminance = m_image.colour.isAbsolute();
+    frame.gainMap = gainMapOf(m_image); // (D-183)
     const QColor background = m_settings.background(activeTheme()); // the theme's own (D-164)
     frame.background[0] = float(background.redF());
     frame.background[1] = float(background.greenF());
@@ -662,7 +663,9 @@ void ViewerWindow::render()
         recoverFromDeviceLoss();
         return;
     }
+    checkAlternateUpload(&m_image, false);
 #ifdef IMAGEVIEWER_COMPARISON
+    checkAlternateUpload(&m_second, true);
     checkSecondUpload(); // A/B comparison (D-140)
 #endif
     if (m_renderer.takeImageUploadFailure() && m_image.width > 0) {
@@ -827,6 +830,33 @@ void ViewerWindow::toggleToneMap()
 {
     savePreference([on = !m_settings.toneMap](Settings &s) { s.toneMap = on; });
     updateOverlay();
+}
+
+void ViewerWindow::toggleGainMap()
+{
+    savePreference([on = !m_settings.gainMap](Settings &s) { s.gainMap = on; });
+    updateOverlay();
+}
+
+std::optional<GainMapMix> ViewerWindow::gainMapOf(const Image &image) const
+{
+    return m_settings.gainMap && image.alternate ? std::optional(image.alternate->mix) : std::nullopt;
+}
+
+const AlternateVersion *ViewerWindow::hdrVersion(const Image &image) const
+{
+    return m_settings.gainMap && image.alternate && image.alternate->mix.alternateIsHdr() ? image.alternate.get() : nullptr;
+}
+
+void ViewerWindow::checkAlternateUpload(Image *image, bool second)
+{
+    if (!m_renderer.takeAlternateUploadFailure(second))
+        return;
+    image->alternate.reset(); // shown as the file stores it, and the panel says why
+    image->alternatePixels.reset();
+    image->gainMapProblem = GainMap::Problem::Memory;
+    updateOverlay();
+    requestUpdate();
 }
 
 void ViewerWindow::toggleClipWarning()

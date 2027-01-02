@@ -46,6 +46,8 @@ layout(std140, binding = 0) uniform Params {
     vec4 checks;         // the quality checks: see image.frag
     vec4 checksSize;
     vec4 clipColour;     // the altered pixels': see image.frag
+    vec4 gainMix;        // the gain maps: see image.frag
+    vec4 gainMap[12];
 };
 
 out gl_PerVertex { vec4 gl_Position; };

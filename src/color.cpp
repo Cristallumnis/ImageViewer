@@ -626,6 +626,19 @@ void Converter::toScRgb(float *rgb) const
         applyMatrix(m_matrix, rgb);
 }
 
+bool Converter::primaries(std::array<float, 9> *toScRgb, std::array<float, 9> *fromScRgb) const
+{
+    if (!m_error.isEmpty() || m_cmyk || m_iccTransform || m_lab != Descriptor::Lab::None)
+        return false;
+    Matrix3 m = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    if (m_convertPrimaries)
+        std::copy(m_matrix, m_matrix + 9, m.begin());
+    const Matrix3 back = inverse(m);
+    std::transform(m.cbegin(), m.cend(), toScRgb->begin(), [](double v) { return float(v); });
+    std::transform(back.cbegin(), back.cend(), fromScRgb->begin(), [](double v) { return float(v); });
+    return std::all_of(back.cbegin(), back.cend(), [](double v) { return std::isfinite(v); }); // a damaged profile's may not be
+}
+
 float hlgOetf(float e)
 {
     constexpr float a = 0.17883277f, b = 0.28466892f, c = 0.55991073f;

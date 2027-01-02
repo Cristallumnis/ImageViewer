@@ -147,7 +147,7 @@ public:
         Comparison, Compare, CompareWipe, CompareToggle, CompareSideBySide, CompareDifference, LoadComparisonA,
         LoadComparisonB, SwapComparison,
 #endif
-        ExposureUp, ExposureDown, ExposureReset, ToneMap, ClipWarning, FalseColor, GamutWarning, Waveform,
+        ExposureUp, ExposureDown, ExposureReset, ToneMap, GainMap, ClipWarning, FalseColor, GamutWarning, Waveform,
         PlayPause, PreviousFrame, NextFrame, Slideshow,
         About, CheckForUpdates, AboutQt,
     };
@@ -227,6 +227,8 @@ private:
     void togglePicker();
     ColorPicker::Look pickerLook() const;
     ColorPicker::Source pickerSource() const;
+    // The colour of a texel of `pixels`, `image`'s (or the frame on screen's), with its other version's (D-183).
+    static ColorPicker::Sample sampleOf(const Image &image, const PixelBuffer &pixels, QPoint texel);
     void updatePicker();           // its panel laid out and drawn when it changed
     QRectF pickerRect() const;     // device pixels: its panel; empty when off
     int pickerRowAt(const QPointF &position) const; // logical pixels: a value's index, or -1
@@ -257,6 +259,7 @@ private:
     void adjustExposure(float ev);
     void resetExposure();
     void toggleToneMap();
+    void toggleGainMap();
     void toggleClipWarning();
     void toggleInfo();
 
@@ -397,6 +400,12 @@ private:
     void chooseHistogramMode(HistogramMode mode);
     void updateNavigationButtons();
     void showNotice(const QString &text); // brief message, in a panel over the information panel
+    // Gain maps (D-183): an image's, while they are used; and its HDR version, where that is the other one,
+    // which the checks, the histogram, the waveform and the peak are then about (null: the image itself).
+    std::optional<GainMapMix> gainMapOf(const Image &image) const;
+    const AlternateVersion *hdrVersion(const Image &image) const;
+    QString gainMapText(const Image &image, const QLocale &locale) const; // the information panel's row
+    void checkAlternateUpload(Image *image, bool second); // the GPU had no room for both versions
     const Image &panelImage() const; // the image the information panel describes: the one under the pointer (D-140)
     // A plot's dark well in `plot`, the same in both themes (D-164), and the ink on it: the histogram's, the waveform's.
     QColor drawPlotWell(QPainter &painter, const QRectF &plot) const;
@@ -404,6 +413,7 @@ private:
     // qualitycheck.cpp: False Color, the Gamut Warning and the waveform (O7, D-169). The first two change
     // the image, so they last as long as the session; the waveform is a panel, a preference.
     void setUpQualityChecks(); // the constructor
+    void followHeadroom(); // macOS: the display's, while what shows depends on it
     bool qualityChecksAvailable() const; // an image on screen, and not the A/B comparison's difference
     void setFalseColor(bool on);
     void toggleGamutWarning();
@@ -673,7 +683,7 @@ private:
 
     // The quality checks (D-169, qualitycheck.cpp).
     bool m_falseColor = false;
-    QTimer m_headroomTimer;        // macOS: the display's headroom read again while False Color is on
+    QTimer m_headroomTimer;        // macOS: the display's headroom read again (followHeadroom())
     QSize m_scopesSize;            // the texture of the waveform's and the legend's panels, device pixels; empty: none
     QString m_scopesKey;           // what it shows...
     std::shared_ptr<const Waveform> m_scopesWaveform; // ...and the waveform drawn

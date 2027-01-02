@@ -364,6 +364,7 @@ Settings Settings::load()
         s.shortcuts.insert(key, list); // empty: the user removed every shortcut of the command
     }
     s.toneMap = boolValue(store, QStringLiteral("color/toneMap"), defaults.toneMap);
+    s.gainMap = boolValue(store, QStringLiteral("color/gainMap"), defaults.gainMap);
     s.clipWarning = boolValue(store, QStringLiteral("color/clipWarning"), defaults.clipWarning);
     s.clipColor = colorValue(store, QStringLiteral("color/clipColor"), defaults.clipColor);
     s.gamutTarget = fromKey(kGamuts, store.value(QStringLiteral("color/gamutTarget")).toString(), defaults.gamutTarget);
@@ -462,6 +463,7 @@ void Settings::save() const
         store.setValue(QStringLiteral("shortcuts/") + it.key(), parts.join(QStringLiteral("; ")));
     }
     store.setValue(QStringLiteral("color/toneMap"), toneMap);
+    store.setValue(QStringLiteral("color/gainMap"), gainMap);
     store.setValue(QStringLiteral("color/clipWarning"), clipWarning);
     store.setValue(QStringLiteral("color/clipColor"), clipColor.name(QColor::HexRgb));
     store.setValue(QStringLiteral("color/gamutTarget"), QString::fromLatin1(keyOf(kGamuts, gamutTarget)));

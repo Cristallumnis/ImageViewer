@@ -4,6 +4,7 @@
 #pragma once
 
 #include "formats.h"
+#include "gainmap.h"
 #include "image.h"
 
 #include <QLoggingCategory>
@@ -64,6 +65,8 @@ struct Decoded {
     int fileWidth = 0;
     int fileHeight = 0;
     bool vector = false; // drawn from a description (SVG): it can be drawn again at any scale (D-93)
+    std::shared_ptr<const GainMap> gainMap; // with DecodeOptions::gainMap, where the file has one (D-183)
+    GainMap::Problem gainMapProblem = GainMap::Problem::None; // ...or why it is not used
 
     int sampleBytes() const
     {
@@ -89,6 +92,8 @@ inline constexpr qint64 kMaxIccBytes = qint64(1) << 26;
 // What the conversion of a decoded image needs for each pixel, beside its native samples: the
 // RGBA16F result and one copy of it (the orientation, the reduction).
 inline constexpr qint64 kConversionBytesPerPixel = 16;
+// ...and what the other version of an image with a gain map takes beside it (D-183).
+inline constexpr qint64 kAlternateBytesPerPixel = 8;
 
 // One limit for the decodes that run at once (D-111): the image shown or preloaded and the gallery's
 // thumbnails, each on a thread of its own. fitsInMemory() holds every decode to the budget on
@@ -195,6 +200,8 @@ struct DecodeOptions {
     bool preview = false;
     // ...and an image longer than `maxSide` may come in pieces (Decoded::pieces, D-176).
     bool pieces = false;
+    // The file's gain map as well (D-183), for an image to be shown: a JPEG's or an AVIF still's.
+    bool gainMap = false;
     QSize view;
     double scale = 0.0;
     QRectF area;
@@ -331,6 +338,9 @@ bool describeHeifStill(QByteArrayView bytes, color::Descriptor *d);
 // An AVIF still made of a grid of tiles, longer than `side`, tile by tile (Decoded::pieces, D-176), its
 // colour as describeHeifStill() gives it. False, and the file is read whole, for any other.
 bool openHeifTiles(QByteArray bytes, int side, qint64 maxPixels, Decoded *out);
+// The gain map of a HEIF/AVIF still (a tone-mapped item, `tmap`, offered before the image itself), as
+// GainMap::readJpeg() gives a JPEG's (D-183).
+std::shared_ptr<const GainMap> readHeifGainMap(const QByteArray &bytes, GainMap::Problem *problem);
 bool decodeHeifSequence(QByteArray bytes, qint64 maxPixels, Decoded *out, QString *error,
                         std::unique_ptr<FrameReader> *frames);
 
@@ -347,9 +357,9 @@ bool decodeCodec(Decoder decoder, QByteArray bytes, qint64 maxPixels, Decoded *o
 // jpeg.cpp: a CMYK JPEG with a CMYK ICC profile, its ink read through libjpeg-turbo (OpenImageIO
 // converts CMYK to RGB itself, without the profile; D-100).
 bool decodeCmykJpeg(const QByteArray &bytes, qint64 maxPixels, Decoded *out, QString *error);
-// A gray (`components` 1) or colour (3) 8-bit JPEG at 1/`denominator` (2, 4 or 8) of its size, which
-// is `width` x `height` (each side divided, rounded up), for a thumbnail (D-111). Null unless the
-// file reads cleanly at that size: the caller then reads it whole.
+// A gray (`components` 1) or colour (3) 8-bit JPEG at 1/`denominator` of its size, which is `width` x
+// `height` (each side divided, rounded up): 2, 4 or 8 for a thumbnail (D-111), 1 for a gain map (D-183).
+// Null unless the file reads cleanly at that size: a thumbnail's caller then reads it whole.
 std::unique_ptr<unsigned char[]> decodeReducedJpeg(const QByteArray &bytes, int denominator, int components, int width,
                                                    int height);
 

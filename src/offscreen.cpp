@@ -60,6 +60,9 @@ struct Uniforms {
     float checks[4];     // x: 1 = False Color, y: the Gamut Warning's gamut + 1 (0: off), z: the stripes' period
     float checksSize[4]; // xy: the image texture's size in texels, zw: the second's
     float clipColour[4]; // rgb: the altered pixels' colour (linear, times the peak, D-175)
+    // The gain maps (D-183), see image.frag.
+    float gainMix[4];
+    float gainMap[12][4];
 };
 
 void putRect(const QRectF &r, float *out)
@@ -133,6 +136,20 @@ void setSecond(Uniforms *u, const Renderer::Frame &frame, const Renderer::Output
     u->dividerSpan[1] = frame.dividerBottom;
 }
 
+// The mix of an image's two versions (D-183), its texture's layers, in the `image`th place (0 or 1).
+void setGainMap(Uniforms *u, int image, const GainMapMix &mix, float weight)
+{
+    u->gainMix[2 * image] = weight;
+    u->gainMix[2 * image + 1] = mix.alternateIsHdr() ? 1.0f : 0.0f;
+    for (std::size_t row = 0; row < 3; ++row) {
+        float *to = u->gainMap[std::size_t(6 * image) + row], *from = to + 3 * 4;
+        std::copy_n(mix.toMap.data() + 3 * row, 3, to);
+        std::copy_n(mix.fromMap.data() + 3 * row, 3, from);
+        to[3] = mix.baseOffset[row];
+        from[3] = mix.alternateOffset[row];
+    }
+}
+
 // Mirrors color::applyOutputStage(); the PQ terms of the EETF are precomputed here.
 void setStage(Uniforms *u, const color::OutputStage &s)
 {
@@ -195,12 +212,9 @@ bool Renderer::renderToBuffer(const Frame &frame, const Output &output, QSize si
     QRhiResourceUpdateBatch *after = m_rhi->nextResourceUpdateBatch();
     after->readBackTexture(QRhiReadbackDescription(texture.get()), &readback);
     const float transparent[4] = {0, 0, 0, 0};
-    recordFrame(cb, target.get(), pipeline.get(), takeUpdates(), frame, output, transparent, transparent, after);
+    recordFrame(cb, target.get(), pipeline.get(), takeUpdates(frame, output), frame, output, transparent, transparent, after);
     m_rhi->endOffscreenFrame(); // waits for the GPU; the readback is complete afterwards
-    m_pendingPixels = {};
-    m_pendingDetail = {};
-    m_pendingSecond = {};
-    m_uploadInFlight = false;
+    uploadsEnded();
     if (takeImageUploadFailure() || takeSecondImageUploadFailure()) {
         *error = QStringLiteral("the image does not fit in one GPU texture");
         return false;
@@ -308,7 +322,7 @@ void Renderer::recordFrame(QRhiCommandBuffer *cb, QRhiRenderTarget *target, QRhi
     updates->updateDynamicBuffer(m_vertices, 0, sizeof vertices, vertices);
 
     // Eleven layers (D-148, D-169), the picker, the magnifier, the grid lines (D-115, D-116, D-125, D-132), a second
-    // image (D-140), the quality checks (D-169), the altered pixels' colour (D-175).
+    // image (D-140), the quality checks (D-169), the altered pixels' colour (D-175), the gain maps (D-183).
     static_assert(sizeof(Uniforms) == kUniformBytes, "uniform block must match the shaders");
     Uniforms u{};
     std::memcpy(u.clipCorrection, projection.constData(), sizeof u.clipCorrection);
@@ -411,6 +425,11 @@ void Renderer::recordFrame(QRhiCommandBuffer *cb, QRhiRenderTarget *target, QRhi
             u.checksSize[3] = float(m_secondTexture->pixelSize().height());
         }
     }
+    // Only what is on the GPU: an alternate that did not fit there leaves the image as its file stores it.
+    if (frame.gainMap && m_hasImage && m_imageTexture && m_imageTexture->arraySize() == 2)
+        setGainMap(&u, 0, *frame.gainMap, gainWeight(output, frame.gainMap));
+    if (frame.secondGainMap && second && m_secondTexture->arraySize() == 2)
+        setGainMap(&u, 1, *frame.secondGainMap, gainWeight(output, frame.secondGainMap));
     if (second)
         setSecond(&u, frame, output, m_imageTexture->pixelSize(), m_secondTexture->pixelSize(), vertices[0], vertices[2],
                   vertices[1]);

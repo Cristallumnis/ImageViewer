@@ -41,7 +41,9 @@ image's own pixels (D-102: split from tests/ui_test.py, whose harness tests/ui_d
      the information panel and the color picker, all as wide as the widest, next to them where the window is
      not tall enough (D-170); the waveform, then the legend, gone without room; both themes; in the
      comparison, on A and B, the waveform the pointer's image's, none of them in the difference; Restore
-     Defaults turns the three off.
+     Defaults turns the three off;
+  10. gain maps (D-183): a photograph whose base is its HDR version shows its SDR version on this SDR
+     display; D shows the base and back, saved for the next launch, and in the comparison on A and B.
 3 and 4 need the SVG renderer (scripts/build-svg.sh): a build without it skips them, CI fails.
 The application runs with its own HOME, XDG_CONFIG_HOME and XDG_DATA_HOME (trash), so the
 user's settings and trash are never touched.
@@ -62,6 +64,7 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gainmap_corpus
 from ui_driver import (  # noqa: E402  the harness (D-102); it reads the command line
     MENU_SPACING, SPACING, edit_settings, exe, fail, find_dialog, focus_viewer, grab, launch, log_path, log_text, open_xfixes, rhi, server, settings_file,
     shot_path, stored, svg_renderer, viewer, wait_until, window_geometry, work, xdotool,
@@ -1280,14 +1283,14 @@ try:
                 # So are the switches with nothing to act on, and what describes the file (the owner, D-152):
                 # the checkerboard, the zoom's lock, the tone mapping, the clipping, the panel, the bar, the gallery,
                 # and the quality checks (D-169).
-                xdotool("key", "b", "z", "ctrl+t", "c", "p", "i", "g", "shift+c", "shift+k", "shift+p")
+                xdotool("key", "b", "z", "ctrl+t", "d", "c", "p", "i", "g", "shift+c", "shift+k", "shift+p")
                 time.sleep(0.5)
-                given = [c for c in ("Checkerboard", "LockZoom", "ToneMap", "ClipWarning", "Info", "InfoBar", "Gallery",
+                given = [c for c in ("Checkerboard", "LockZoom", "ToneMap", "GainMap", "ClipWarning", "Info", "InfoBar", "Gallery",
                                      "FalseColor", "GamutWarning", "Waveform")
                          if f"command {c}" in log_text()[before:]]
                 if given:
                     fail(f"with no image these commands ran: {given}")
-                print("ok   with no image, B, Z, Ctrl+T, C, P, I, G, Shift+C, Shift+K and Shift+P give no command (D-152)")
+                print("ok   with no image, B, Z, Ctrl+T, D, C, P, I, G, Shift+C, Shift+K and Shift+P give no command (D-152)")
                 xdotool("key", "ctrl+a")
                 dialog = find_dialog("Load Image A")
                 if not dialog:
@@ -1560,8 +1563,8 @@ try:
             xdotool("key", "k", "p")
             wait_until("... both closed", lambda: stored(r"(?m)^showInfo=false$") and "picker off" in log_text()[mark:])
             # Color & HDR's groups (D-172, D-174, D-175, D-180): the altered pixels' box heads the quality checks,
-            # the third row, their colour is under it, its swatches one stop, at the first (ruby, then emerald),
-            # the Gamut Warning's box is the seventh and its gamut ends them; all back as they were at the second
+            # the fourth row, their colour is under it, its swatches one stop, at the first (ruby, then emerald),
+            # the Gamut Warning's box is the eighth and its gamut ends them; all back as they were at the second
             # turn. The bars above the display's peak are painted in that colour, and the information panel says
             # so in its last line, under the tone mapping, after a disc of that colour.
             RUBY = (224, 17, 95)
@@ -1581,7 +1584,7 @@ try:
                                                          ("srgb", "Up", "false", "Right", "#50c878")):
                 dialog = open_settings()
                 time.sleep(0.5)
-                for key in ("Tab",) * 3 + ("space", "Tab", swatch) + ("Tab",) * 3 + ("space", "Tab", step):
+                for key in ("Tab",) * 4 + ("space", "Tab", swatch) + ("Tab",) * 3 + ("space", "Tab", step):
                     xdotool("key", key)
                     time.sleep(0.05)
                 apply_settings(dialog)
@@ -1614,7 +1617,7 @@ try:
                 wait_until("... closed", lambda: stored(r"(?m)^showInfo=false$"))
             dialog = open_settings()
             time.sleep(0.5)
-            for key in ("Tab",) * 6 + ("Up",):  # the position, above the gamut, its first choice
+            for key in ("Tab",) * 7 + ("Up",):  # the position, above the gamut, its first choice
                 xdotool("key", key)
                 time.sleep(0.05)
             apply_settings(dialog)
@@ -1770,6 +1773,92 @@ try:
                 wait_until("the three off", lambda: panels(before) == "none" and stored(r"(?m)^showWaveform=false$"))
                 xdotool("key", "q")
                 app.wait(15)
+
+            # 10. Gain maps (D-183): four bars 80 px wide, each of its own gain, in a file whose base is the HDR
+            # version: what this SDR display shows with the map is its SDR version, tests/gainmap_corpus.py's
+            # calculation; without it the base, which is within SDR white here, as it is stored.
+            map_dir = os.path.join(work, "gainmap")
+            os.makedirs(map_dir)
+            meta = gainmap_corpus.Meta(0.0, 2.0, base_headroom=2.0, other_headroom=0.0, space="bt709")
+            bar_colours = {}
+
+            def write_mapped(name, levels, gains):
+                across = lambda values: np.repeat(np.array(values, dtype=np.uint8), 80)
+                base = gainmap_corpus.jpeg(np.repeat(across(levels)[None, :, None], 240, axis=0).repeat(3, axis=2))
+                gain_map = gainmap_corpus.jpeg(np.repeat(across(gains)[None], 240, axis=0))
+                with open(os.path.join(map_dir, name), "wb") as f:
+                    f.write(gainmap_corpus.with_gain_map(
+                        base, gain_map, gainmap_corpus.xmp_segment(gainmap_corpus.announcement(0)), gainmap_corpus.xmp_segment(meta.adobe(1))))
+                light = gainmap_corpus.srgb_decode(gainmap_corpus.jpeg_pixels(base))
+                other = np.clip(gainmap_corpus.expected(light, gainmap_corpus.jpeg_pixels(gain_map), meta), 0, 1)
+                encoded = np.where(other <= 0.0031308, other * 12.92, 1.055 * other ** (1 / 2.4) - 0.055)
+                middle = slice(40, None, 80)
+                bar_colours[name] = {"base": gainmap_corpus.jpeg_pixels(base)[120, middle] * 255, "mapped": encoded[120, middle] * 255}
+            write_mapped("a.jpg", [250, 220, 180, 140], [255, 200, 120, 30])
+            write_mapped("b.jpg", [130, 170, 210, 240], [60, 250, 0, 180])
+            edit_settings(("color", "falseColor", "false"), ("color", "gamutWarning", "false"), ("color", "showWaveform", "false"),
+                          ("shortcuts", "CompareSideBySide", "Alt+3"))
+
+            def showing(version, names=("a.jpg",)):
+                """Every bar of each image of `names`, side by side, within 2 levels of its colour in that version."""
+                shot = grab()
+                if shot is None:
+                    return False
+                x, y, w, h = window_geometry()
+                for i, name in enumerate(names):
+                    middle = x + w * (2 * i + 1) // (2 * len(names))
+                    for bar, colour in enumerate(bar_colours[name][version]):
+                        pixel = shot[y + h // 2, middle - 160 + 80 * bar + 40, :3].astype(float)
+                        if np.abs(pixel - colour).max() > 2:
+                            return False
+                return True
+            before = len(log_text())
+            app = launch([os.path.join(map_dir, "a.jpg")], log)
+            wait_until("a.jpg shown", lambda: "decoded for display: a.jpg" in log_text()[before:])
+            focus_viewer()
+            wait_until("a gain map: the SDR version of a photograph whose base is the HDR one", lambda: showing("mapped"))
+            xdotool("key", "d")
+            wait_until("D: the base, saved", lambda: showing("base") and stored(r"(?m)^gainMap=false$"))
+            xdotool("key", "q")
+            app.wait(15)
+            before = len(log_text())
+            app = launch([os.path.join(map_dir, "a.jpg")], log)
+            wait_until("a.jpg shown", lambda: "decoded for display: a.jpg" in log_text()[before:])
+            focus_viewer()
+            wait_until("launched again: the base still", lambda: showing("base"))
+            xdotool("key", "d")
+            wait_until("D again: its SDR version", lambda: showing("mapped") and stored(r"(?m)^gainMap=true$"))
+            if "--compare" in subprocess.run([exe, "--help"], capture_output=True, text=True,
+                                             env=dict(os.environ, QT_QPA_PLATFORM="offscreen"), timeout=60).stdout:
+                xdotool("key", "a")
+                dialog = find_dialog("Load Image B")
+                if not dialog:
+                    fail("A with no B chosen did not open B's dialog")
+                xdotool("windowfocus", "--sync", dialog)
+                xdotool("type", "--delay", "20", os.path.join(map_dir, "b.jpg"))
+                xdotool("key", "Return")
+                wait_until("B shown", lambda: "B shown: b.jpg" in log_text()[before:])
+
+                def wiped():
+                    """The wipe on screen: A's second bar left of the divider, B's third right of it."""
+                    shot = grab()
+                    if shot is None:
+                        return False
+                    x, y, w, h = window_geometry()
+                    return all(np.abs(shot[y + h // 4 * 2 - 60, x + w // 2 + side, :3].astype(float)
+                                      - bar_colours[name]["mapped"][bar]).max() <= 2
+                               for name, bar, side in (("a.jpg", 1, -40), ("b.jpg", 2, 40)))
+                # Before the key: the dialog's window, still closing, would take the focus with it.
+                wait_until("the wipe: the map of each", wiped)
+                focus_viewer()
+                xdotool("key", "alt+3")
+                wait_until("side by side: the map of each", lambda: showing("mapped", ("a.jpg", "b.jpg")))
+                xdotool("key", "d")
+                wait_until("D: the base of each", lambda: showing("base", ("a.jpg", "b.jpg")))
+                xdotool("key", "d")
+                wait_until("D again: the map of each", lambda: showing("mapped", ("a.jpg", "b.jpg")))
+            xdotool("key", "q")
+            app.wait(15)
 
             # 3 and 4 need the SVG renderer (scripts/build-svg.sh): a build without it skips them,
             # CI ($CI set) fails instead.

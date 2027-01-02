@@ -27,15 +27,16 @@ QShader loadShader(const QString &name)
 }
 
 // A transparent texture, bound where the image, an overlay layer or the zoom's detail has none yet.
+// With `array`, as an image's texture is, of one layer (D-183).
 // 3 x 3 rather than 1 x 1 (D-119): Mesa's llvmpipe (OpenGL without a GPU) compiles a variant of the
 // fragment shader for each state of the bound textures, a side that is a power of two among it, and
 // image.frag samples 14 textures, so a layer's first texture in place of a 1 x 1 placeholder cost a
 // frame of about a second (the information panel, the picker), and costs none when both sides are
 // not powers of two, as with almost every overlay. Vulkan's lavapipe showed no such frame.
-QRhiTexture *createPlaceholder(QRhi *rhi, QRhiTexture::Format format, QRhiResourceUpdateBatch *updates)
+QRhiTexture *createPlaceholder(QRhi *rhi, QRhiTexture::Format format, QRhiResourceUpdateBatch *updates, bool array = false)
 {
     constexpr int kSide = 3;
-    QRhiTexture *texture = rhi->newTexture(format, QSize(kSide, kSide));
+    QRhiTexture *texture = array ? rhi->newTextureArray(format, 1, QSize(kSide, kSide)) : rhi->newTexture(format, QSize(kSide, kSide));
     texture->create();
     if (format == QRhiTexture::RGBA16F) {
         const qfloat16 transparent[kSide * kSide * 4] = {};
@@ -55,14 +56,14 @@ std::size_t rgbaValues(QSize size)
     return std::size_t(std::max(0, size.width())) * std::size_t(std::max(0, size.height())) * 4;
 }
 
-// `pixels` as a texture's first level, read where they are, not copied: the buffer must stay
-// alive until the frame that carries the upload has ended.
-QRhiTextureUploadDescription firstLevel(const std::vector<qfloat16> &pixels)
+// `pixels` as the first level of a texture's layer, read where they are, not copied: the buffer must
+// stay alive until the frame that carries the upload has ended.
+QRhiTextureUploadDescription firstLevel(const std::vector<qfloat16> &pixels, int layer = 0)
 {
     QRhiTextureSubresourceUploadDescription level0;
     level0.setData(QByteArray::fromRawData(reinterpret_cast<const char *>(pixels.data()),
                                            qsizetype(pixels.size() * sizeof(qfloat16))));
-    return QRhiTextureUploadDescription({0, 0, level0});
+    return QRhiTextureUploadDescription({layer, 0, level0});
 }
 
 // Gives a texture's GPU memory back now; QRhi defers the native release until the GPU no longer
@@ -123,12 +124,30 @@ Renderer::Output Renderer::pqOutput(float whiteNits, float peakNits)
     return out;
 }
 
+float Renderer::gainWeight(const Output &output, const std::optional<GainMapMix> &gainMap)
+{
+    return gainMap ? gainMap->weight(output.peak / output.scale) : 0.0f;
+}
+
+Renderer::Peaks Renderer::shownPeaks(const Output &output, const std::optional<GainMapMix> &gainMap, float component, float luminance)
+{
+    const float weight = gainWeight(output, gainMap);
+    if (!(weight > 0.0f))
+        return {component, luminance};
+    return {gainMap->peak(weight, component, gainMap->alternatePeak),
+            gainMap->peak(weight, luminance, gainMap->alternateLuminancePeak), 1.02f};
+}
+
 color::OutputStage Renderer::stageFor(const Output &output, const Frame &frame, bool second)
 {
     color::OutputStage s;
     s.encoding = output.mode;
     s.exposure = frame.exposure;
-    s.scale = frame.absoluteLuminance ? output.absoluteScale : output.scale;
+    // A mix of two versions is relative to SDR white, as the brightness it is mixed for (D-183).
+    const auto scaleOf = [&output](bool absolute, const std::optional<GainMapMix> &gainMap) {
+        return absolute && !(gainWeight(output, gainMap) > 0.0f) ? output.absoluteScale : output.scale;
+    };
+    s.scale = scaleOf(frame.absoluteLuminance, frame.gainMap);
     s.peak = output.peak;
     s.nitsPerUnit = output.nitsPerUnit;
     s.clipWarning = frame.clipWarning;
@@ -137,11 +156,13 @@ color::OutputStage Renderer::stageFor(const Output &output, const Frame &frame, 
     // Tone mapping only when the content's luminance exceeds the output: SDR content with
     // wide-gamut components above 1.0 is a gamut matter, not a luminance one, and stays untouched.
     const float k = s.exposure * s.scale;
-    float luminancePeak = frame.contentLuminancePeak * k, peak = frame.contentPeak * k;
+    const Peaks shown = shownPeaks(output, frame.gainMap, frame.contentPeak, frame.contentLuminancePeak);
+    float luminancePeak = shown.luminance * k / shown.slack, peak = shown.component * k;
     if (frame.second) { // two images compared: one EETF for both, from the brighter (D-140)
-        const float secondScale = frame.secondAbsoluteLuminance ? output.absoluteScale : output.scale;
-        luminancePeak = std::max(luminancePeak, frame.secondContentLuminancePeak * s.exposure * secondScale);
-        peak = std::max(peak, frame.secondContentPeak * s.exposure * secondScale);
+        const float secondScale = scaleOf(frame.secondAbsoluteLuminance, frame.secondGainMap);
+        const Peaks other = shownPeaks(output, frame.secondGainMap, frame.secondContentPeak, frame.secondContentLuminancePeak);
+        luminancePeak = std::max(luminancePeak, other.luminance * s.exposure * secondScale / other.slack);
+        peak = std::max(peak, other.component * s.exposure * secondScale);
         if (second)
             s.scale = secondScale;
     }
@@ -175,6 +196,7 @@ void Renderer::releaseResources()
     drop(m_detailTexture);
     drop(m_secondTexture);
     drop(m_placeholderTexture);
+    drop(m_placeholderImage);
     m_boundImage = nullptr;
     for (OverlaySlot &slot : m_overlays) {
         drop(slot.texture);
@@ -188,10 +210,9 @@ void Renderer::releaseResources()
     drop(m_imageUniforms);
     drop(m_rhi);
     m_fallbackSurface.reset();
-    m_pendingPixels = {};
-    m_pendingDetail = {};
-    m_pendingSecond = {};
-    m_imagePending = m_detailPending = m_secondPending = m_uploadInFlight = m_hasImage = false;
+    m_pendingPixels = m_pendingAlternate = m_pendingDetail = m_pendingSecond = m_pendingSecondAlternate = {};
+    m_inFlight.clear();
+    m_imagePending = m_detailPending = m_secondPending = m_hasImage = false;
     m_outputDirty = true;
 }
 
@@ -261,6 +282,10 @@ bool Renderer::initialize(QString *error)
         *error = QCoreApplication::translate("Renderer", "The GPU does not support RGBA16F textures.");
         return false;
     }
+    if (!m_rhi->isFeatureSupported(QRhi::TextureArrays)) { // OpenGL before 3.0 (D-183)
+        *error = QCoreApplication::translate("Renderer", "Cannot create GPU resources.");
+        return false;
+    }
     qCInfo(lcRender) << "backend" << m_rhi->backendName() << m_rhi->driverInfo();
 
     m_vertices = m_rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::VertexBuffer, kQuads * kQuadBytes);
@@ -282,11 +307,12 @@ bool Renderer::initialize(QString *error)
 
     QRhiResourceUpdateBatch *updates = m_rhi->nextResourceUpdateBatch();
     m_placeholderTexture = createPlaceholder(m_rhi, QRhiTexture::RGBA16F, updates);
+    m_placeholderImage = createPlaceholder(m_rhi, QRhiTexture::RGBA16F, updates, true);
     for (OverlaySlot &slot : m_overlays)
         slot.texture = createPlaceholder(m_rhi, QRhiTexture::RGBA8, updates);
     m_imageBindingsLinear = m_rhi->newShaderResourceBindings();
     m_imageBindingsNearest = m_rhi->newShaderResourceBindings();
-    bindImageTexture(m_placeholderTexture);
+    bindImageTexture(m_placeholderImage);
     m_initialUpdates = updates; // placeholder uploads ride along with the first frame
 
     if (m_window && !createSwapChainResources()) {
@@ -418,6 +444,15 @@ void Renderer::refreshOutput()
     m_window->requestUpdate();
 }
 
+bool Renderer::headroomChanged() const
+{
+    if (!m_swapChainReady || m_swapChain->format() != QRhiSwapChain::HDRExtendedSrgbLinear)
+        return false;
+    const QRhiSwapChainHdrInfo info = m_swapChain->hdrInfo();
+    return info.limitsType == QRhiSwapChainHdrInfo::ColorComponentValue
+           && edrOutput(info.limits.colorComponentValue.maxColorComponentValue).peak != m_output.peak;
+}
+
 bool Renderer::ensureSwapChain()
 {
     if (!m_swapChainReady || m_swapChain->currentPixelSize() != m_swapChain->surfacePixelSize()) {
@@ -478,10 +513,12 @@ void Renderer::updateOutput()
     m_output = out;
 }
 
-void Renderer::setImage(std::shared_ptr<const std::vector<qfloat16>> pixels, QSize size)
+void Renderer::setImage(std::shared_ptr<const std::vector<qfloat16>> pixels, QSize size,
+                        std::shared_ptr<const std::vector<qfloat16>> alternate)
 {
     clearDetail(); // drawn from the image it replaces
     m_pendingPixels = std::move(pixels);
+    m_pendingAlternate = std::move(alternate);
     m_pendingSize = size;
     m_imagePending = true;
     m_frameUpdate = false;
@@ -505,16 +542,18 @@ void Renderer::clearDetail()
     }
 }
 
-void Renderer::setSecondImage(std::shared_ptr<const std::vector<qfloat16>> pixels, QSize size)
+void Renderer::setSecondImage(std::shared_ptr<const std::vector<qfloat16>> pixels, QSize size,
+                              std::shared_ptr<const std::vector<qfloat16>> alternate)
 {
     m_pendingSecond = std::move(pixels);
+    m_pendingSecondAlternate = std::move(alternate);
     m_pendingSecondSize = size;
     m_secondPending = true;
 }
 
 void Renderer::clearSecondImage()
 {
-    m_pendingSecond = {};
+    m_pendingSecond = m_pendingSecondAlternate = {};
     m_secondPending = false;
     if (m_secondTexture) { // the GPU memory back now
         discard(m_secondTexture);
@@ -537,11 +576,11 @@ void Renderer::setFrame(std::shared_ptr<const std::vector<qfloat16>> pixels, QSi
 void Renderer::clearImage()
 {
     clearDetail();
-    m_pendingPixels = {};
+    m_pendingPixels = m_pendingAlternate = {};
     m_imagePending = false;
     m_hasImage = false;
     if (m_imageTexture) { // give the GPU memory back now, not at the next image
-        bindImageTexture(m_placeholderTexture);
+        bindImageTexture(m_placeholderImage);
         discard(m_imageTexture);
     }
 }
@@ -562,7 +601,7 @@ void Renderer::setOutputPreference(OutputPreference preference)
     refreshOutput();
 }
 
-QRhiResourceUpdateBatch *Renderer::takeUpdates()
+QRhiResourceUpdateBatch *Renderer::takeUpdates(const Frame &frame, const Output &output)
 {
     QRhiResourceUpdateBatch *updates = m_rhi->nextResourceUpdateBatch();
     if (m_initialUpdates) {
@@ -571,42 +610,78 @@ QRhiResourceUpdateBatch *Renderer::takeUpdates()
         m_initialUpdates = nullptr;
     }
 
-    const std::size_t pendingValues = rgbaValues(m_pendingSize);
+    // The two versions of an image with a gain map (D-183): the alternate goes to the GPU with the first frame
+    // that shows some of it, or measures it; an SDR display usually needs the base alone.
+    const auto needsAlternate = [&](const std::optional<GainMapMix> &gainMap) {
+        return gainMap && (gainWeight(output, gainMap) > 0.0f || ((frame.checks.any() || frame.difference) && gainMap->alternateIsHdr()));
+    };
+    // An image's texture, mipmapped, with its pixels' upload: null when the GPU has no room for it. A fresh
+    // object each time: an upload still queued for an old object must never land in it.
+    const auto upload = [&](Pixels *pixels, Pixels *alternate, QSize size, bool needed, bool *alternateFailed) -> QRhiTexture * {
+        const std::size_t values = rgbaValues(size);
+        if (!*pixels || (*pixels)->size() != values || values == 0)
+            return nullptr;
+        if (*alternate && (*alternate)->size() != values)
+            *alternate = {};
+        QRhiTexture *texture = nullptr;
+        for (int layers = needed && *alternate ? 2 : 1; layers > 0 && !texture; --layers) {
+            texture = m_rhi->newTextureArray(QRhiTexture::RGBA16F, layers, size, 1,
+                                             QRhiTexture::MipMapped | QRhiTexture::UsedWithGenerateMips);
+            if (texture->create())
+                break;
+            delete std::exchange(texture, nullptr);
+            if (layers == 2) { // the image alone may fit
+                qCWarning(lcRender) << "cannot create a texture of" << size << "for both versions of the image";
+                *alternate = {};
+                *alternateFailed = true;
+            }
+        }
+        if (!texture)
+            return nullptr;
+        // No copy: the pixels stay alive until the frame carrying this batch has ended.
+        updates->uploadTexture(texture, firstLevel(**pixels));
+        m_inFlight.push_back(*pixels);
+        if (texture->arraySize() == 2) {
+            updates->uploadTexture(texture, firstLevel(**alternate, 1));
+            m_inFlight.push_back(std::exchange(*alternate, {}));
+        }
+        if (!*alternate) // nothing left to put on the GPU later
+            *pixels = {};
+        updates->generateMips(texture);
+        return texture;
+    };
+    if (m_pendingAlternate && m_imageTexture && needsAlternate(frame.gainMap))
+        m_imagePending = true;
+    if (m_pendingSecondAlternate && m_secondTexture && needsAlternate(frame.secondGainMap))
+        m_secondPending = true;
+
     if (m_imagePending && m_frameUpdate && m_imageTexture && m_hasImage && m_imageTexture->pixelSize() == m_pendingSize
-        && m_pendingPixels && m_pendingPixels->size() == pendingValues) {
+        && m_pendingPixels && m_pendingPixels->size() == rgbaValues(m_pendingSize)) {
         // Another frame of the same animation: the texture stays, only its contents change.
         m_imagePending = m_frameUpdate = false;
         updates->uploadTexture(m_imageTexture, firstLevel(*m_pendingPixels));
         updates->generateMips(m_imageTexture);
-        m_uploadInFlight = true;
+        m_inFlight.push_back(std::exchange(m_pendingPixels, {}));
     }
     if (m_imagePending) {
         m_imagePending = m_frameUpdate = false;
         // Free the previous image before allocating the next one, so two large textures never
-        // coexist; QRhi defers the native release until the GPU no longer uses it. A fresh
-        // object each time: an upload still queued for an old object must never land in it.
+        // coexist; QRhi defers the native release until the GPU no longer uses it.
         if (m_imageTexture) {
-            bindImageTexture(m_placeholderTexture);
+            bindImageTexture(m_placeholderImage);
             discard(m_imageTexture);
         }
-        m_hasImage = false;
-        QRhiTexture *texture = m_rhi->newTexture(QRhiTexture::RGBA16F, m_pendingSize, 1,
-                                                 QRhiTexture::MipMapped | QRhiTexture::UsedWithGenerateMips);
-        if (m_pendingPixels && m_pendingPixels->size() == pendingValues && pendingValues > 0 && texture->create()) {
-            // No copy: m_pendingPixels stays alive until the frame carrying this batch has ended.
-            updates->uploadTexture(texture, firstLevel(*m_pendingPixels));
-            updates->generateMips(texture);
-            m_imageTexture = texture;
-            bindImageTexture(texture);
-            m_hasImage = true;
-            m_uploadInFlight = true;
+        m_imageTexture = upload(&m_pendingPixels, &m_pendingAlternate, m_pendingSize, needsAlternate(frame.gainMap),
+                                &m_alternateUploadFailed[0]);
+        m_hasImage = m_imageTexture != nullptr;
+        if (m_hasImage) {
+            bindImageTexture(m_imageTexture);
         } else {
             // Typically larger than the device allows for one resource; the viewer retries
             // at a lower resolution.
             qCWarning(lcRender) << "cannot create a texture of" << m_pendingSize;
-            delete texture;
             m_imageUploadFailed = true;
-            m_pendingPixels = {};
+            m_pendingPixels = m_pendingAlternate = {};
         }
     }
 
@@ -622,7 +697,7 @@ QRhiResourceUpdateBatch *Renderer::takeUpdates()
             updates->uploadTexture(texture, firstLevel(*m_pendingDetail));
             m_detailTexture = texture;
             m_detailRect = m_pendingDetailRect;
-            m_uploadInFlight = true; // m_pendingDetail stays alive until the frame has ended
+            m_inFlight.push_back(std::exchange(m_pendingDetail, {}));
         } else {
             qCWarning(lcRender) << "cannot create a detail texture of" << m_pendingDetailSize;
             delete texture;
@@ -636,19 +711,12 @@ QRhiResourceUpdateBatch *Renderer::takeUpdates()
         m_secondPending = false;
         if (m_secondTexture)
             discard(m_secondTexture);
-        QRhiTexture *texture = m_rhi->newTexture(QRhiTexture::RGBA16F, m_pendingSecondSize, 1,
-                                                 QRhiTexture::MipMapped | QRhiTexture::UsedWithGenerateMips);
-        const std::size_t expected = rgbaValues(m_pendingSecondSize);
-        if (m_pendingSecond && m_pendingSecond->size() == expected && expected > 0 && texture->create()) {
-            updates->uploadTexture(texture, firstLevel(*m_pendingSecond));
-            updates->generateMips(texture);
-            m_secondTexture = texture;
-            m_uploadInFlight = true; // m_pendingSecond stays alive until the frame has ended
-        } else {
+        m_secondTexture = upload(&m_pendingSecond, &m_pendingSecondAlternate, m_pendingSecondSize, needsAlternate(frame.secondGainMap),
+                                 &m_alternateUploadFailed[1]);
+        if (!m_secondTexture) {
             qCWarning(lcRender) << "cannot create a texture of" << m_pendingSecondSize << "for the second image";
-            delete texture;
             m_secondUploadFailed = true;
-            m_pendingSecond = {};
+            m_pendingSecond = m_pendingSecondAlternate = {};
         }
         bindImageTexture(m_boundImage);
     }
@@ -692,7 +760,7 @@ void Renderer::bindImageTexture(QRhiTexture *texture)
         bindings.append(QRhiShaderResourceBinding::sampledTexture(
             2 + OverlayLayerCount, fragment, m_detailTexture ? m_detailTexture : m_placeholderTexture, m_detailSampler));
         bindings.append(QRhiShaderResourceBinding::sampledTexture( // the second image (D-140)
-            3 + OverlayLayerCount, fragment, m_secondTexture ? m_secondTexture : m_placeholderTexture, m_linearSampler));
+            3 + OverlayLayerCount, fragment, m_secondTexture ? m_secondTexture : m_placeholderImage, m_linearSampler));
         srb->setBindings(bindings.cbegin(), bindings.cend());
         srb->create();
     }
@@ -701,6 +769,16 @@ void Renderer::bindImageTexture(QRhiTexture *texture)
 bool Renderer::takeImageUploadFailure()
 {
     return std::exchange(m_imageUploadFailed, false);
+}
+
+bool Renderer::takeAlternateUploadFailure(bool second)
+{
+    return std::exchange(m_alternateUploadFailed[second ? 1 : 0], false);
+}
+
+void Renderer::uploadsEnded()
+{
+    m_inFlight.clear();
 }
 
 Renderer::RenderResult Renderer::render(const Frame &frame)
@@ -735,13 +813,8 @@ Renderer::RenderResult Renderer::render(const Frame &frame)
     color::encodeOutput(m_output.mode, clear);
     recordFrame(m_swapChain->currentFrameCommandBuffer(), m_swapChain->currentFrameRenderTarget(),
                 frame.checks.any() && m_checksPipeline ? m_checksPipeline : m_pipeline,
-                takeUpdates(), frame, m_output, clear, stage.background, nullptr);
+                takeUpdates(frame, m_output), frame, m_output, clear, stage.background, nullptr);
     result = m_rhi->endFrame(m_swapChain);
-    if (m_uploadInFlight) { // the upload has been submitted; the pixels are no longer needed
-        m_pendingPixels = {};
-        m_pendingDetail = {};
-        m_pendingSecond = {};
-        m_uploadInFlight = false;
-    }
+    uploadsEnded();
     return result == QRhi::FrameOpDeviceLost ? RenderResult::DeviceLost : RenderResult::Done;
 }

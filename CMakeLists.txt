@@ -96,7 +96,7 @@ qt_add_executable(imageviewer
     src/about.h src/about.cpp
     src/appearance.h src/appearance.cpp
     src/renderer.h src/renderer.cpp src/offscreen.cpp
-    src/image.h src/image.cpp src/convert.h src/convert.cpp
+    src/image.h src/image.cpp src/convert.h src/convert.cpp src/gainmap.h src/gainmap.cpp
     src/formats.h src/formats.cpp
     src/decoders.h src/decoders.cpp src/oiio.cpp src/qtimage.cpp src/codecs.cpp src/jpeg.cpp src/apng.cpp src/heif.cpp src/syscodecs.cpp src/worker.cpp src/svg.cpp
     src/color.h src/color.cpp
@@ -339,7 +339,7 @@ install(SCRIPT ${deploy_script})
 
 # Unit tests (D-102): the window's parts with state of their own (the gallery, the slideshow's clock,
 # the zoom's detail of an SVG, the toolbar and the menus' look, the color picker and the histogram with color::Encoder, the
-# magnifier, and the A/B comparison when it is built), each driven alone with its decoding handed in. A second
+# magnifier, the gain maps' readers and mix, and the A/B comparison when it is built), each driven alone with its decoding handed in. A second
 # executable, for the tests only: never installed nor packaged. CI runs it on the three systems.
 option(IMAGEVIEWER_UNIT_TESTS "Build the unit tests (tests/unit_tests.cpp)" ON)
 if(IMAGEVIEWER_UNIT_TESTS)
@@ -350,7 +350,7 @@ if(IMAGEVIEWER_UNIT_TESTS)
         src/toolbar.h src/toolbar.cpp src/glyphs.h src/glyphs.cpp src/menustyle.h src/menustyle.cpp
         src/colorpicker.h src/colorpicker.cpp src/histogram.h src/histogram.cpp src/color.h src/color.cpp
         src/falsecolor.h src/falsecolor.cpp src/waveform.h src/waveform.cpp src/convert.h src/convert.cpp
-        src/magnifier.h src/magnifier.cpp src/appearance.h src/appearance.cpp
+        src/gainmap.h src/gainmap.cpp src/magnifier.h src/magnifier.cpp src/appearance.h src/appearance.cpp
         ${IMAGEVIEWER_COMPARISON_SOURCES}
     )
     if(IMAGEVIEWER_COMPARISON)
@@ -358,7 +358,21 @@ if(IMAGEVIEWER_UNIT_TESTS)
     endif()
     set_target_properties(imageviewer_tests PROPERTIES MACOSX_BUNDLE OFF WIN32_EXECUTABLE OFF)
     target_include_directories(imageviewer_tests PRIVATE src)
-    target_compile_definitions(imageviewer_tests PRIVATE QT_NO_KEYWORDS)
+    target_compile_definitions(imageviewer_tests PRIVATE QT_NO_KEYWORDS
+                               IMAGEVIEWER_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
     target_link_libraries(imageviewer_tests PRIVATE Qt6::Core Qt6::Gui Qt6::GuiPrivate Qt6::Widgets Qt6::Concurrent Qt6::Test
                           lcms2::lcms2)
+endif()
+
+# The gain maps' readers under libFuzzer (D-183), for CI's Linux job and for a developer with clang; never
+# installed nor packaged.
+option(IMAGEVIEWER_FUZZER "Build the gain maps' fuzzer (tests/gainmap_fuzzer.cpp; clang)" OFF)
+if(IMAGEVIEWER_FUZZER)
+    qt_add_executable(gainmap_fuzzer tests/gainmap_fuzzer.cpp src/gainmap.h src/gainmap.cpp src/color.h src/color.cpp)
+    target_include_directories(gainmap_fuzzer PRIVATE src)
+    target_compile_definitions(gainmap_fuzzer PRIVATE QT_NO_KEYWORDS)
+    set(fuzzer_options -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=undefined)
+    target_compile_options(gainmap_fuzzer PRIVATE ${fuzzer_options} -g)
+    target_link_options(gainmap_fuzzer PRIVATE ${fuzzer_options})
+    target_link_libraries(gainmap_fuzzer PRIVATE Qt6::Core Qt6::Gui lcms2::lcms2)
 endif()

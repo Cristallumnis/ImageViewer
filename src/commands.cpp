@@ -142,6 +142,7 @@ const QList<ViewerWindow::CommandInfo> &ViewerWindow::commands()
         {C::ExposureDown, {K(Qt::SHIFT | Qt::Key_E)}, true},
         {C::ExposureReset, {K(Qt::CTRL | Qt::Key_E)}, false},
         {C::ToneMap, {K(Qt::CTRL | Qt::Key_T)}, false}, // T is the toolbar's (the owner, 2026-11-18)
+        {C::GainMap, {K(Qt::Key_D)}, false}, // a free key (the owner, D-183)
         {C::ClipWarning, {K(Qt::Key_C)}, false},
         // The quality checks (the owner's keys, D-147): the second commands of the keys of what each is near to.
         {C::FalseColor, {K(Qt::SHIFT | Qt::Key_C)}, false},
@@ -244,6 +245,8 @@ QString ViewerWindow::commandText(Command command) const
     case Command::ExposureDown: return tr("Decrease Exposure (−½ EV)");
     case Command::ExposureReset: return tr("Reset Exposure");
     case Command::ToneMap: return tr("Tone Mapping (BT.2390)");
+    //: Shows the HDR version that a photograph's gain map holds; "gain map" is usually kept in English.
+    case Command::GainMap: return tr("HDR Gain Map");
     case Command::ClipWarning: return tr("Highlight Altered Pixels");
     //: The image's luminance in zones of colour, as a camera's or a monitor's false colour (exposure, HDR).
     case Command::FalseColor: return tr("False Color");
@@ -312,6 +315,7 @@ bool ViewerWindow::isCommandEnabled(Command command) const
     case Command::LockZoom:
     case Command::Checkerboard:
     case Command::ToneMap:
+    case Command::GainMap:
     case Command::ClipWarning: return hasImage;
     case Command::FalseColor:
     case Command::GamutWarning:
@@ -367,6 +371,7 @@ bool ViewerWindow::isCommandOn(Command command, bool *checkable) const
     case Command::Gallery: return m_settings.showGallery;
     case Command::Toolbar: return m_settings.showToolbar;
     case Command::ToneMap: return m_settings.toneMap;
+    case Command::GainMap: return m_settings.gainMap;
     case Command::ClipWarning: return m_settings.clipWarning;
     case Command::FalseColor: return m_falseColor;
     case Command::GamutWarning: return m_settings.showGamutWarning;
@@ -461,6 +466,7 @@ void ViewerWindow::execute(Command command)
     case Command::ExposureDown: adjustExposure(-0.5f); break;
     case Command::ExposureReset: resetExposure(); break;
     case Command::ToneMap: toggleToneMap(); break;
+    case Command::GainMap: toggleGainMap(); break;
     case Command::ClipWarning: toggleClipWarning(); break;
     case Command::FalseColor: setFalseColor(!m_falseColor); break;
     case Command::GamutWarning: toggleGamutWarning(); break;

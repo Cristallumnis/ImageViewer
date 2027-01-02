@@ -343,6 +343,8 @@ void SettingsDialog::buildUi()
     displayForm->addRow(tr("Display output:"), m_output);
     m_toneMap = new QCheckBox; // its text names the command's shortcut (refreshShortcutTexts)
     displayForm->addRow(m_toneMap);
+    m_gainMap = new QCheckBox; // its text names the command's shortcut (refreshShortcutTexts)
+    displayForm->addRow(m_gainMap);
     colorLayout->addWidget(displayBox);
     //: Settings → Color & HDR: the group of the checks of an image's technical quality (altered pixels, Gamut Warning, waveform).
     auto *checksBox = new QGroupBox(tr("Quality checks"));
@@ -608,6 +610,7 @@ void SettingsDialog::setValues(const Settings &settings)
     m_slideshowSeconds->setValue(settings.slideshowSeconds);
     m_toolbarAutoHide->setChecked(settings.slideshowToolbarAutoHide);
     m_toneMap->setChecked(settings.toneMap);
+    m_gainMap->setChecked(settings.gainMap);
     m_clipWarning->setChecked(settings.clipWarning);
     setColor(m_clipColor, settings.clipColor);
     m_showWaveform->setChecked(settings.showWaveform);
@@ -704,6 +707,7 @@ Settings SettingsDialog::settings() const
     s.toolbarAutoHide = m_mainToolbarAutoHide->isChecked();
     s.toolbarButtons = toolbarButtonsShown();
     s.toneMap = m_toneMap->isChecked();
+    s.gainMap = m_gainMap->isChecked();
     s.clipWarning = m_clipWarning->isChecked();
     s.clipColor = m_clipColor.color;
     s.showWaveform = m_showWaveform->isChecked();

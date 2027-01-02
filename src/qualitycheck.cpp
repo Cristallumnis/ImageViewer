@@ -29,7 +29,7 @@ constexpr double kPadding = 10.0;     // as the information panel's
 constexpr double kPlotHeight = 192.0;
 constexpr double kTitleGap = 4.0;     // between the title and the plot
 constexpr double kAxisGap = 6.0;      // between a mark's number and the plot
-constexpr int kHeadroomMs = 1000;     // how often macOS's headroom is read again while False Color shows
+constexpr int kHeadroomMs = 250;      // how often macOS's headroom is read again (followHeadroom())
 const QString kUnit = QStringLiteral("cd/m²");
 
 QLocale axisLocale() // its numbers without separators, as an axis' are written
@@ -42,13 +42,26 @@ QLocale axisLocale() // its numbers without separators, as an axis' are written
 
 void ViewerWindow::setUpQualityChecks()
 {
-    // macOS changes the display's headroom with its brightness, and tells no one: with False Color on, a
-    // frame a second reads it again (Renderer::ensureSwapChain()), its stripes and the legend after it.
+    // macOS changes the display's headroom with its brightness, and tells no one: read again a few times a
+    // second while what shows depends on it, a frame drawn where it changed (Renderer::ensureSwapChain()).
     m_headroomTimer.setInterval(kHeadroomMs);
     connect(&m_headroomTimer, &QTimer::timeout, this, [this] {
-        if (onScreen())
+        if (onScreen() && m_renderer.headroomChanged())
             requestUpdate();
     });
+}
+
+void ViewerWindow::followHeadroom()
+{
+#ifdef Q_OS_MACOS
+    // False Color's stripes and legend (D-169), and how much of a gain map shows (D-183).
+    bool follow = m_falseColor || gainMapOf(m_image);
+#ifdef IMAGEVIEWER_COMPARISON
+    follow = follow || (secondShown() && gainMapOf(m_second)); // A/B comparison (D-140)
+#endif
+    if (follow != m_headroomTimer.isActive())
+        follow ? m_headroomTimer.start() : m_headroomTimer.stop();
+#endif
 }
 
 bool ViewerWindow::qualityChecksAvailable() const
@@ -63,9 +76,6 @@ bool ViewerWindow::qualityChecksAvailable() const
 void ViewerWindow::setFalseColor(bool on)
 {
     m_falseColor = on;
-#ifdef Q_OS_MACOS
-    on ? m_headroomTimer.start() : m_headroomTimer.stop();
-#endif
     updateOverlay();
 }
 
@@ -128,7 +138,9 @@ QString ViewerWindow::displayLimitText(const QLocale &locale) const
     // is shown at the system's SDR white, PQ content at its own luminance where the output allows it.
     const Renderer::Output &output = m_renderer.output();
     const auto limit = [&](const Image &image) {
-        const float scale = image.colour.isAbsolute() ? output.absoluteScale : output.scale;
+        // (...as a mix of an image's two versions is, D-183.)
+        const bool absolute = image.colour.isAbsolute() && !(Renderer::gainWeight(output, gainMapOf(image)) > 0.0f);
+        const float scale = absolute ? output.absoluteScale : output.scale;
         // In single precision: the peak as the information panel's Output row rounds it (D-174).
         return locale.toString(double(output.peak * (color::kSdrReferenceWhiteNits / scale)), 'f', 0);
     };
@@ -170,7 +182,8 @@ ViewerWindow::Scopes ViewerWindow::scopesWanted() const
     // The waveform of the image the information panel describes, the frame on screen of an animation.
     if (m_settings.showWaveform && qualityChecksAvailable()) {
         const Image &image = panelImage();
-        wanted.waveform = m_frameWaveform && &image == &m_image ? m_frameWaveform : image.waveform;
+        const AlternateVersion *hdr = hdrVersion(image); // (D-183)
+        wanted.waveform = m_frameWaveform && &image == &m_image ? m_frameWaveform : hdr ? hdr->waveform : image.waveform;
         wanted.title = commandText(Command::Waveform);
 #ifdef IMAGEVIEWER_COMPARISON
         if (secondShown()) // A/B comparison (D-140)

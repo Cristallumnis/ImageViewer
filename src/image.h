@@ -4,6 +4,7 @@
 #pragma once
 
 #include "color.h"
+#include "gainmap.h"
 
 #include <QDateTime>
 #include <QFloat16>
@@ -47,6 +48,15 @@ class HistogramCounter;
 struct Histogram;
 struct Waveform;
 
+// The other version of an image that has a gain map (D-183), the map applied in full: what is known of it beside
+// its pixels (Image::alternatePixels). The renderer mixes the two for the display.
+struct AlternateVersion {
+    GainMapMix mix;
+    // Counted where it is the HDR version of the two; null otherwise.
+    std::shared_ptr<const Histogram> histogram;
+    std::shared_ptr<const Waveform> waveform;
+};
+
 struct Image {
     QString path;
     QString error;   // non-empty when decoding failed
@@ -83,9 +93,18 @@ struct Image {
     std::shared_ptr<const Histogram> histogram;
     // ...and its waveform (D-169, waveform.h), as the image is oriented; null likewise.
     std::shared_ptr<const Waveform> waveform;
+    // An image with a gain map (D-183), when it was asked for; or why the file's is not used.
+    std::shared_ptr<const AlternateVersion> alternate;
+    PixelBuffer alternatePixels; // of the same size as `pixels`
+    GainMap::Problem gainMapProblem = GainMap::Problem::None;
 
     bool isValid() const { return error.isEmpty() && pixels && !pixels->empty(); }
-    qint64 pixelBytes() const { return pixels ? qint64(pixels->size() * sizeof(qfloat16)) : 0; }
+    // What its pixels take, in both its versions.
+    qint64 pixelBytes() const
+    {
+        const std::size_t values = (pixels ? pixels->size() : 0) + (alternatePixels ? alternatePixels->size() : 0);
+        return qint64(values * sizeof(qfloat16));
+    }
 };
 
 // The frames of an animated image (E6), decoded on demand and converted exactly like the
@@ -177,9 +196,11 @@ private:
 // frame only (a thumbnail, the clipboard).
 // Setting `cancel` stops a decode in a worker process (SVG, GraphicsMagick); its result is then
 // to be dropped (D-93). A vector image is drawn no larger than fits in `view` (the window, device
-// pixels: the size it is shown at, D-94).
+// pixels: the size it is shown at, D-94). With `gainMap`, the file's gain map is read and the image comes in
+// its two versions (Image::alternate, D-183), which take twice the memory: three quarters of `maxPixels` then
+// (the owner: 64 megapixels where an image alone may have 89).
 Image decodeImage(const QString &path, int maxTextureSize, qint64 maxPixels = 0, bool animate = true,
-                  bool fillVector = false, const std::atomic_bool *cancel = nullptr, QSize view = {});
+                  bool fillVector = false, const std::atomic_bool *cancel = nullptr, QSize view = {}, bool gainMap = false);
 // A gallery thumbnail: the image (its first frame) reduced to at most `side` pixels, an SVG drawn at
 // exactly that side, a camera RAW file's embedded preview when it has one of that size (the owner,
 // D-100); with `maxPixels` as for decodeImage(). Its peaks are its own, not the image's. Setting `cancel`

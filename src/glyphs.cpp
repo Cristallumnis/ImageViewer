@@ -576,6 +576,27 @@ void drawGlyph(QPainter &p, Glyph glyph, const QColor &colour)
         p.drawPath(curve);
         break;
     }
+    case Glyph::GainMap: { // a small map of the brightness to add, and the sign that adds it (D-183)
+        const QRectF box(3, 7.5, 13.5, 13.5);
+        const double half = box.width() / 2.0;
+        QPainterPath clip;
+        clip.addRoundedRect(box, 2.2, 2.2);
+        p.save();
+        p.setClipPath(clip);
+        constexpr float kTiles[] = {0.3f, 0.75f, 0.0f, 0.3f};
+        for (int tile = 0; tile < 4; ++tile) {
+            QColor shade = colour;
+            shade.setAlphaF(shade.alphaF() * kTiles[tile]);
+            p.fillRect(QRectF(box.left() + half * (tile % 2), box.top() + half * (tile / 2), half, half), shade);
+        }
+        p.restore();
+        p.drawRoundedRect(box, 2.2, 2.2);
+        p.drawLine(QPointF(box.center().x(), box.top()), QPointF(box.center().x(), box.bottom()));
+        p.drawLine(QPointF(box.left(), box.center().y()), QPointF(box.right(), box.center().y()));
+        p.drawLine(QPointF(17, 4.5), QPointF(22, 4.5));
+        p.drawLine(QPointF(19.5, 2), QPointF(19.5, 7));
+        break;
+    }
     case Glyph::ClipWarning: { // a square in stripes, as a camera's zebra shows clipped highlights
         const QRectF box(4, 4, 16, 16);
         QPainterPath clip;

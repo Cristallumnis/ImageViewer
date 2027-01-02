@@ -1043,6 +1043,11 @@
         <translation>Ánh xạ tông màu cho ảnh HDR vượt quá khả năng của màn hình, ITU-R BT.2390 (%1)</translation>
     </message>
     <message>
+        <source>Show the HDR version of photographs with a gain map (%1)</source>
+        <extracomment>A gain map is a part of some photographs&apos; files that holds their HDR version; the term is usually kept in English. %1: the keyboard shortcut, e.g. &quot;D&quot;.</extracomment>
+        <translation>Hiện phiên bản HDR của ảnh chụp có gain map (%1)</translation>
+    </message>
+    <message>
         <source>Highlight pixels altered by clipping or tone mapping (%1)</source>
         <extracomment>%1: the keyboard shortcut, e.g. &quot;C&quot;.</extracomment>
         <translation>Làm nổi bật các điểm ảnh bị thay đổi do cắt ngưỡng hoặc ánh xạ tông màu (%1)</translation>
@@ -1172,6 +1177,41 @@
         <translation>Hướng</translation>
     </message>
     <message>
+        <source>not used (damaged metadata)</source>
+        <extracomment>The information panel, after &quot;Gain map&quot;: why the file&apos;s gain map is not used; the photograph shows without it.</extracomment>
+        <translation>không dùng (siêu dữ liệu bị hỏng)</translation>
+    </message>
+    <message>
+        <source>not used (its image is missing or damaged)</source>
+        <extracomment>The information panel, after &quot;Gain map&quot;: why the file&apos;s gain map is not used; &quot;its image&quot; is the map itself, a small image.</extracomment>
+        <translation>không dùng (ảnh của nó bị thiếu hoặc bị hỏng)</translation>
+    </message>
+    <message>
+        <source>not used (unsupported kind)</source>
+        <extracomment>The information panel, after &quot;Gain map&quot;: why the file&apos;s gain map is not used.</extracomment>
+        <translation>không dùng (loại không được hỗ trợ)</translation>
+    </message>
+    <message>
+        <source>not used (not enough memory)</source>
+        <extracomment>The information panel, after &quot;Gain map&quot;: why the file&apos;s gain map is not used.</extracomment>
+        <translation>không dùng (không đủ bộ nhớ)</translation>
+    </message>
+    <message>
+        <source>up to %1 stops</source>
+        <extracomment>The largest change of brightness a gain map makes, in photographic stops, e.g. &quot;up to 2.3 stops&quot;.</extracomment>
+        <translation>tối đa %1 EV</translation>
+    </message>
+    <message>
+        <source>%1 % applied on this display</source>
+        <extracomment>The information panel, after &quot;Gain map&quot;: how much of it the display&apos;s brightness range uses, e.g. &quot;80 % applied on this display&quot;.</extracomment>
+        <translation>áp dụng %1% trên màn hình này</translation>
+    </message>
+    <message>
+        <source>turned off</source>
+        <extracomment>The information panel, after &quot;Gain map&quot;: turned off by the user (the HDR Gain Map command).</extracomment>
+        <translation>đã tắt</translation>
+    </message>
+    <message>
         <source>EXIF %1, applied</source>
         <extracomment>The EXIF orientation tag (2 to 8) of the file, already applied to the image.</extracomment>
         <translation>EXIF %1, đã áp dụng</translation>
@@ -1197,6 +1237,11 @@
         <source>%1 ms</source>
         <extracomment>Unit after a duration in milliseconds.</extracomment>
         <translation>%1 ms</translation>
+    </message>
+    <message>
+        <source>Gain map</source>
+        <extracomment>The information panel&apos;s row about a photograph&apos;s gain map, which holds its HDR version; the term is usually kept in English.</extracomment>
+        <translation>Gain map</translation>
     </message>
     <message>
         <source>Camera</source>
@@ -1546,6 +1591,11 @@
     <message>
         <source>Tone Mapping (BT.2390)</source>
         <translation>Ánh xạ tông màu (BT.2390)</translation>
+    </message>
+    <message>
+        <source>HDR Gain Map</source>
+        <extracomment>Shows the HDR version that a photograph&apos;s gain map holds; &quot;gain map&quot; is usually kept in English.</extracomment>
+        <translation>Gain map HDR</translation>
     </message>
     <message>
         <source>Highlight Altered Pixels</source>

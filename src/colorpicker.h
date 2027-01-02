@@ -7,6 +7,8 @@
 // picked colour's values, each copied by a click: in sRGB (HEX, RGB, HSL, HSV, CMYK, clipped to it),
 // as CIE Lab, as the file stores it (read from the file's own samples, FileSamples in image.h: the
 // working buffer's half floats cannot give every wide-gamut colour back exactly), and in cd/m² for HDR.
+// Of an image with a gain map (D-183) they are the base's, as the file stores it, but for the cd/m², the
+// HDR version's.
 //
 // This class holds the picked colour, writes its values and draws the panel; the window samples the
 // pixels, places the panel and runs the copies (input.cpp), so the unit tests drive it alone
@@ -14,6 +16,7 @@
 #pragma once
 
 #include "color.h"
+#include "gainmap.h"
 
 #include <QColor>
 #include <QFont>
@@ -35,6 +38,12 @@ public:
         QPoint position;          // in the image's own pixels, as oriented on screen before the view's turns
         float rgb[3] = {0, 0, 0}; // linear scRGB with straight alpha: 1.0 is SDR white
         float alpha = 1.0f;
+        // Of an image with a gain map (D-183): the same pixel of its other version, and how the two mix.
+        struct OtherVersion {
+            GainMapMix mix;
+            float rgb[3] = {0, 0, 0};
+        };
+        std::optional<OtherVersion> other;
     };
     // What the values need to know of the image the sample came from.
     struct Source {
@@ -45,6 +54,7 @@ public:
         int bits = 8;          // of an integer source
         bool hasAlpha = false;
         bool hdr = false;      // its values reach above SDR white: the luminance is given in cd/m²
+        bool gainMap = false;  // gain maps are used (D-183): where the image has one, the luminance is its HDR version's
         bool firstFrame = true; // an animation's other frames: the file's value is not read for them
     };
     // The values the file stores at the pixel: its colour's, then its alpha's.
@@ -93,6 +103,7 @@ public:
     // shows); none: nothing picked yet. Each returns whether the panel changed.
     bool pick(const Sample &sample, const Source &source, const QLocale &locale);
     bool setFileValue(const FileValue &file); // the file's value of the colour picked, once read
+    bool setGainMap(bool on, const QLocale &locale); // gain maps used or not from now on (Source::gainMap)
     bool waitsForFileValue() const { return m_picked && showsFileValue(m_source) && !m_file; }
     bool clear();
     const std::optional<Sample> &picked() const { return m_picked; }

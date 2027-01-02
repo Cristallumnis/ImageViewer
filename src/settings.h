@@ -196,6 +196,7 @@ struct Settings {
     QStringList toolbarButtons = defaultToolbarButtons(); // command keys (D-52), kToolbarSeparator between groups
     // Color & HDR
     bool toneMap = true;       // BT.2390 tone mapping (a toggle, Ctrl+T)
+    bool gainMap = true;       // the HDR version a photograph's gain map holds (a toggle, D; D-183)
     bool clipWarning = false;  // clipped or tone-mapped pixels painted in clipColor (a toggle, C)
     // A choice of its own (the owner, D-175), with the interface's highlight's colours and default (D-178).
     QColor clipColor = kDefaultHighlight;
@@ -532,6 +533,7 @@ private:
     QListWidget *m_toolbarButtons = nullptr;
     QDoubleSpinBox *m_slideshowSeconds = nullptr;
     QCheckBox *m_toneMap = nullptr;
+    QCheckBox *m_gainMap = nullptr;
     QCheckBox *m_clipWarning = nullptr;
     QLabel *m_gamutTargetLabel = nullptr;
     QComboBox *m_gamutTarget = nullptr;

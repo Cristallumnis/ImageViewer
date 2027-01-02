@@ -56,6 +56,7 @@ import zlib
 import numpy as np
 from PIL import Image
 
+import gainmap_corpus
 import hdr_corpus as hdr
 
 SYSTEM = platform.system()
@@ -254,6 +255,25 @@ try:
         failures.append(f"wide gamut: harness exit {run.returncode} {run.stderr.strip()[-300:]}")
     elif abs(float(pixel.group(1)) - 1.2246) > 2e-3:
         failures.append(f"wide gamut: P3 red R = {pixel.group(1)} at an SDR peak, expected 1.2246 (not clipped)")
+
+    # White on an SDR display (D-183): a Display P3 profile's rounding gives it a luminance of 1.000015, and a picture
+    # that also held a saturated colour was tone mapped for it, its white and its light greys darker than stored.
+    levels = [255, 250, 240, 128, 0]
+    white = np.zeros((4, 24, 3), np.uint8)
+    white[:, :4] = (255, 0, 0)
+    for i, level in enumerate(levels):
+        white[:, 4 * (i + 1):4 * (i + 2)] = level
+    white_path, white_pfm = os.path.join(work, "white-p3.png"), os.path.join(work, f"{rhi}-white-p3.pfm")
+    Image.fromarray(white).save(white_path, icc_profile=gainmap_corpus.icc("p3"))
+    run = subprocess.run([exe, "--render", white_path, "--output", "sdr", "--pfm", white_pfm], env=env, capture_output=True,
+                         text=True, encoding="utf-8", errors="replace", timeout=120)
+    print(f"--- {rhi} Display P3 white on an SDR display\n{run.stdout.strip()}")
+    if run.returncode != 0:
+        failures.append(f"Display P3 white: harness exit {run.returncode} {run.stderr.strip()[-300:]}")
+    else:
+        got, want = srgb_decode(read_pfm(white_pfm)[0, 4::4]), (np.array(levels) / 255) ** (563 / 256)  # the profile's curve
+        if np.abs(got - want[:, None]).max() > 1e-3:
+            failures.append(f"Display P3 white: {got[:, 0].round(4).tolist()} shown for the grays {want.round(4).tolist()}")
 
     # PQ and HLG files (H1, H2; D-65). The error of a pixel is its largest channel error over its
     # brightest channel (a hue's zero channel is judged against the light around it), with a

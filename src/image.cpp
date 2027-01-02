@@ -42,6 +42,26 @@ QString exceptionError(const std::exception &e)
         .arg(QCoreApplication::translate("Image", "damaged, truncated or unsupported file"));
 }
 
+// What applies the gain map of a decoded image (D-183); null where it has none, or none that can be used (*problem).
+std::unique_ptr<GainMapApplier> gainOf(Decoded *dec, const color::Converter &converter, bool animated, GainMap::Problem *problem)
+{
+    *problem = dec->gainMapProblem;
+    if (!dec->gainMap || animated)
+        return nullptr;
+    const qint64 pixels = qint64(dec->width) * dec->height;
+    const int perPixel = dec->channels * dec->sampleBytes() + int((dec->gainMap->bytes() + pixels - 1) / pixels);
+    QString ignored;
+    if (!fitsInMemory(pixels, perPixel, &ignored, false, kConversionBytesPerPixel + kAlternateBytesPerPixel)) {
+        *problem = GainMap::Problem::Memory; // the image alone may fit
+        return nullptr;
+    }
+    auto gain = std::make_unique<GainMapApplier>(*dec->gainMap, converter, dec->width, dec->height);
+    if (gain->valid())
+        return gain;
+    *problem = GainMap::Problem::Unsupported;
+    return nullptr;
+}
+
 Image decode(const QString &path, int maxTextureSize, qint64 maxPixels, bool animate, const DecodeOptions &options)
 {
     QElapsedTimer timer;
@@ -131,6 +151,24 @@ Image decode(const QString &path, int maxTextureSize, qint64 maxPixels, bool ani
             whole.pieces = false;
             return decode(path, maxTextureSize, maxPixels, animate, whole);
         }
+    } else if (const std::unique_ptr<GainMapApplier> gain = gainOf(&dec, *converter, frames != nullptr, &result.gainMapProblem)) {
+        // Linear light, counted as an EXR's is; only the HDR version of the two is ever measured (D-183).
+        std::unique_ptr<HistogramCounter> alternateCounter;
+        if (counter && gain->mix().alternateIsHdr()) {
+            Descriptor linear;
+            linear.transfer = Transfer::Linear;
+            alternateCounter = std::make_unique<HistogramCounter>(linear, false, 0);
+        }
+        Converted other;
+        first = convertFrame(dec, *converter, factor, counter.get(), gain.get(), alternateCounter.get(), &other);
+        auto alternate = std::make_shared<AlternateVersion>();
+        alternate->mix = gain->mix();
+        result.alternatePixels = std::make_shared<const std::vector<qfloat16>>(std::move(other.pixels));
+        alternate->mix.alternatePeak = other.maxComponent;
+        alternate->mix.alternateLuminancePeak = other.maxLuminance;
+        alternate->histogram = other.histogram;
+        alternate->waveform = other.waveform;
+        result.alternate = std::move(alternate);
     } else {
         first = convertFrame(dec, *converter, factor, counter.get());
     }
@@ -294,9 +332,10 @@ Image guardedDecode(const QString &path, int maxTextureSize, qint64 maxPixels, b
 } // namespace
 
 Image decodeImage(const QString &path, int maxTextureSize, qint64 maxPixels, bool animate, bool fillVector,
-                  const std::atomic_bool *cancel, QSize view)
+                  const std::atomic_bool *cancel, QSize view, bool gainMap)
 {
     DecodeOptions options;
+    options.gainMap = gainMap;
     options.maxSide = maxTextureSize;
     options.fill = fillVector;
     options.view = view;
@@ -328,6 +367,8 @@ Image reducedToThumbnail(const Image &image, int side)
     thumbnail.animation.reset();
     thumbnail.histogram.reset();
     thumbnail.waveform.reset();
+    thumbnail.alternate.reset(); // the gallery shows the image itself (D-183)
+    thumbnail.alternatePixels.reset();
     const int longest = std::max(image.width, image.height);
     if (!image.isValid() || longest <= side)
         return thumbnail;
