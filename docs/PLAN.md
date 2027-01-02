@@ -1153,7 +1153,8 @@ Nuno's adjustments after 0.4 (D-58):
 - [x] Gain maps in JPEG (Ultra HDR, Camera Raw, ISO 21496-1, iPhone) and AVIF: the reader, the mix for the display, HDR Gain Map (D), the information panel, the checks and the comparison `[test: gainmap_test.py and unit_tests.cpp; ui_views_test.py section 10; gainmap_fuzzer]`; the owner's look on a Mac's XDR display and on Windows 11 with HDR to come (§14)
 - [x] HDR switched on or off while the viewer runs, on Windows (D-184)
 - [x] Gain maps in JPEG XL (D-185) `[test: gainmap_test.py on Vulkan and OpenGL, smoke.sh, fuzz_smoke.py]`
-- [ ] Gain maps in HEIC (D-186) `[test: gainmap_test.py and smoke.sh, on Linux with a libheif that decodes HEVC]`; to come: CI's macOS, the owner's original iPhone photographs on Windows and macOS
+- [ ] Gain maps in HEIC (D-186) `[test: gainmap_test.py and smoke.sh, on Linux with a libheif that decodes HEVC and on CI's macOS with ImageIO]`; to come: the owner's original iPhone photographs on Windows and macOS
+- [x] LibRaw CVE-2026-163813 (published 2027-01-02, found by the audit of PR #81): not in 0.22.3, assessed in `packaging/known-vulnerabilities.txt`; the overflow came to upstream's master on 2026-12-13 and left it on 2026-12-18, and no release has it `[code] [test: 8,775 DNG files under ASan and the integer overflow checks, none in 0.22.3, the defect shown by the same files on master's 0d45351]`
 
 ### Phase 0 — Foundation (M)
 - [x] `CMakeLists.txt`, `CMakePresets.json`, `vcpkg.json`, `CLAUDE.md`, `scripts/build-qt-linux.sh`
