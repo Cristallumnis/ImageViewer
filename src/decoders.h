@@ -200,7 +200,7 @@ struct DecodeOptions {
     bool preview = false;
     // ...and an image longer than `maxSide` may come in pieces (Decoded::pieces, D-176).
     bool pieces = false;
-    // The file's gain map as well (D-183), for an image to be shown: a JPEG's or an AVIF still's.
+    // The file's gain map as well (D-183), for an image to be shown: a JPEG's, an AVIF still's or a JPEG XL still's.
     bool gainMap = false;
     QSize view;
     double scale = 0.0;
@@ -328,6 +328,9 @@ int runSvgWorker(QByteArrayView file, qint64 maxPixels, DecodeOptions options);
 QString missingHevcMessage();
 bool systemHeicAvailable();
 bool decodeSystemHeic(const QString &path, qint64 maxPixels, Decoded *out, QString *error);
+// The samples of a HEIC file's gain map, whose metadata heif.cpp has read into `map` with the size and the kind of samples the
+// file gives it (D-186); `apples`: it is an auxiliary image of Apple's, whatever else the file says of it.
+GainMap::Problem readSystemGainMap(const QString &path, bool apples, GainMap *map);
 
 // heif.cpp: AVIF image sequences through libheif (1.23 or later at build time).
 bool heifSequencesAvailable();
@@ -338,9 +341,9 @@ bool describeHeifStill(QByteArrayView bytes, color::Descriptor *d);
 // An AVIF still made of a grid of tiles, longer than `side`, tile by tile (Decoded::pieces, D-176), its
 // colour as describeHeifStill() gives it. False, and the file is read whole, for any other.
 bool openHeifTiles(QByteArray bytes, int side, qint64 maxPixels, Decoded *out);
-// The gain map of a HEIF/AVIF still (a tone-mapped item, `tmap`, offered before the image itself), as
-// GainMap::readJpeg() gives a JPEG's (D-183).
-std::shared_ptr<const GainMap> readHeifGainMap(const QByteArray &bytes, GainMap::Problem *problem);
+// The gain map of a HEIF/AVIF still (a tone-mapped item, `tmap`, offered before the image itself, or an iPhone's auxiliary
+// image), as GainMap::readJpeg() gives a JPEG's (D-183). `systemPath`: the file, where the system decodes its images (D-186).
+std::shared_ptr<const GainMap> readHeifGainMap(const QByteArray &bytes, const QString &systemPath, GainMap::Problem *problem);
 bool decodeHeifSequence(QByteArray bytes, qint64 maxPixels, Decoded *out, QString *error,
                         std::unique_ptr<FrameReader> *frames);
 
@@ -348,11 +351,19 @@ bool decodeHeifSequence(QByteArray bytes, qint64 maxPixels, Decoded *out, QStrin
 // through its own plugin only.
 bool decodeWithQt(const QString &path, const Format *format, qint64 maxPixels, Decoded *out, QString *error);
 
-// codecs.cpp: libjxl, libwebp and Softimage PIC (D-45), which parse the file from memory; APNG
-// is handed to apng.cpp. For a `thumbnail`, a WebP still is read without the animation decoder (D-176).
+// codecs.cpp: libwebp and Softimage PIC (D-45), which parse the file from memory; JPEG XL is handed to
+// jxl.cpp, APNG to apng.cpp. For a thumbnail, a WebP still is read without the animation decoder (D-176).
 bool codecAvailable(Decoder decoder);
 bool decodeCodec(Decoder decoder, QByteArray bytes, qint64 maxPixels, Decoded *out, QString *error,
-                 std::unique_ptr<FrameReader> *frames, bool thumbnail = false);
+                 std::unique_ptr<FrameReader> *frames, const DecodeOptions &options);
+
+// jxl.cpp: JPEG XL through libjxl, with `gainMap` the still's own gain map too (D-183).
+bool decodeJxl(QByteArray bytes, qint64 maxPixels, Decoded *out, QString *error, std::unique_ptr<FrameReader> *frames, bool gainMap);
+// The limit of pixels for an image that comes in two versions, which take twice the memory (D-183).
+inline qint64 maxPixelsOfTwo(qint64 maxPixels)
+{
+    return maxPixels / 4 * 3;
+}
 
 // jpeg.cpp: a CMYK JPEG with a CMYK ICC profile, its ink read through libjpeg-turbo (OpenImageIO
 // converts CMYK to RGB itself, without the profile; D-100).

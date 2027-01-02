@@ -1,6 +1,7 @@
 // The operating system's decoders (decision D-39): HEIC/HEIF through ImageIO on macOS and WIC
-// on Windows, whose HEVC decoders are licensed with the system. ImageViewer ships no HEVC
-// decoder; where the system has none, the message says how to add one.
+// on Windows, whose HEVC decoders are licensed with the system, and the samples of a HEIC's gain
+// map (D-186). ImageViewer ships no HEVC decoder; where the system has none, the message says how
+// to add one.
 #include "decoders.h"
 
 #include <QCoreApplication>
@@ -47,6 +48,14 @@ int intProperty(CFDictionaryRef properties, CFStringRef key, int fallback)
     return value;
 }
 
+CfPtr<CGImageSourceRef> openSource(const QString &path)
+{
+    const QByteArray name = QFile::encodeName(path);
+    const auto url = owned(CFURLCreateFromFileSystemRepresentation(kCFAllocatorDefault, reinterpret_cast<const UInt8 *>(name.constData()),
+                                                                   name.size(), false));
+    return owned(url ? CGImageSourceCreateWithURL(url.get(), nullptr) : nullptr);
+}
+
 QString cfString(CFStringRef string)
 {
     if (!string)
@@ -81,6 +90,67 @@ bool isMissingCodec(HRESULT result)
 {
     return result == WINCODEC_ERR_COMPONENTNOTFOUND || result == WINCODEC_ERR_UNSUPPORTEDOPERATION
            || result == HRESULT(0xC00D5212L); // MF_E_TOPO_CODEC_NOT_FOUND: the HEVC extension is missing
+}
+
+HRESULT openFrame(IWICImagingFactory *factory, const QString &path, IWICBitmapFrameDecode **frame)
+{
+    ComPtr<IWICBitmapDecoder> decoder;
+    const HRESULT result = factory->CreateDecoderFromFilename(reinterpret_cast<LPCWSTR>(path.utf16()), nullptr, GENERIC_READ,
+                                                              WICDecodeMetadataCacheOnDemand, &decoder);
+    return SUCCEEDED(result) ? decoder->GetFrame(0, frame) : result;
+}
+
+// From wincodec.h of the SDK 10.0.26100 as serviced in 2025, declared here so that any SDK builds them: the frames linked to
+// another (IWICBitmapFrameChainReader, whose chain 7 holds the gain map), and the pixel formats of a gain map's samples.
+struct __declspec(uuid("0c599495-a120-4222-9130-a8c29410bd0b")) FrameChainReader : IUnknown {
+    virtual HRESULT STDMETHODCALLTYPE GetChainedFrameCount(int chain, UINT *count) = 0;
+    virtual HRESULT STDMETHODCALLTYPE GetChainedFrame(int chain, UINT index, IWICBitmapFrameDecode **frame) = 0;
+};
+constexpr int kGainMapChain = 7;
+constexpr GUID kGain8{0xa884022a, 0xaf13, 0x4c16, {0xb7, 0x46, 0x61, 0x9b, 0xf6, 0x18, 0xb8, 0x78}};
+constexpr GUID kGainRgb24{0xa5022b24, 0x7109, 0x443b, {0x99, 0x48, 0x25, 0xb6, 0xed, 0x8f, 0x39, 0xfd}};
+constexpr GUID kGainBgr32{0x837d6738, 0x208a, 0x43e0, {0x89, 0x95, 0x79, 0xab, 0x74, 0x40, 0x74, 0x02}};
+
+// A gain map's frame, its samples as they are stored.
+HRESULT copyGainMap(IWICImagingFactory *factory, IWICBitmapSource *frame, GainMap *map)
+{
+    WICPixelFormatGUID format{};
+    UINT width = 0, height = 0;
+    HRESULT result = frame->GetPixelFormat(&format);
+    if (SUCCEEDED(result))
+        result = frame->GetSize(&width, &height);
+    if (FAILED(result))
+        return result;
+    if (qint64(width) * height != qint64(map->width) * map->height) // the size that was checked; turned at most
+        return WINCODEC_ERR_INVALIDPARAMETER;
+    const bool gray = format == kGain8 || format == GUID_WICPixelFormat8bppGray;
+    const bool bgr = format == kGainBgr32 || format == GUID_WICPixelFormat32bppBGR || format == GUID_WICPixelFormat24bppBGR;
+    const UINT pixel = gray ? 1 : format == kGainBgr32 || format == GUID_WICPixelFormat32bppBGR ? 4 : 3;
+    ComPtr<IWICBitmapSource> source(frame);
+    if (!gray && !bgr && format != kGainRgb24 && format != GUID_WICPixelFormat24bppRGB) {
+        result = WICConvertBitmapSource(GUID_WICPixelFormat24bppRGB, frame, &source);
+        if (FAILED(result))
+            return result;
+    }
+    const UINT stride = width * pixel;
+    const std::size_t count = std::size_t(width) * height;
+    if (quint64(stride) * height > 0xFFFFFFFFull) // CopyPixels counts in 32 bits
+        return WINCODEC_ERR_IMAGESIZEOUTOFRANGE;
+    std::unique_ptr<unsigned char[]> samples(new unsigned char[count * pixel]);
+    result = source->CopyPixels(nullptr, stride, UINT(stride * height), samples.get());
+    if (FAILED(result))
+        return result;
+    for (std::size_t i = 0; bgr && i < count; ++i) {
+        const unsigned char *from = samples.get() + i * pixel;
+        const unsigned char rgb[3] = {from[2], from[1], from[0]};
+        std::memcpy(samples.get() + i * 3, rgb, 3);
+    }
+    map->width = int(width);
+    map->height = int(height);
+    map->channels = gray ? 1 : 3;
+    map->sampleBytes = 1;
+    map->samples = std::move(samples);
+    return S_OK;
 }
 #endif
 
@@ -119,10 +189,7 @@ bool decodeSystemHeic(const QString &path, qint64 maxPixels, Decoded *out, QStri
 #if defined(Q_OS_MACOS)
     // ImageIO decodes; ColorSync converts into a float context in extended linear sRGB, which
     // is the working space itself (D-10): the colour conversion of the pipeline is identity.
-    const QByteArray name = QFile::encodeName(path);
-    const auto url = owned(CFURLCreateFromFileSystemRepresentation(kCFAllocatorDefault, reinterpret_cast<const UInt8 *>(name.constData()),
-                                                                   name.size(), false));
-    const auto source = owned(url ? CGImageSourceCreateWithURL(url.get(), nullptr) : nullptr);
+    const auto source = openSource(path);
     if (!source || CGImageSourceGetCount(source.get()) < 1) {
         *error = damaged("HEIC");
         return false;
@@ -178,12 +245,8 @@ bool decodeSystemHeic(const QString &path, qint64 maxPixels, Decoded *out, QStri
         *error = missingHevcMessage();
         return false;
     }
-    ComPtr<IWICBitmapDecoder> decoder;
     ComPtr<IWICBitmapFrameDecode> frame;
-    HRESULT result = factory->CreateDecoderFromFilename(reinterpret_cast<LPCWSTR>(path.utf16()), nullptr, GENERIC_READ,
-                                                        WICDecodeMetadataCacheOnDemand, &decoder);
-    if (SUCCEEDED(result))
-        result = decoder->GetFrame(0, &frame);
+    HRESULT result = openFrame(factory.Get(), path, &frame);
     UINT width = 0, height = 0;
     if (SUCCEEDED(result))
         result = frame->GetSize(&width, &height);
@@ -277,5 +340,89 @@ bool decodeSystemHeic(const QString &path, qint64 maxPixels, Decoded *out, QStri
     Q_UNUSED(out);
     *error = missingHevcMessage();
     return false;
+#endif
+}
+
+GainMap::Problem readSystemGainMap(const QString &path, bool apples, GainMap *map)
+{
+#if defined(Q_OS_MACOS)
+    const auto source = openSource(path);
+    if (!source)
+        return GainMap::Problem::Image;
+    // The kind the metadata is of; an iPhone's file may say both of the same map, and macOS 14 reads only Apple's.
+    CFDictionaryRef found = nullptr;
+    if (map->type == GainMap::Type::Iso)
+        if (__builtin_available(macOS 15.0, *))
+            found = CGImageSourceCopyAuxiliaryDataInfoAtIndex(source.get(), 0, kCGImageAuxiliaryDataTypeISOGainMap);
+    if (!found && apples)
+        found = CGImageSourceCopyAuxiliaryDataInfoAtIndex(source.get(), 0, kCGImageAuxiliaryDataTypeHDRGainMap);
+    const auto info = owned(found);
+    if (!info)
+        return apples ? GainMap::Problem::Image : GainMap::Problem::Unsupported;
+    const auto data = static_cast<CFDataRef>(CFDictionaryGetValue(info.get(), kCGImageAuxiliaryDataInfoData));
+    const auto layout = static_cast<CFDictionaryRef>(CFDictionaryGetValue(info.get(), kCGImageAuxiliaryDataInfoDataDescription));
+    if (!data || CFGetTypeID(data) != CFDataGetTypeID() || !layout || CFGetTypeID(layout) != CFDictionaryGetTypeID())
+        return GainMap::Problem::Image;
+    const int width = intProperty(layout, kCGImagePropertyWidth, 0), height = intProperty(layout, kCGImagePropertyHeight, 0);
+    const int stride = intProperty(layout, kCGImagePropertyBytesPerRow, 0), format = intProperty(layout, kCGImagePropertyPixelFormat, 0);
+    constexpr int kGray8 = 0x4C303038, kBgra8 = 0x42475241; // CoreVideo's L008 and BGRA
+    const int pixel = format == kGray8 ? 1 : 4;
+    if (format != kGray8 && format != kBgra8) {
+        qWarning("ImageViewer: ImageIO gives the gain map as 0x%08x, which is not read", unsigned(format));
+        return GainMap::Problem::Unsupported;
+    }
+    if (width <= 0 || height <= 0 || qint64(width) * height != qint64(map->width) * map->height // the size that was checked
+        || stride < qint64(width) * pixel || CFDataGetLength(data) < qint64(stride) * (height - 1) + qint64(width) * pixel)
+        return GainMap::Problem::Image;
+    map->width = width;
+    map->height = height;
+    map->channels = pixel == 1 ? 1 : 3;
+    map->sampleBytes = 1;
+    map->samples.reset(new unsigned char[std::size_t(map->bytes())]);
+    for (int y = 0; y < height; ++y) {
+        const unsigned char *from = CFDataGetBytePtr(data) + qint64(y) * stride;
+        unsigned char *to = map->samples.get() + qint64(y) * width * map->channels;
+        if (pixel == 1)
+            std::memcpy(to, from, std::size_t(width));
+        for (int x = 0; pixel == 4 && x < width; ++x)
+            for (int c = 0; c < 3; ++c)
+                to[3 * x + c] = from[4 * x + 2 - c];
+    }
+    return GainMap::Problem::None;
+#elif defined(Q_OS_WIN)
+    ComScope com;
+    const ComPtr<IWICImagingFactory> factory = imagingFactory();
+    ComPtr<IWICBitmapFrameDecode> frame, gainMap;
+    if (!factory || FAILED(openFrame(factory.Get(), path, &frame)))
+        return GainMap::Problem::Image;
+    // Newer systems give the map as a frame of its own...
+    ComPtr<FrameChainReader> chains;
+    UINT count = 0;
+    if (SUCCEEDED(frame.As(&chains)) && SUCCEEDED(chains->GetChainedFrameCount(kGainMapChain, &count)) && count > 0
+        && SUCCEEDED(chains->GetChainedFrame(kGainMapChain, 0, &gainMap)) && SUCCEEDED(copyGainMap(factory.Get(), gainMap.Get(), map)))
+        return GainMap::Problem::None;
+    // ...older ones an iPhone's as another way to read the image.
+    ComPtr<IWICBitmapSourceTransform> transform;
+    WICPixelFormatGUID format = kGain8;
+    UINT width = UINT(map->width), height = UINT(map->height), fullWidth = 0, fullHeight = 0;
+    if (!apples || FAILED(frame.As(&transform)) || FAILED(transform->GetClosestPixelFormat(&format)) || format != kGain8)
+        return GainMap::Problem::Unsupported;
+    if (FAILED(frame->GetSize(&fullWidth, &fullHeight)) || FAILED(transform->GetClosestSize(&width, &height)) || width == 0 || height == 0
+        || width > fullWidth || height > fullHeight || quint64(width) * height > 0xFFFFFFFFull)
+        return GainMap::Problem::Image;
+    std::unique_ptr<unsigned char[]> samples(new unsigned char[std::size_t(width) * height]);
+    if (FAILED(transform->CopyPixels(nullptr, width, height, &format, WICBitmapTransformRotate0, width, width * height, samples.get())))
+        return GainMap::Problem::Image;
+    map->width = int(width);
+    map->height = int(height);
+    map->channels = 1;
+    map->sampleBytes = 1;
+    map->samples = std::move(samples);
+    return GainMap::Problem::None;
+#else
+    Q_UNUSED(path);
+    Q_UNUSED(apples);
+    Q_UNUSED(map);
+    return GainMap::Problem::Unsupported;
 #endif
 }

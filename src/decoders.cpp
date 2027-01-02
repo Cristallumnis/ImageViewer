@@ -33,7 +33,7 @@ bool decodeWith(Decoder decoder, const QString &path, const Format *format, qint
         QByteArray bytes;
         if (!readWholeFile(path, &bytes, error))
             return false;
-        return decodeCodec(decoder, std::move(bytes), maxPixels, out, error, frames, options.preview);
+        return decodeCodec(decoder, std::move(bytes), maxPixels, out, error, frames, options);
     }
     case Decoder::Heif: {
         QByteArray bytes;
@@ -254,7 +254,7 @@ bool readWholeFile(const QString &path, QByteArray *bytes, QString *error)
 
 namespace {
 
-// The gain map of a file in one of the formats that have them here (D-183); `head` is its beginning.
+// The gain map of a JPEG, AVIF or HEIC file (D-183, D-186), whose back ends do not read it; `head` is its beginning.
 std::shared_ptr<const GainMap> readGainMap(const Format &format, QByteArrayView head, const QString &path, GainMap::Problem *problem)
 {
     try {
@@ -264,8 +264,9 @@ std::shared_ptr<const GainMap> readGainMap(const Format &format, QByteArrayView 
         }
         QByteArray bytes;
         QString ignored; // the image's own reading says it
-        if (std::strcmp(format.id, "avif") == 0 && head.contains("tmap") && readWholeFile(path, &bytes, &ignored))
-            return readHeifGainMap(bytes, problem);
+        const bool heic = std::strcmp(format.id, "heic") == 0;
+        if ((heic || (std::strcmp(format.id, "avif") == 0 && head.contains("tmap"))) && readWholeFile(path, &bytes, &ignored))
+            return readHeifGainMap(bytes, heic && isAvailable(format) ? path : QString(), problem);
     } catch (const std::bad_alloc &) {
         *problem = GainMap::Problem::Memory;
     }
@@ -306,7 +307,7 @@ bool decodeFile(const QString &path, qint64 maxPixels, Decoded *out, QString *er
     if (options.gainMap && format)
         gainMap = readGainMap(*format, head, path, &gainMapProblem);
     if (gainMap)
-        maxPixels = maxPixels / 4 * 3;
+        maxPixels = maxPixelsOfTwo(maxPixels);
     QString firstError;
     for (Decoder decoder : std::as_const(order)) {
         *out = Decoded(); // nothing from a failed attempt may leak into the next one
@@ -314,8 +315,16 @@ bool decodeFile(const QString &path, qint64 maxPixels, Decoded *out, QString *er
             frames->reset();
         QString why;
         if (decodeWith(decoder, path, format, maxPixels, out, &why, frames, options)) {
-            out->gainMap = std::move(gainMap);
-            out->gainMapProblem = gainMapProblem;
+            // A system that turned only one of the two would have the map lie across the image (D-186).
+            if (gainMap && decoder == Decoder::System && out->width != out->height && gainMap->width != gainMap->height
+                && (out->width > out->height) != (gainMap->width > gainMap->height)) {
+                gainMap.reset();
+                gainMapProblem = GainMap::Problem::Image;
+            }
+            if (!out->gainMap && out->gainMapProblem == GainMap::Problem::None) { // the back end's own (JPEG XL)
+                out->gainMap = std::move(gainMap);
+                out->gainMapProblem = gainMapProblem;
+            }
             return true;
         }
         if (out->overLimit)

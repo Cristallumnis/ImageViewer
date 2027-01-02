@@ -1,11 +1,12 @@
 // AVIF image sequences through libheif's track API (libheif 1.23 or later; decision D-38), an AVIF grid's
-// tiles for a thumbnail (D-176) and an AVIF still's gain map (D-183).
+// tiles for a thumbnail (D-176), an AVIF still's gain map (D-183) and a HEIC's (D-186), whose pixels the system decodes.
 // Still AVIF images go through OpenImageIO; this reader plays the files whose "ftyp" box
 // names an image sequence ("avis"), as browsers do when a file has both. The colour of a
 // still image comes from libheif too: OpenImageIO reads no ICC profile from HEIF files.
 #include "decoders.h"
 
 #include <QThread>
+#include <QtEndian>
 
 #include <algorithm>
 #include <cstring>
@@ -499,60 +500,21 @@ bool readGainMapImage(const heif_image_handle *handle, GainMap *map)
     }
     return true;
 }
-#endif // IMAGEVIEWER_HEIF_SEQUENCES
+using HandlePtr = std::unique_ptr<heif_image_handle, decltype(&heif_image_handle_release)>;
 
-} // namespace
-
-bool describeHeifStill(QByteArrayView bytes, color::Descriptor *d)
+HandlePtr imageHandle(heif_context *context, heif_item_id item)
 {
-#ifdef IMAGEVIEWER_HAVE_LIBHEIF
-    // Only the boxes are parsed: nothing is decoded.
-    const std::unique_ptr<heif_context, decltype(&heif_context_free)> context(heif_context_alloc(), &heif_context_free);
-    return context
-           && heif_context_read_from_memory_without_copy(context.get(), bytes.data(), std::size_t(bytes.size()), nullptr).code
-                  == heif_error_Ok
-           && describeHandle(context.get(), d);
-#else
-    Q_UNUSED(bytes);
-    Q_UNUSED(d);
-    return false;
-#endif
+    heif_image_handle *raw = nullptr;
+    const bool ok = heif_context_get_image_handle(context, item, &raw).code == heif_error_Ok;
+    return HandlePtr(ok ? raw : nullptr, heif_image_handle_release);
 }
 
-bool openHeifTiles(QByteArray bytes, int side, qint64 maxPixels, Decoded *out)
+// The gain map of a tone-mapped item (`tmap`, ISO 21496-1) made from the file's image and offered before it, its
+// metadata read into `map`; 0 without one, or with *problem set.
+heif_item_id toneMappedItem(heif_context *context, heif_item_id primary, const QByteArray &bytes, GainMap *map,
+                            GainMap::Problem *problem)
 {
-#ifdef IMAGEVIEWER_HEIF_SEQUENCES
-    out->pieces = HeifTiles::open(std::move(bytes), side, maxPixels, out);
-    return out->pieces != nullptr;
-#else
-    Q_UNUSED(bytes);
-    Q_UNUSED(side);
-    Q_UNUSED(maxPixels);
-    Q_UNUSED(out);
-    return false;
-#endif
-}
-
-std::shared_ptr<const GainMap> readHeifGainMap(const QByteArray &bytes, GainMap::Problem *problem)
-{
-    *problem = GainMap::Problem::None;
-#ifdef IMAGEVIEWER_HEIF_SEQUENCES
     constexpr quint32 kToneMapped = heif_fourcc('t', 'm', 'a', 'p'), kInputs = heif_fourcc('d', 'i', 'm', 'g');
-    // The brand is what tells a reader that the item is there to be used (ISO 21496-1 in HEIF, libavif alike).
-    if (heif_has_compatible_brand(reinterpret_cast<const uint8_t *>(bytes.constData()), int(std::min<qsizetype>(bytes.size(), 4096)), "tmap") != 1)
-        return nullptr;
-    const std::unique_ptr<heif_context, decltype(&heif_context_free)> owner(heif_context_alloc(), &heif_context_free);
-    heif_context *const context = owner.get();
-    heif_item_id primary = 0;
-    if (!context
-        || heif_context_read_from_memory_without_copy(context, bytes.constData(), std::size_t(bytes.size()), nullptr).code != heif_error_Ok
-        || heif_context_get_primary_image_ID(context, &primary).code != heif_error_Ok)
-        return nullptr;
-    const auto handleOf = [context](heif_item_id item) {
-        heif_image_handle *raw = nullptr;
-        const bool ok = heif_context_get_image_handle(context, item, &raw).code == heif_error_Ok;
-        return std::unique_ptr<heif_image_handle, decltype(&heif_image_handle_release)>(ok ? raw : nullptr, heif_image_handle_release);
-    };
     // Whether the item stands before the image itself among its alternatives: the file's own preference.
     const auto preferred = [context, primary](heif_item_id item) {
         int count = 0;
@@ -591,40 +553,165 @@ std::shared_ptr<const GainMap> readHeifGainMap(const QByteArray &bytes, GainMap:
             size = 0;
         const QByteArray metadata(reinterpret_cast<const char *>(data), qsizetype(size));
         heif_release_item_data(context, &data);
-        auto map = std::make_shared<GainMap>();
         bool unsupported = metadata.size() > 1 && metadata.front() != 0; // the item's own version, then ISO 21496-1's block
-        if (unsupported || !GainMap::parseIso(QByteArrayView(metadata).sliced(std::min<qsizetype>(metadata.size(), 1)), map.get(), &unsupported)) {
+        if (unsupported || !GainMap::parseIso(QByteArrayView(metadata).sliced(std::min<qsizetype>(metadata.size(), 1)), map, &unsupported)) {
             *problem = unsupported ? GainMap::Problem::Unsupported : GainMap::Problem::Metadata;
-            return nullptr;
+            return 0;
         }
         if (!map->inBasePrimaries)
             map->alternateColour = GainMap::itemColour(bytes, item);
-        const auto image = handleOf(primary), handle = handleOf(gainMapItem);
-        heif_colorspace space = heif_colorspace_undefined;
-        heif_chroma chroma = heif_chroma_undefined;
-        const int bits = handle ? heif_image_handle_get_luma_bits_per_pixel(handle.get()) : 0;
-        if (!image || !handle || bits < 8 || bits > 16
-            || heif_image_handle_get_preferred_decoding_colorspace(handle.get(), &space, &chroma).code != heif_error_Ok) {
-            *problem = GainMap::Problem::Image;
-            return nullptr;
-        }
-        map->width = heif_image_handle_get_width(handle.get());
-        map->height = heif_image_handle_get_height(handle.get());
-        map->channels = space == heif_colorspace_monochrome ? 1 : 3;
-        map->sampleBytes = bits > 8 ? 2 : 1;
-        *problem = map->oversize(qint64(heif_image_handle_get_width(image.get())) * heif_image_handle_get_height(image.get()));
-        if (*problem != GainMap::Problem::None)
-            return nullptr;
-        if (!readGainMapImage(handle.get(), map.get())) {
-            *problem = GainMap::Problem::Image;
-            return nullptr;
-        }
-        return map;
+        return gainMapItem;
     }
+    return 0;
+}
+
+// The gain map an iPhone stores beside an image, as an auxiliary one; 0 without one.
+heif_item_id appleGainMapItem(const heif_image_handle *image)
+{
+    constexpr int kOthers = LIBHEIF_AUX_IMAGE_FILTER_OMIT_ALPHA | LIBHEIF_AUX_IMAGE_FILTER_OMIT_DEPTH;
+    std::vector<heif_item_id> items(std::size_t(std::max(heif_image_handle_get_number_of_auxiliary_images(image, kOthers), 0)));
+    items.resize(std::size_t(std::max(heif_image_handle_get_list_of_auxiliary_image_IDs(image, kOthers, items.data(), int(items.size())), 0)));
+    for (const heif_item_id item : items) {
+        heif_image_handle *raw = nullptr;
+        if (heif_image_handle_get_auxiliary_image_handle(image, item, &raw).code != heif_error_Ok)
+            continue;
+        const HandlePtr handle(raw, heif_image_handle_release);
+        const char *type = nullptr;
+        if (heif_image_handle_get_auxiliary_type(raw, &type).code != heif_error_Ok || !type)
+            continue;
+        const bool found = std::strcmp(type, "urn:com:apple:photo:2020:aux:hdrgainmap") == 0;
+        heif_image_handle_release_auxiliary_type(raw, &type);
+        if (found)
+            return item;
+    }
+    return 0;
+}
+
+// What an image's metadata item of a type holds: an XMP packet ("mime"), or the TIFF of an "Exif" one.
+QByteArray metadataOf(const heif_image_handle *image, const char *type)
+{
+    constexpr std::size_t kLongest = std::size_t(1) << 24;
+    std::vector<heif_item_id> blocks(std::size_t(std::max(heif_image_handle_get_number_of_metadata_blocks(image, type), 0)));
+    blocks.resize(std::size_t(std::max(heif_image_handle_get_list_of_metadata_block_IDs(image, type, blocks.data(), int(blocks.size())), 0)));
+    const bool exif = std::strcmp(type, "Exif") == 0;
+    for (const heif_item_id block : blocks) {
+        const std::size_t size = heif_image_handle_get_metadata_size(image, block);
+        const char *content = heif_image_handle_get_metadata_content_type(image, block);
+        if (size == 0 || size > kLongest || (!exif && std::strcmp(content ? content : "", "application/rdf+xml") != 0))
+            continue;
+        QByteArray data(qsizetype(size), Qt::Uninitialized);
+        if (heif_image_handle_get_metadata(image, block, data.data()).code != heif_error_Ok)
+            continue;
+        if (!exif)
+            return data;
+        if (data.size() > 4) // where the TIFF starts, after these four bytes
+            return data.sliced(4 + qsizetype(std::min<quint64>(qFromBigEndian<quint32>(data.constData()), quint64(data.size() - 4))));
+    }
+    return {};
+}
+
+// Apple's metadata: the map's own XMP and, for the headroom that older iPhones leave out of it, the maker notes of the image.
+bool readAppleMetadata(const heif_image_handle *image, const heif_image_handle *gainMap, GainMap *map)
+{
+    bool isGainMap = false;
+    if (!gainMap || !GainMap::parseXmp(metadataOf(gainMap, "mime"), map, &isGainMap) || !isGainMap)
+        return false;
+    return map->type != GainMap::Type::Apple || map->max[0] > 0.0f || map->setAppleHeadroom(metadataOf(image, "Exif"));
+}
+#endif // IMAGEVIEWER_HEIF_SEQUENCES
+
+} // namespace
+
+bool describeHeifStill(QByteArrayView bytes, color::Descriptor *d)
+{
+#ifdef IMAGEVIEWER_HAVE_LIBHEIF
+    // Only the boxes are parsed: nothing is decoded.
+    const std::unique_ptr<heif_context, decltype(&heif_context_free)> context(heif_context_alloc(), &heif_context_free);
+    return context
+           && heif_context_read_from_memory_without_copy(context.get(), bytes.data(), std::size_t(bytes.size()), nullptr).code
+                  == heif_error_Ok
+           && describeHandle(context.get(), d);
 #else
     Q_UNUSED(bytes);
+    Q_UNUSED(d);
+    return false;
 #endif
+}
+
+bool openHeifTiles(QByteArray bytes, int side, qint64 maxPixels, Decoded *out)
+{
+#ifdef IMAGEVIEWER_HEIF_SEQUENCES
+    out->pieces = HeifTiles::open(std::move(bytes), side, maxPixels, out);
+    return out->pieces != nullptr;
+#else
+    Q_UNUSED(bytes);
+    Q_UNUSED(side);
+    Q_UNUSED(maxPixels);
+    Q_UNUSED(out);
+    return false;
+#endif
+}
+
+std::shared_ptr<const GainMap> readHeifGainMap(const QByteArray &bytes, const QString &systemPath, GainMap::Problem *problem)
+{
+    *problem = GainMap::Problem::None;
+#ifdef IMAGEVIEWER_HEIF_SEQUENCES
+    const std::unique_ptr<heif_context, decltype(&heif_context_free)> owner(heif_context_alloc(), &heif_context_free);
+    heif_context *const context = owner.get();
+    heif_item_id primary = 0;
+    if (!context
+        || heif_context_read_from_memory_without_copy(context, bytes.constData(), std::size_t(bytes.size()), nullptr).code != heif_error_Ok
+        || heif_context_get_primary_image_ID(context, &primary).code != heif_error_Ok)
+        return nullptr;
+    const HandlePtr image = imageHandle(context, primary);
+    if (!image)
+        return nullptr;
+    auto map = std::make_shared<GainMap>();
+    heif_item_id item = 0;
+    // The brand is what tells a reader that the item is there to be used (ISO 21496-1 in HEIF, libavif alike).
+    if (heif_has_compatible_brand(reinterpret_cast<const uint8_t *>(bytes.constData()), int(std::min<qsizetype>(bytes.size(), 4096)), "tmap") == 1)
+        item = toneMappedItem(context, primary, bytes, map.get(), problem);
+    const heif_item_id apples = appleGainMapItem(image.get());
+    if (item == 0 && apples != 0) { // also where the other's metadata is newer than ours
+        item = apples;
+        map = std::make_shared<GainMap>();
+        const bool read = readAppleMetadata(image.get(), imageHandle(context, apples).get(), map.get());
+        *problem = read ? GainMap::Problem::None : GainMap::Problem::Metadata;
+    }
+    if (item == 0 || *problem != GainMap::Problem::None)
+        return nullptr;
+    const HandlePtr handle = imageHandle(context, item);
+    heif_colorspace space = heif_colorspace_undefined;
+    heif_chroma chroma = heif_chroma_undefined;
+    const int bits = handle ? heif_image_handle_get_luma_bits_per_pixel(handle.get()) : 0;
+    if (!handle || bits < 8 || bits > 16
+        || heif_image_handle_get_preferred_decoding_colorspace(handle.get(), &space, &chroma).code != heif_error_Ok) {
+        *problem = GainMap::Problem::Image;
+        return nullptr;
+    }
+    map->width = heif_image_handle_get_width(handle.get());
+    map->height = heif_image_handle_get_height(handle.get());
+    map->channels = space == heif_colorspace_monochrome ? 1 : 3;
+    map->sampleBytes = bits > 8 ? 2 : 1;
+    *problem = map->oversize(qint64(heif_image_handle_get_width(image.get())) * heif_image_handle_get_height(image.get()));
+    if (*problem != GainMap::Problem::None)
+        return nullptr;
+    if (!systemPath.isEmpty()) {
+        // The system gives the image in linear light of its own choice of primaries (ImageIO), not in the file's.
+        if (color::Descriptor base; map->inBasePrimaries && describeHandle(context, &base)) {
+            map->inBasePrimaries = false;
+            map->alternateColour = base;
+        }
+        *problem = readSystemGainMap(systemPath, item == apples, map.get());
+    } else if (!readGainMapImage(handle.get(), map.get())) {
+        *problem = GainMap::Problem::Image;
+    }
+    return *problem == GainMap::Problem::None ? map : nullptr;
+#else
+    Q_UNUSED(bytes);
+    Q_UNUSED(systemPath);
     return nullptr;
+#endif
 }
 
 bool heifSequencesAvailable()

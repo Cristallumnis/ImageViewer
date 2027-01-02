@@ -440,6 +440,14 @@ std::optional<float> GainMap::appleHeadroom(QByteArrayView tiff)
     return float(std::clamp(stops, 0.0, 16.0));
 }
 
+bool GainMap::setAppleHeadroom(QByteArrayView tiff)
+{
+    const std::optional<float> headroom = appleHeadroom(tiff);
+    max.fill(headroom.value_or(0.0f));
+    alternateHeadroom = headroom.value_or(0.0f);
+    return headroom.has_value();
+}
+
 std::optional<color::Descriptor> GainMap::itemColour(QByteArrayView file, quint32 item)
 {
     Bytes in{file};
@@ -571,12 +579,8 @@ std::shared_ptr<const GainMap> GainMap::readJpeg(QIODevice &file, Problem *probl
             ok = parseXmp(second.xmp, map.get(), &isGainMap);
         if (!isGainMap)
             continue;
-        if (ok && map->type == Type::Apple && !(map->max[0] > 0.0f)) {
-            const std::optional<float> headroom = appleHeadroom(header.exif);
-            ok = headroom.has_value();
-            map->max.fill(headroom.value_or(0.0f));
-            map->alternateHeadroom = headroom.value_or(0.0f);
-        }
+        if (ok && map->type == Type::Apple && !(map->max[0] > 0.0f))
+            ok = map->setAppleHeadroom(header.exif);
         if (!ok) {
             *problem = unsupported ? Problem::Unsupported : Problem::Metadata;
             return nullptr;

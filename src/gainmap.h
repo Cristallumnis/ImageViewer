@@ -1,8 +1,8 @@
 // Gain maps (O1, D-183): a second, usually smaller image in the file that says, pixel by pixel, how much
 // brighter (or darker) the image's other version is, so that one file serves SDR and HDR displays. Three
 // kinds of metadata describe it, all read here from untrusted bytes, every read within its block:
-// ISO 21496-1 (JPEG and AVIF), Adobe's XMP (hdrgm, which Ultra HDR JPEG files carry) and Apple's (an
-// iPhone's JPEG). The map's own pixels come from the libraries that decode the formats (jpeg.cpp, heif.cpp).
+// ISO 21496-1 (JPEG, AVIF, HEIC and JPEG XL), Adobe's XMP (hdrgm, which Ultra HDR JPEG files carry) and Apple's (an
+// iPhone's JPEG and HEIC). The map's own pixels come from what decodes the formats (jpeg.cpp, heif.cpp, syscodecs.cpp, jxl.cpp).
 //
 // An image that has one is kept in two versions (image.h): the base, as the file stores it, and the
 // alternate, the map applied in full (GainMapApplier, while the image is converted: convert.cpp). What a
@@ -56,6 +56,8 @@ struct GainMap {
     static bool parseXmp(QByteArrayView xmp, GainMap *out, bool *isGainMap);
     // Apple's headroom in stops from the maker notes of an EXIF block (TIFF header first).
     static std::optional<float> appleHeadroom(QByteArrayView tiff);
+    // Takes it for this map, whose XMP does not give it; false without one there either.
+    bool setAppleHeadroom(QByteArrayView tiff);
     // The colour the `colr` box of an ISOBMFF item names (an AVIF's tone-mapped item, which libheif gives no
     // access to): its nclx code points, else its ICC profile; nullopt: none, or a damaged file.
     static std::optional<color::Descriptor> itemColour(QByteArrayView file, quint32 item);
