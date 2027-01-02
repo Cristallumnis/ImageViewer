@@ -86,8 +86,9 @@ ITEMS = {  # the context menu's groups, in its order and its words (D-137), but 
              "Slideshow"],
     "Image": ["Rotate Left", "Rotate Right", "missing value", "Flip Horizontally", "Flip Vertically"],
     "Color & HDR": ["Increase Exposure (+½ EV)", "Decrease Exposure (−½ EV)", "Reset Exposure",
-                    "Tone Mapping (BT.2390)", "missing value", "Highlight Altered Pixels", "False Color", "Gamut Warning",
-                    "Warning Gamut", "Waveform", "missing value", "Color Picker"],  # the HDR quality checks (D-169, D-172)
+                    "Tone Mapping (BT.2390)", "HDR Gain Map", "missing value", "Highlight Altered Pixels", "False Color",
+                    "Gamut Warning", "Warning Gamut", "Waveform", "missing value",
+                    "Color Picker"],  # the gain maps (D-183), the HDR quality checks (D-169, D-172)
     "Jump to": ["First Image", "Last Image", "missing value", "Previous Image", "Next Image", "missing value", "Pause",
                 "Previous Frame", "Next Frame"],
     "Window": ["Minimize", "Fill", "Center", "Full Screen"],  # the owner's order (D-152)
@@ -100,7 +101,8 @@ if "--compare" in subprocess.run([exe, "--help"], capture_output=True, text=True
 # Keys the items show: the character and the modifiers as the accessibility API gives them
 # (0: ⌘; 8: no ⌘): the plain key wherever a command has one (the owner, D-158).
 KEYS = [("File", "Open…", "O", 8), ("View", "Gallery", "G", 8), ("Window", "Full Screen", "F", 8),
-        ("Window", "Minimize", "M", 8), ("Window", "Fill", "F", 0), ("Edit", "Copy Image", "C", 0)]
+        ("Window", "Minimize", "M", 8), ("Window", "Fill", "F", 0), ("Edit", "Copy Image", "C", 0),
+        ("Color & HDR", "HDR Gain Map", "D", 8)]
 
 
 def command_count(log_path, command):
