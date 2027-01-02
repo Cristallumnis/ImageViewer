@@ -14,6 +14,11 @@
 #include <cstring>
 #include <utility>
 
+#if defined(Q_OS_WIN)
+#include <qt_windows.h> // windows.h, with NOMINMAX, before the next one includes it
+#include <QtGui/private/qdxgihdrinfo_p.h> // the displays as DXGI sees them now (displaysChanged())
+#endif
+
 Q_LOGGING_CATEGORY(lcRender, "imageviewer.render")
 
 namespace {
@@ -427,11 +432,36 @@ void Renderer::releaseSwapChain()
     m_swapChainReady = false;
 }
 
+// Windows: whether the displays are no longer as Qt reads them (D-184). DXGI keeps what it found when its factory was
+// made, and Qt makes one, with the device: once HDR is switched on or off, or a display plugged in, it still gives
+// whether the display takes HDR and its peak as they were, and its swapchain follows that too, so only a new device
+// brings them up to date. SDR white is not among them: Qt asks Windows for it each time.
+bool Renderer::displaysChanged() const
+{
+#if defined(Q_OS_WIN)
+    if (m_rhi->backend() != QRhi::D3D11)
+        return false;
+    const auto *device = static_cast<const QRhiD3D11NativeHandles *>(m_rhi->nativeHandles());
+    // The same adapter, so that a display on another one, which the device never sees, is no change.
+    QDxgiHdrInfo now(LUID{device->adapterLuidLow, device->adapterLuidHigh}); // with a factory of its own
+    const bool hdr = now.isHdrCapable(m_window);
+    const auto peak = [](const QRhiSwapChainHdrInfo &info) { return info.limits.luminanceInNits.maxLuminance; };
+    return hdr != m_swapChain->isFormatSupported(QRhiSwapChain::HDRExtendedSrgbLinear)
+           || (hdr && peak(now.queryHdrInfo(m_window)) != peak(m_swapChain->hdrInfo()));
+#else
+    return false;
+#endif
+}
+
 void Renderer::refreshOutput()
 {
     if (!m_rhi || !m_swapChain)
         return;
-    if (chooseFormat() != int(m_swapChain->format())) {
+    if (displaysChanged()) {
+        qCInfo(lcRender) << "the displays changed: a new device";
+        delete m_pipeline; // render() then reports a lost device: the viewer builds it all again
+        m_pipeline = nullptr;
+    } else if (chooseFormat() != int(m_swapChain->format())) {
         destroySwapChainResources();
         if (!createSwapChainResources()) // render() then reports a lost device: the viewer builds it all again
             qCWarning(lcRender) << "cannot create the swapchain's pipeline for the new format";
@@ -783,7 +813,7 @@ void Renderer::uploadsEnded()
 
 Renderer::RenderResult Renderer::render(const Frame &frame)
 {
-    if (m_rhi && m_swapChain && !m_pipeline) // a new swapchain format left without a pipeline (refreshOutput())
+    if (m_rhi && m_swapChain && !m_pipeline) // left without a pipeline by refreshOutput()
         return RenderResult::DeviceLost;
     if (!m_rhi || !m_swapChain || !ensureSwapChain())
         return RenderResult::NotReady;

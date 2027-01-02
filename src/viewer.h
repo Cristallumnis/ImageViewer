@@ -164,6 +164,9 @@ protected:
     void mouseReleaseEvent(QMouseEvent *e) override;
     void mouseDoubleClickEvent(QMouseEvent *e) override;
     void wheelEvent(QWheelEvent *e) override;
+#if defined(Q_OS_WIN)
+    bool nativeEvent(const QByteArray &type, void *message, qintptr *result) override;
+#endif
 
 private:
     enum class Zone { None, Previous, Next }; // clickable window sides (D-31)
@@ -171,6 +174,7 @@ private:
     // viewer.cpp
     void initializeRenderer();
     void render();
+    void refreshOutput(); // the display, or what it shows, may have changed
     // windowstates.cpp: full screen and back with the image gliding (D-114), minimized and back.
     void toggleFullScreen();
     void leaveFullScreen(); // back to maximized or normal, whichever it was
