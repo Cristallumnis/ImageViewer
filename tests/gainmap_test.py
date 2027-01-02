@@ -1,7 +1,8 @@
 """Gain maps (O1, D-183) against an independent calculation: what the viewer shows of a file that has one.
 
 The files and their references come from tests/gainmap_corpus.py: each kind of metadata (Adobe's XMP, ISO
-21496-1, Apple's XMP and maker notes), one and three channels, an SDR and an HDR base, in JPEG and AVIF.
+21496-1, Apple's XMP and maker notes), one and three channels, an SDR and an HDR base, in JPEG, AVIF, JPEG XL and HEIC
+(D-186; where there is a decoder of HEVC, so in CI on macOS).
 Each is drawn by `ImageViewer --render`, which also compares the GPU with the CPU's own mix, and the result is
 compared here with the reference:
   - without --gain-map, the base as the file stores it, and so on every display the base is made for;
@@ -133,7 +134,14 @@ def check(case, path):
         failures.append(f"{name}: --info says {said[0]}, expected {case.kind}, {meta.base_headroom} to {meta.other_headroom}")
 
     # Off: the base on any display. On: the whole of the mix, from one end of it to the other.
-    compare(f"{name}, the base", render(path, *linear, "4096")[0], case.base)
+    base = render(path, *linear, "4096")[0]
+    if case.exact or base is None or base.shape != case.base.shape:
+        compare(f"{name}, the base", base, case.base)
+    else:  # within two steps of 8 bits; the map is then applied to what was decoded
+        steps = np.abs(corpus.srgb_encode(base) - corpus.srgb_encode(case.base)).max() * 255
+        if not steps <= 2:
+            failures.append(f"{name}, the base: {steps:.2f} steps of 8 bits away")
+        case.follow(base)
     low, high = sorted((meta.base_headroom, meta.other_headroom))
     headrooms = [4096.0, *(2 ** (low + (high - low) * part) for part in (0.15, 0.5, 0.85))]
     for headroom in headrooms:
@@ -210,6 +218,9 @@ try:
     if re.search(r"^gain map:", run("--info", files["avif-one-channel.avif"]).stdout, re.MULTILINE) is None and not os.environ.get("CI"):
         print("skip the AVIF files: this build's libheif gives no gain map")
         jobs = [job for job in jobs if not str(job[2]).endswith(".avif")]
+    if SYSTEM != "Darwin" and run("--info", files["heic-no-map.heic"]).returncode != 0:
+        print("skip the HEIC files: no decoder of HEVC here")
+        jobs = [job for job in jobs if not str(job[2]).endswith(".heic")]
     if "--compare " in run("--help").stdout:
         one, three = files["adobe-one-channel.jpg"], files["iso-three-channels.jpg"]
         jobs += [(check_comparison, *pair) for pair in ((one, three), (one, files["no-map.jpg"]), (files["no-map.jpg"], three))]

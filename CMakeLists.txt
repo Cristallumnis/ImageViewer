@@ -98,7 +98,7 @@ qt_add_executable(imageviewer
     src/renderer.h src/renderer.cpp src/offscreen.cpp
     src/image.h src/image.cpp src/convert.h src/convert.cpp src/gainmap.h src/gainmap.cpp
     src/formats.h src/formats.cpp
-    src/decoders.h src/decoders.cpp src/oiio.cpp src/qtimage.cpp src/codecs.cpp src/jpeg.cpp src/apng.cpp src/heif.cpp src/syscodecs.cpp src/worker.cpp src/svg.cpp
+    src/decoders.h src/decoders.cpp src/oiio.cpp src/qtimage.cpp src/codecs.cpp src/jxl.cpp src/jpeg.cpp src/apng.cpp src/heif.cpp src/syscodecs.cpp src/worker.cpp src/svg.cpp
     src/color.h src/color.cpp
     src/folder.h src/folder.cpp
     src/openwith.h src/openwith.cpp

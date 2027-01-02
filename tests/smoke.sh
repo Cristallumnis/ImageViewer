@@ -387,6 +387,7 @@ gain_map() { # file, kind, its largest gain and the two headrooms, the other ver
 gain_map gainmap-adobe.jpg Adobe 2.400 0.000 2.000 '4\.05[0-9]*' '-0\.0038[89][0-9]* 0\.0070[0-9]* 0\.0163[0-9]*'
 gain_map gainmap-iso.jpg 'ISO 21496-1' 2.400 0.250 2.000 '4\.05[0-9]*' '-0\.0038[89][0-9]* 0\.0070[0-9]* 0\.0163[0-9]*'
 gain_map gainmap-apple.jpg Apple 2.167 0.000 2.167 '3\.55[0-9]*' '0 0 0'
+gain_map gainmap-iso.jxl 'ISO 21496-1' 2.400 0.000 2.000 '4\.22[0-9]*' '-0\.0063[56][0-9]* 0\.0030[0-9]* 0\.022[45][0-9]*'
 if [ -z "${CI:-}" ] && ! "$exe" --formats 2>/dev/null | grep -Eq '^avifs \| .* \| yes \|'; then
     echo "skip gainmap-*.avif: this build's libheif is older than 1.23"
 else
@@ -523,6 +524,10 @@ elif [ "$heic_available" = yes ] && ! grep -Eq 'codec: +(ImageIO \(macOS\)|WIC \
     failures=$((failures + 1))
 else
     echo "ok   orange.heic: decoded by $(sed -n 's/^codec: *//p' <<<"$heic_out"), pixel within 0.02"
+    # An iPhone's gain map, its headroom in the maker notes (D-186); within what the decoders' rounding of the image moves.
+    if "$exe" --formats 2>/dev/null | grep -Eq '^avifs \| .* \| yes \|'; then
+        gain_map gainmap-apple.heic Apple 2.167 0.000 2.167 '4\.[23][0-9]*' '0\.02[2-5][0-9]* 0\.01[0-3][0-9]* 0\.00[2-4][0-9]*'
+    fi
 fi
 
 # Formats read by OpenImageIO and Qt, test files written by oiiotool, GraphicsMagick and

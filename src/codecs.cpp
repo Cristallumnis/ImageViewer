@@ -1,5 +1,5 @@
-// Back ends that parse the file from memory (decision D-38): libjxl (JPEG XL), libwebp (WebP,
-// its ICC profile and animation) and our Softimage PIC reader (D-45); APNG is in apng.cpp.
+// Back ends that parse the file from memory (decision D-38): libwebp (WebP, its ICC profile and
+// animation) and our Softimage PIC reader (D-45); JPEG XL is in jxl.cpp, APNG in apng.cpp.
 // Shared helpers are in decoders.cpp.
 #include "decoders.h"
 
@@ -10,335 +10,11 @@
 #include <cstring>
 #include <vector>
 
-#ifdef IMAGEVIEWER_HAVE_LIBJXL
-#include <jxl/decode.h>
-#include <jxl/decode_cxx.h>
-#include <jxl/thread_parallel_runner.h>
-#include <jxl/thread_parallel_runner_cxx.h>
-#include <jxl/version.h>
-#endif
 #ifdef IMAGEVIEWER_HAVE_LIBWEBP
 #include <webp/demux.h>
 #endif
 
 namespace {
-
-using color::Descriptor;
-using color::Transfer;
-
-#ifdef IMAGEVIEWER_HAVE_LIBJXL
-// libjxl 0.9 dropped the unused pixel-format argument of the colour queries.
-#if JPEGXL_NUMERIC_VERSION >= JPEGXL_COMPUTE_NUMERIC_VERSION(0, 9, 0)
-#define JXL_COLOR_ARGS(dec) (dec), JXL_COLOR_PROFILE_TARGET_DATA
-#else
-#define JXL_COLOR_ARGS(dec) (dec), nullptr, JXL_COLOR_PROFILE_TARGET_DATA
-#endif
-
-// JPEG XL's enumerated colour encoding (the CICP-like description of D-22).
-bool describeJxl(const JxlColorEncoding &e, Descriptor *d)
-{
-    if (e.color_space != JXL_COLOR_SPACE_RGB && e.color_space != JXL_COLOR_SPACE_GRAY)
-        return false;
-    color::Chromaticities c = color::kBt709;
-    QString primaries = QStringLiteral("BT.709");
-    if (e.color_space == JXL_COLOR_SPACE_RGB) {
-        switch (e.primaries) {
-        case JXL_PRIMARIES_SRGB: break;
-        case JXL_PRIMARIES_2100: c = color::kBt2020; primaries = QStringLiteral("BT.2020"); break;
-        case JXL_PRIMARIES_P3: c = color::kDisplayP3; primaries = QStringLiteral("P3"); break;
-        case JXL_PRIMARIES_CUSTOM:
-            c = {{e.primaries_red_xy[0], e.primaries_red_xy[1]}, {e.primaries_green_xy[0], e.primaries_green_xy[1]},
-                 {e.primaries_blue_xy[0], e.primaries_blue_xy[1]}, {0.3127, 0.3290}};
-            primaries = QCoreApplication::translate("Image", "custom primaries");
-            break;
-        default: return false;
-        }
-    }
-    switch (e.white_point) {
-    case JXL_WHITE_POINT_D65: c.w[0] = 0.3127; c.w[1] = 0.3290; break;
-    case JXL_WHITE_POINT_E: c.w[0] = c.w[1] = 1.0 / 3.0; break;
-    case JXL_WHITE_POINT_DCI: c.w[0] = 0.314; c.w[1] = 0.351; break;
-    case JXL_WHITE_POINT_CUSTOM: c.w[0] = e.white_point_xy[0]; c.w[1] = e.white_point_xy[1]; break;
-    default: return false;
-    }
-    if (!color::isUsable(c))
-        return false;
-    Transfer transfer = Transfer::Srgb;
-    float gamma = 2.2f;
-    switch (e.transfer_function) {
-    case JXL_TRANSFER_FUNCTION_709: transfer = Transfer::Bt1886; break; // decision D-12
-    case JXL_TRANSFER_FUNCTION_LINEAR: transfer = Transfer::Linear; break;
-    case JXL_TRANSFER_FUNCTION_SRGB: transfer = Transfer::Srgb; break;
-    case JXL_TRANSFER_FUNCTION_PQ: transfer = Transfer::Pq; break;
-    case JXL_TRANSFER_FUNCTION_HLG: transfer = Transfer::Hlg; break;
-    case JXL_TRANSFER_FUNCTION_DCI: transfer = Transfer::Power; gamma = 2.6f; break;
-    case JXL_TRANSFER_FUNCTION_GAMMA: // stored as the encoding exponent, e.g. 1/2.2
-        if (!(e.gamma > 0.1 && e.gamma <= 1.0))
-            return false;
-        transfer = Transfer::Power;
-        gamma = float(1.0 / e.gamma);
-        break;
-    default: return false;
-    }
-    d->source = Descriptor::Source::Cicp;
-    d->primaries = c;
-    d->transfer = transfer;
-    d->gamma = gamma;
-    d->fullRange = true;
-    d->description = QStringLiteral("JPEG XL: %1, %2").arg(primaries, color::transferName(transfer, gamma));
-    return true;
-}
-
-#endif // IMAGEVIEWER_HAVE_LIBJXL
-
-#ifdef IMAGEVIEWER_HAVE_LIBJXL
-// A JPEG XL file at its native depth, with straight alpha and the colour encoding of the
-// decoded samples; an animation's frames come composited, one after another.
-class JxlFrames final : public FrameReader {
-public:
-    // Reads the first frame into *first; nullptr (with *error or first->overLimit) on failure.
-    static std::unique_ptr<JxlFrames> open(QByteArray bytes, qint64 maxPixels, Decoded *first, QString *error)
-    {
-        std::unique_ptr<JxlFrames> reader(new JxlFrames(std::move(bytes), maxPixels));
-        int durationMs = 0;
-        if (!reader->start(error) || !reader->readFrame(first, &durationMs, error)) {
-            if (error->isEmpty() && !first->overLimit)
-                *error = damaged("JPEG XL");
-            return nullptr;
-        }
-        first->durationMs = durationMs;
-        return reader;
-    }
-
-    bool isAnimated() const { return m_info.have_animation && m_count != 1; }
-
-    bool next(Decoded *out, int *durationMs, QString *error) override
-    {
-        if (m_done)
-            return false;
-        copyLayout(m_layout, out);
-        return readFrame(out, durationMs, error);
-    }
-
-    bool rewind(QString *error) override
-    {
-        JxlDecoderRewind(m_dec.get());
-        m_done = false;
-        m_index = 0;
-        return start(error);
-    }
-
-    int frameCount() const override { return m_count; }
-    int loopCount() const override { return int(std::min<uint32_t>(m_info.animation.num_loops, 1000000)); }
-
-private:
-    JxlFrames(QByteArray bytes, qint64 maxPixels) : m_bytes(std::move(bytes)), m_maxPixels(maxPixels) {}
-
-    bool start(QString *error)
-    {
-        if (!m_dec) {
-            m_dec = JxlDecoderMake(nullptr);
-            m_runner = JxlThreadParallelRunnerMake(nullptr, JxlThreadParallelRunnerDefaultNumWorkerThreads());
-        }
-        if (!m_dec || !m_runner
-            || JxlDecoderSubscribeEvents(m_dec.get(), JXL_DEC_BASIC_INFO | JXL_DEC_COLOR_ENCODING | JXL_DEC_FRAME
-                                                          | JXL_DEC_FULL_IMAGE | (m_haveInfo ? 0 : JXL_DEC_BOX))
-                   != JXL_DEC_SUCCESS
-            || JxlDecoderSetParallelRunner(m_dec.get(), JxlThreadParallelRunner, m_runner.get()) != JXL_DEC_SUCCESS
-            || JxlDecoderSetKeepOrientation(m_dec.get(), JXL_TRUE) != JXL_DEC_SUCCESS // applied once, by image.cpp
-            || JxlDecoderSetUnpremultiplyAlpha(m_dec.get(), JXL_TRUE) != JXL_DEC_SUCCESS
-            || JxlDecoderSetDecompressBoxes(m_dec.get(), JXL_TRUE) != JXL_DEC_SUCCESS
-            || JxlDecoderSetInput(m_dec.get(), reinterpret_cast<const uint8_t *>(m_bytes.constData()), std::size_t(m_bytes.size()))
-                   != JXL_DEC_SUCCESS) {
-            *error = damaged("JPEG XL");
-            return false;
-        }
-        JxlDecoderCloseInput(m_dec.get());
-        return true;
-    }
-
-    // Header, colour encoding and EXIF on the first pass; later passes only check them.
-    bool readInfo(Decoded *out, QString *error)
-    {
-        JxlBasicInfo info{};
-        if (JxlDecoderGetBasicInfo(m_dec.get(), &info) != JXL_DEC_SUCCESS) {
-            *error = damaged("JPEG XL");
-            return false;
-        }
-        if (m_haveInfo)
-            return true;
-        m_info = info;
-        using Sample = Decoded::Sample;
-        // Lossy files are coded in XYB: libjxl turns them into the original colour space when
-        // it can describe it, and otherwise into linear sRGB, which 8 or 16-bit integers would
-        // band and clip to the sRGB gamut. Floats keep both.
-        const bool xyb = !info.uses_original_profile;
-        out->sample = info.exponent_bits_per_sample > 0 || xyb ? (info.bits_per_sample <= 16 ? Sample::F16 : Sample::F32)
-                      : info.bits_per_sample <= 8               ? Sample::U8
-                                                                : Sample::U16;
-        out->gray = info.num_color_channels == 1;
-        const bool alpha = info.alpha_bits > 0;
-        out->channels = (out->gray ? 1 : 3) + (alpha ? 1 : 0);
-        if (!checkDimensions(info.xsize, info.ysize, int(info.num_color_channels), out->channels * out->sampleBytes(),
-                             m_maxPixels, out, error))
-            return false;
-        out->alphaIndex = alpha ? out->channels - 1 : -1;
-        out->sourceChannels = int(info.num_color_channels + info.num_extra_channels);
-        out->bits = int(info.bits_per_sample);
-        out->width = int(info.xsize);
-        out->height = int(info.ysize);
-        out->orientation = info.orientation >= 1 && info.orientation <= 8 ? int(info.orientation) : 1;
-        out->codec = QStringLiteral("libjxl");
-        const JxlDataType type = out->sample == Sample::U8    ? JXL_TYPE_UINT8
-                                 : out->sample == Sample::U16 ? JXL_TYPE_UINT16
-                                 : out->sample == Sample::F16 ? JXL_TYPE_FLOAT16
-                                                              : JXL_TYPE_FLOAT;
-        m_format = {uint32_t(out->channels), type, JXL_NATIVE_ENDIAN, 0};
-        return true;
-    }
-
-    void readColour(Decoded *out)
-    {
-        // The encoding of the samples the decoder outputs (for lossy XYB files, the one the
-        // image was encoded from).
-        JxlColorEncoding encoding{};
-        if (JxlDecoderGetColorAsEncodedProfile(JXL_COLOR_ARGS(m_dec.get()), &encoding) == JXL_DEC_SUCCESS
-            && describeJxl(encoding, &out->colour))
-            return;
-        std::size_t size = 0;
-        if (JxlDecoderGetICCProfileSize(JXL_COLOR_ARGS(m_dec.get()), &size) == JXL_DEC_SUCCESS && size > 0
-            && size < std::size_t(kMaxIccBytes)) {
-            QByteArray icc(qsizetype(size), Qt::Uninitialized);
-            if (JxlDecoderGetColorAsICCProfile(JXL_COLOR_ARGS(m_dec.get()), reinterpret_cast<uint8_t *>(icc.data()), size)
-                == JXL_DEC_SUCCESS) {
-                describeIcc(icc, &out->colour);
-                return;
-            }
-        }
-        assumeDefault(!out->isInteger(), &out->colour);
-    }
-
-    void finishExif(Decoded *out)
-    {
-        if (!m_readingExif)
-            return;
-        m_exif.resize(m_exif.size() - JxlDecoderReleaseBoxBuffer(m_dec.get()));
-        m_readingExif = false;
-        if (m_exif.size() > 4) { // a 4-byte offset, then the TIFF header
-            const std::size_t offset = qFromBigEndian<quint32>(m_exif.data());
-            if (offset < m_exif.size() - 4) // orientation comes from the codestream; EXIF's is ignored
-                out->camera = cameraFromExif(QByteArrayView(m_exif.data() + 4 + offset, qsizetype(m_exif.size() - 4 - offset)), nullptr);
-        }
-        m_exif.clear();
-    }
-
-    bool readFrame(Decoded *out, int *durationMs, QString *error)
-    {
-        const bool first = !m_haveInfo;
-        bool haveFrame = false;
-        for (;;) {
-            switch (JxlDecoderProcessInput(m_dec.get())) {
-            case JXL_DEC_BASIC_INFO:
-                if (!readInfo(out, error))
-                    return false;
-                break;
-            case JXL_DEC_COLOR_ENCODING:
-                if (first)
-                    readColour(out);
-                break;
-            case JXL_DEC_FRAME: {
-                JxlFrameHeader header{};
-                if (JxlDecoderGetFrameHeader(m_dec.get(), &header) != JXL_DEC_SUCCESS) {
-                    *error = damaged("JPEG XL");
-                    return false;
-                }
-                const double tps = m_info.animation.tps_denominator > 0
-                                       ? double(m_info.animation.tps_numerator) / m_info.animation.tps_denominator
-                                       : 0.0;
-                *durationMs = m_info.have_animation && tps > 0 ? playableMs(header.duration * 1000.0 / tps) : 0;
-                if (header.is_last)
-                    m_count = m_index + 1;
-                break;
-            }
-            case JXL_DEC_NEED_IMAGE_OUT_BUFFER: {
-                std::size_t bytes = 0;
-                if (JxlDecoderImageOutBufferSize(m_dec.get(), &m_format, &bytes) != JXL_DEC_SUCCESS || bytes != frameBytes(*out)) {
-                    *error = damaged("JPEG XL");
-                    return false;
-                }
-                out->data.reset(new unsigned char[bytes]);
-                if (JxlDecoderSetImageOutBuffer(m_dec.get(), &m_format, out->data.get(), bytes) != JXL_DEC_SUCCESS) {
-                    *error = damaged("JPEG XL");
-                    return false;
-                }
-                break;
-            }
-            case JXL_DEC_BOX: {
-                finishExif(out);
-                JxlBoxType type{};
-                if (first && JxlDecoderGetBoxType(m_dec.get(), type, JXL_TRUE) == JXL_DEC_SUCCESS
-                    && std::memcmp(type, "Exif", 4) == 0) {
-                    m_exif.assign(4096, 0);
-                    m_readingExif = JxlDecoderSetBoxBuffer(m_dec.get(), m_exif.data(), m_exif.size()) == JXL_DEC_SUCCESS;
-                }
-                break;
-            }
-            case JXL_DEC_BOX_NEED_MORE_OUTPUT: {
-                const std::size_t used = m_exif.size() - JxlDecoderReleaseBoxBuffer(m_dec.get());
-                if (m_exif.size() >= (std::size_t(1) << 20)) { // not a real EXIF block: stop collecting it
-                    m_readingExif = false;
-                    m_exif.clear();
-                    break;
-                }
-                m_exif.resize(m_exif.size() * 2);
-                // The new buffer ends where the vector ends, so finishExif()'s arithmetic holds.
-                m_readingExif = JxlDecoderSetBoxBuffer(m_dec.get(), m_exif.data() + used, m_exif.size() - used) == JXL_DEC_SUCCESS;
-                break;
-            }
-            case JXL_DEC_FULL_IMAGE:
-                ++m_index;
-                if (first) {
-                    m_haveInfo = true;
-                    m_layout = Decoded();
-                    copyLayout(*out, &m_layout);
-                }
-                if (m_info.have_animation) {
-                    finishExif(out);
-                    return true;
-                }
-                haveFrame = true; // a still image: read on for EXIF boxes after the codestream
-                break;
-            case JXL_DEC_SUCCESS:
-                finishExif(out);
-                m_done = true;
-                if (haveFrame)
-                    m_count = 1;
-                return haveFrame; // false without an error: the animation has ended
-            case JXL_DEC_NEED_MORE_INPUT:
-            case JXL_DEC_ERROR:
-            default:
-                *error = damaged("JPEG XL");
-                return false;
-            }
-        }
-    }
-
-    QByteArray m_bytes; // the decoder reads from it
-    qint64 m_maxPixels = 0;
-    JxlDecoderPtr m_dec;
-    JxlThreadParallelRunnerPtr m_runner;
-    JxlBasicInfo m_info{};
-    JxlPixelFormat m_format{};
-    Decoded m_layout; // the first frame's layout, without samples
-    bool m_haveInfo = false;
-    bool m_done = false;
-    int m_index = 0; // frames read since the start
-    int m_count = 0;
-    std::vector<uint8_t> m_exif;
-    bool m_readingExif = false;
-};
-#undef JXL_COLOR_ARGS
-#endif // IMAGEVIEWER_HAVE_LIBJXL
 
 #ifdef IMAGEVIEWER_HAVE_LIBWEBP
 // A WebP file, 8-bit straight RGBA, with the ICC profile and EXIF it carries (OpenImageIO
@@ -630,22 +306,13 @@ bool codecAvailable(Decoder decoder)
 }
 
 bool decodeCodec(Decoder decoder, QByteArray bytes, qint64 maxPixels, Decoded *out, QString *error,
-                 std::unique_ptr<FrameReader> *frames, bool thumbnail)
+                 std::unique_ptr<FrameReader> *frames, const DecodeOptions &options)
 {
     switch (decoder) {
-#ifdef IMAGEVIEWER_HAVE_LIBJXL
-    case Decoder::Jxl: {
-        std::unique_ptr<JxlFrames> reader = JxlFrames::open(std::move(bytes), maxPixels, out, error);
-        if (!reader)
-            return false;
-        if (frames && reader->isAnimated())
-            *frames = std::move(reader);
-        return true;
-    }
-#endif
+    case Decoder::Jxl: return decodeJxl(std::move(bytes), maxPixels, out, error, frames, options.gainMap);
 #ifdef IMAGEVIEWER_HAVE_LIBWEBP
     case Decoder::WebP: {
-        std::unique_ptr<WebPFrames> reader = WebPFrames::open(std::move(bytes), maxPixels, out, error, thumbnail && !frames);
+        std::unique_ptr<WebPFrames> reader = WebPFrames::open(std::move(bytes), maxPixels, out, error, options.preview && !frames);
         if (!reader)
             return false;
         if (frames && reader->isAnimated())
@@ -659,16 +326,6 @@ bool decodeCodec(Decoder decoder, QByteArray bytes, qint64 maxPixels, Decoded *o
     }
     *error = damaged("?");
     return false;
-}
-
-QString jxlVersion()
-{
-#ifdef IMAGEVIEWER_HAVE_LIBJXL
-    const uint32_t v = JxlDecoderVersion(); // major * 1000000 + minor * 1000 + patch
-    return QStringLiteral("%1.%2.%3").arg(v / 1000000).arg(v / 1000 % 1000).arg(v % 1000);
-#else
-    return {};
-#endif
 }
 
 QString webpVersion()

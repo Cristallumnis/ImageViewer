@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gain map corpus (O1, D-183): JPEG and AVIF files with a gain map, and what each must decode to.
+"""Gain map corpus (O1, D-183): JPEG, AVIF and JPEG XL files with a gain map, and what each must decode to.
 
 Every file is put together here from a base image, a map and metadata written by hand from the
 specifications, never by the viewer's code nor by a library that writes gain maps (§10: the product's
@@ -8,15 +8,17 @@ engine is not the reference):
     index (CIPA DC-007); ISO 21496-1's binary block or Adobe's XMP (hdrgm) in the map, or Apple's
     XMP or its maker notes;
   - AVIF: two files of tests/data (exact-*.avif: coded images whose every pixel their PNG twins hold)
-    joined as the items of one file, with a tone-mapped item (`tmap`) made of both.
+    joined as the items of one file, with a tone-mapped item (`tmap`) made of both;
+  - JPEG XL: codestreams without loss of the same pictures, and the map's box (`jhgm`) around its own.
 
 `expected()` applies ISO 21496-1's formula (or Apple's) to the base and the map with numpy, and
-`shown()` mixes the two versions for a display. The files in tests/data (gainmap-*.jpg, gainmap-*.avif),
+`shown()` mixes the two versions for a display. The files in tests/data (gainmap-*),
 which the corrupted files' test mutates, are made by
     python3 tests/gainmap_corpus.py --data
 
 needs: numpy, Pillow
 """
+import base64
 import io
 import os
 import struct
@@ -46,6 +48,10 @@ def conversion(source, target):
 
 def srgb_decode(v):
     return np.where(v <= 0.04045, v / 12.92, ((v + 0.055) / 1.055) ** 2.4)
+
+
+def srgb_encode(v):
+    return np.where(v <= 0.0031308, v * 12.92, 1.055 * np.maximum(v, 0.0031308) ** (1 / 2.4) - 0.055)
 
 
 def icc(space):
@@ -238,6 +244,36 @@ def nclx(primaries, transfer, matrix, full_range=True):
     return b"nclx" + struct.pack(">HHHB", primaries, transfer, matrix, 0x80 if full_range else 0)
 
 
+def heif_file(brand, brands, items, references, alternatives=()):
+    """A HEIF file. `items`: (kind, hidden, payload, properties) from 1 on, the first the image shown, each property (kind,
+    content); `references`: (kind, from, to...); `alternatives`: items in the order a reader is to prefer them."""
+    container, places = [], []
+    for _, _, _, properties in items:
+        places.append([])
+        for kind, content in properties:
+            container.append(box(kind, content))
+            places[-1].append(len(container) | (0x80 if kind in (b"av1C", b"hvcC", b"irot") else 0))  # essential
+    ipma = [(i, of) for i, of in enumerate(places, 1) if of]
+    ipma = struct.pack(">I", len(ipma)) + b"".join(struct.pack(">HB", i, len(of)) + bytes(of) for i, of in ipma)
+    iprp = box(b"iprp", box(b"ipco", b"".join(container)) + box(b"ipma", ipma, 0))
+    infe = b"".join(box(b"infe", struct.pack(">HH4s", i, 0, kind) + b"\0" + (b"application/rdf+xml\0" if kind == b"mime" else b""),
+                        0x02000000 | hidden) for i, (kind, hidden, _, _) in enumerate(items, 1))
+    iinf = box(b"iinf", struct.pack(">H", len(items)) + infe, 0)
+    iref = box(b"iref", b"".join(box(kind, struct.pack(f">HH{len(to)}H", item, len(to), *to)) for kind, item, *to in references), 0)
+    grpl = box(b"grpl", box(b"altr", struct.pack(f">II{len(alternatives)}I", 9, len(alternatives), *alternatives), 0)) if alternatives else b""
+    handler = box(b"hdlr", struct.pack(">I4s12x", 0, b"pict") + b"\0", 0)
+
+    def meta(at):
+        iloc = struct.pack(">BBH", 0x44, 0, len(items))
+        for i, (_, _, payload, _) in enumerate(items, 1):
+            iloc += struct.pack(">HHHII", i, 0, 1, at, len(payload))
+            at += len(payload)
+        return box(b"meta", handler + box(b"pitm", struct.pack(">H", 1), 0) + box(b"iloc", iloc, 0) + iinf + iref + iprp + grpl, 0)
+
+    head = box(b"ftyp", brand + bytes(4) + brands)
+    return head + meta(len(head) + len(meta(0)) + 8) + box(b"mdat", b"".join(payload for _, _, payload, _ in items))
+
+
 def avif_with_gain_map(base_name, map_name, block, other_colour, base_colour=None, map_colour=None,
                        brands=b"avifmif1miaftmap", first=3):
     """`base_colour`, `map_colour`: in the place of the files' own. `first`: the item a reader of gain maps is to prefer, as
@@ -245,34 +281,205 @@ def avif_with_gain_map(base_name, map_name, block, other_colour, base_colour=Non
     (base, base_properties), (gain_map, map_properties) = coded_image(base_name), coded_image(map_name)
     base_properties, map_properties = ([(kind, colour if colour and kind == b"colr" else content) for kind, content in properties]
                                        for properties, colour in ((base_properties, base_colour), (map_properties, map_colour)))
-    tmap = b"\0" + block
-    shared = [[], []]  # each image's properties' places in the one container
-    container = []
-    for of, properties in zip(shared, (base_properties, map_properties)):
-        for kind, content in properties:
-            container.append(box(kind, content))
-            of.append(len(container) | (0x80 if kind == b"av1C" else 0))
     size = next(content for kind, content in base_properties if kind == b"ispe")
-    container += [box(b"ispe", size), box(b"colr", other_colour)]
-    places = [shared[0], shared[1], [len(container) - 1, len(container)]]
-    ipma = struct.pack(">I", 3) + b"".join(struct.pack(">HB", i + 1, len(p)) + bytes(p) for i, p in enumerate(places))
-    iprp = box(b"iprp", box(b"ipco", b"".join(container)) + box(b"ipma", ipma, 0))
-    infe = lambda item, kind, hidden: box(b"infe", struct.pack(">HH4s", item, 0, kind) + b"\0", 0x02000000 | hidden)
-    iinf = box(b"iinf", struct.pack(">H", 3) + infe(1, b"av01", 0) + infe(2, b"av01", 1) + infe(3, b"tmap", 0), 0)
-    iref = box(b"iref", box(b"dimg", struct.pack(">4H", 3, 2, 1, 2)), 0)
-    grpl = box(b"grpl", box(b"altr", struct.pack(">4I", 9, 2, first, 4 - first), 0))
-    handler = box(b"hdlr", struct.pack(">I4s12x", 0, b"pict") + b"\0", 0)
-    payloads = (base, gain_map, tmap)
+    items = [(b"av01", 0, base, base_properties), (b"av01", 1, gain_map, map_properties),
+             (b"tmap", 0, b"\0" + block, [(b"ispe", size), (b"colr", other_colour)])]
+    return heif_file(b"avif", brands, items, [(b"dimg", 3, 1, 2)], (first, 4 - first))
 
-    def meta(at):
-        iloc = struct.pack(">BBH", 0x44, 0, 3)
-        for item, payload in enumerate(payloads, 1):
-            iloc += struct.pack(">HHHII", item, 0, 1, at, len(payload))
-            at += len(payload)
-        return box(b"meta", handler + box(b"pitm", struct.pack(">H", 1), 0) + box(b"iloc", iloc, 0) + iinf + iref + iprp + grpl, 0)
 
-    head = box(b"ftyp", b"avif" + bytes(4) + brands)
-    return head + meta(len(head) + len(meta(0)) + 8) + box(b"mdat", b"".join(payloads))
+# HEIC
+
+# HEVC without an encoder: every 16 x 16 block as it is (pcm, which every decoder of the Main profile reads), so that what
+# the file holds is known, and no patented tool made it.
+
+def hevc_bits(*fields):
+    """(value, bits), or a number alone for an Exp-Golomb code, then the stop bit: the payload of a parameter set."""
+    text = ""
+    for f in fields:
+        text += format(f[0], f"0{f[1]}b") if isinstance(f, tuple) else "0" * ((f + 1).bit_length() - 1) + format(f + 1, "b")
+    text += "1"
+    text += "0" * (-len(text) % 8)
+    return int(text, 2).to_bytes(len(text) // 8, "big")
+
+
+def nal(kind, payload):
+    """A unit of the stream, without two zeros before a byte below 4 (emulation prevention)."""
+    out, zeros = bytearray(), 0
+    for byte in payload:
+        if zeros >= 2 and byte <= 3:
+            out.append(3)
+            zeros = 0
+        out.append(byte)
+        zeros = zeros + 1 if byte == 0 else 0
+    return bytes([kind << 1, 1]) + bytes(out)
+
+
+def hevc(planes):
+    """A picture of 8 bits, its luma alone or with two chroma planes of half its sides: the contents of its `hvcC` box, its
+    stream. At most twelve blocks."""
+    height, width = planes[0].shape
+    rows, columns = -(-height // 16), -(-width // 16)
+    colour = len(planes) == 3
+    padded = [np.pad(p, ((0, rows * 16 // (1 + (i > 0)) - p.shape[0]), (0, columns * 16 // (1 + (i > 0)) - p.shape[1])), "edge")
+              for i, p in enumerate(planes)]
+    # Main for colour (read by Main 10 too), the format range extensions' Monochrome for luma alone.
+    profile, compatible, limits = (1, 0x60000000, 0) if colour else (4, 0x08000000, 0b111111001 << 34)
+    level = ((0, 2), (0, 1), (profile, 5), (compatible, 32), (0b1011, 4), (limits, 43), (0, 1), (30, 8))
+    unit = 2 if colour else 1  # of the cut, in the chroma's pixels
+    vps = hevc_bits((0, 4), (3, 2), (0, 6), (0, 3), (1, 1), (0xFFFF, 16), *level, (1, 1), 0, 0, 0, (0, 6), 0, (0, 2))
+    sps = hevc_bits((0, 4), (0, 3), (1, 1), *level, 0, int(colour), columns * 16, rows * 16,
+                    (1, 1), 0, (columns * 16 - width) // unit, 0, (rows * 16 - height) // unit, 0, 0, 4, (1, 1), 0, 0, 0,
+                    1, 0, 0, 2, 0, 0,  # coding blocks of 16 only, transforms of 4 to 16
+                    (0, 3), (1, 1), (7, 4), (7, 4), 1, 0, (1, 1),  # blocks as they are: 8 bits, of 16, never filtered
+                    0, (0, 3), (1, 1), (0, 2), (1, 1), (5, 3), (1, 1), (1, 1), (1, 8), (13, 8), (1, 8),  # full range, BT.709
+                    (0, 4), (0, 1), (0, 2), (0, 1))
+    pps = hevc_bits(0, 0, (0, 2), (0, 3), (0, 2), 0, 0, 0, (0, 3), 0, 0, (0, 7), (1, 1), (0, 1), (1, 1), (0, 2), 0, (0, 2))
+    out = bytearray(hevc_bits((1, 1), (0, 1), 0, 2, 0))  # the slice's header: an intra picture
+    # Before each block three decisions of the arithmetic coder, always the same: no end of the slice, one coding block, as it
+    # is. Its interval (H.265 9.3.4.3) then starts at 0 and loses 2, the part of the unlikely other way to cut the block (the last
+    # column of table 9-52, a row further each time), and 2; what ends it is the interval's upper end and a 1.
+    unlikely = (240, 227, 216, 205, 195, 185, 175, 166, 158, 150, 142, 135)
+    ended = lambda at: (int(format(at | 1, "09b"), 2) << 7).to_bytes(2, "big")
+    for i in range(rows * columns):
+        out += ended((508 if i else 510) - unlikely[i] - 2)
+        for c, plane in enumerate(padded):
+            side = 8 if c else 16
+            y, x = i // columns * side, i % columns * side
+            out += plane[y:y + side, x:x + side].tobytes()
+    out += ended(510 - 2)
+    sets = [(32, nal(32, vps)), (33, nal(33, sps)), (34, nal(34, pps))]
+    header = struct.pack(">BBIQ", 1, profile, compatible, (0b1011 << 44 | limits << 1) << 8 | 30)[:6]
+    header += ((0b1011 << 44 | limits << 1) << 8 | 30).to_bytes(7, "big")
+    header += struct.pack(">HBBBBHBB", 0xF000, 0xFC, 0xFC | colour, 0xF8, 0xF8, 0, 1 << 3 | 1 << 2 | 3, len(sets))
+    header += b"".join(struct.pack(">BHH", 0x80 | kind, 1, len(data)) + data for kind, data in sets)
+    picture = nal(19, bytes(out))
+    return header, struct.pack(">I", len(picture)) + picture
+
+
+def heic_picture():
+    """The base's planes, 64 x 48: ramps of light under one tint, so that no decoder's way of enlarging the chroma shows."""
+    y, x = np.mgrid[0:48, 0:64]
+    return (30 + (x * 3 + y // 8 * 8) % 216).astype(np.uint8), np.full((24, 32), 118, np.uint8), np.full((24, 32), 136, np.uint8)
+
+
+def heic_rgb(planes):
+    """As sRGB from 0 to 1, by BT.709's matrix in the full range."""
+    y, cb, cr = planes[0] / 255, (int(planes[1][0, 0]) - 128) / 255, (int(planes[2][0, 0]) - 128) / 255
+    return np.clip(np.stack([y + 1.5748 * cr, y - 0.1873 * cb - 0.4681 * cr, y + 1.8556 * cb], axis=-1), 0, 1)
+
+
+def heic_with_gain_map(apple=None, block=None, exif=b"", turned=0, samples=None):
+    """A HEIC as iPhones write them: the map an auxiliary image of Apple's with its XMP (`apple`), the map of a tone-mapped item
+    (`block`, its metadata), or both. `turned`: quarters of a turn counter-clockwise, in the container."""
+    def image(planes):
+        header, stream = hevc(planes)
+        height, width = planes[0].shape
+        return stream, [(b"hvcC", header), (b"ispe", struct.pack(">III", 0, width, height)),
+                        (b"pixi", struct.pack(">IB", 0, len(planes)) + bytes([8] * len(planes))),
+                        *([(b"irot", bytes([turned]))] if turned else [])]
+    (base, base_properties), (gain, gain_properties) = image(heic_picture()), image([map_picture(1) if samples is None else samples])
+    base_properties.insert(2, (b"colr", nclx(1, 13, 1)))
+    items, references = [(b"hvc1", 0, base, base_properties), (b"hvc1", 1, gain, gain_properties)], []
+    if apple is not None:
+        gain_properties.append((b"auxC", bytes(4) + b"urn:com:apple:photo:2020:aux:hdrgainmap\0"))
+        references.append((b"auxl", 2, 1))
+        if apple:
+            items.append((b"mime", 1, apple, []))
+            references.append((b"cdsc", len(items), 2))
+    if exif:
+        items.append((b"Exif", 1, struct.pack(">I", 6) + b"Exif\0\0" + exif, []))
+        references.append((b"cdsc", len(items), 1))
+    brands, alternatives = b"heicmif1miaf", ()
+    if block is not None:
+        items.append((b"tmap", 0, b"\0" + block, [(b"ispe", struct.pack(">III", 0, 64, 48)), (b"colr", nclx(1, 16, 0))]))
+        references.append((b"dimg", len(items), 1, 2))
+        brands, alternatives = brands + b"tmap", (len(items), 1)
+    return heif_file(b"heic", brands, items, references, alternatives)
+
+
+# JPEG XL
+
+# Codestreams of base_picture() and map_picture(), without loss, by the reference encoder (cjxl 0.13.0, -d 0 -e 9
+# --container=0): what they hold is known from the pictures, not from a decoder.
+CODESTREAMS = {name: base64.b64decode(text) for name, text in {
+    "base":  # the base's picture
+            "/wrLQCQIAAEADARLKDKFi53tLO4HD37b3B8qKGypoKAwloKCgoIj0VgMkwjzPNOJMAZiRxEjYhiLgd95WseLjmEMo+IQo2JjGANR"
+            "H048H0IEjCuaeQN4QnFwAOXzuCQGL+i2666r8FNzkkp6GIB9JfH9R89uj1F3stP/Te+O9jExMMSi6DAEVwIOlAKWPG3aNWe74Bgy"
+            "qbSTRV5NT02lwE7kTJAxTmr0Lj8uq1TnBtHmerCRcEmKA22RkoPj0FS7aKGSyeSUQ4abXvkHOkARZLlIY41HCMVFyJHn/FrnHv6S"
+            "jYWDAmaLJii0NOHPrrSQ6tRo0jjvrlOF+Ow4qAmyXS0yZM5SHIMlzjR5/upI",
+    "pq":  # the same samples as PQ in BT.2020
+            "/wrLBBCQR484HAAAAAACCAABAAwESygyhYud7SzuBw9+29wfKihsqaCgMJaCgoKCI9FYDJMI8zzTiTAGYkcRI2IYi4HfeVrHi45h"
+            "DKPiEKNiYxgDUR9OPB9CBIwrmnkDeEJxcADl87gkBi/otuuuq/BTc5JKehiAfSXx/UfPbo9Rd7LT/03vjvYxMTDEougwBFcCDpQC"
+            "ljxt2jVnu+AYMqm0k0VeTU9NpcBO5EyQMU5q9C4/LqtU5wbR5nqwkXBJigNtkZKD49BUu2ihksnklEOGm175BzpAEWS5SGONRwjF"
+            "RciR5/xa5x7+ko2FgwJmiyYotDThz660kOrUaNI4765ThfjsOKgJsl0tMmTOUhyDJc40ef7qSA==",
+    "turned":  # the base's picture, to be turned (orientation 6)
+            "/wrLLBATCAABAAwESygyhYud7SzuBw9+29wfKihsqaCgMJaCgoKCI9FYDJMI8zzTiTAGYkcRI2IYi4HfeVrHi45hDKPiEKNiYxgD"
+            "UR9OPB9CBIwrmnkDeEJxcADl87gkBi/otuuuq/BTc5JKehiAfSXx/UfPbo9Rd7LT/03vjvYxMTDEougwBFcCDpQCljxt2jVnu+AY"
+            "Mqm0k0VeTU9NpcBO5EyQMU5q9C4/LqtU5wbR5nqwkXBJigNtkZKD49BUu2ihksnklEOGm175BzpAEWS5SGONRwjFRciR5/xa5x7+"
+            "ko2FgwJmiyYotDThz660kOrUaNI4765ThfjsOKgJsl0tMmTOUhyDJc40ef7qSA==",
+    "gray":  # the map of one channel
+            "/wpYMBAUNwIIAAEAoABLKDXG3g8KCgES3hnchqKs6/mFqCACEFzQzYwQYJXAnQPY8fDViFoF",
+    "colour":  # the map of three
+            "/wpYMBAJCAABALABSygyhYud47Y/GH9QUNgpKChIKHnTwAxKNBCIwdxADGY2ugQAa0oIETCuaObFUeIQYPVDVa2qepFU1aoKJUxV"
+            "raqMqqoqVXW2pKpSVa3Kq6pKC3CKMZMnrk39a/5o8OPWKgjBLa82FtfzB7kG",
+    "profiled":  # the map of three, with the BT.2020 profile icc() makes
+            "/wpYMBDCrYKEA8RjU/Cg3x2tQAOvQ0MY+L1ZBvcONLsm6sCRarRardZUNaaqMVUNgPgHAIB/1koBAAAAAAAAAAAAAACA5lFX3nz0"
+            "ghOPXrlw5UIAAAAAAAAAAAAA59x77pVA7LEqyHQbYV3KHffmn3/+CbDqUsLKmH9aLHjppUWW8aOenaCenaCenQAIAAEAsAFLKDKF"
+            "i53jtj8Yf1BQ2CkoKEgoedPADEo0EIjB3EAMZja6BABrSggRMK5o5sVR4hBg9UNVrap6kVTVqgolTFWtqoyqqipVdbakqlJVrcqr"
+            "qkoLcIoxkyeuTf1r/mjw49YqCMEtrzYW1/MHuQY=",
+}.items()}
+
+
+class Bits:
+    """Bits written from the lowest of each byte, as JPEG XL and Brotli do."""
+
+    def __init__(self):
+        self.value, self.length = 0, 0
+
+    def put(self, *pairs):
+        for value, bits in pairs:
+            self.value |= value << self.length
+            self.length += bits
+        return self
+
+    def bytes(self):
+        return self.value.to_bytes((self.length + 7) // 8, "little")
+
+
+def jxl_bt2020_pq():
+    """The colour encoding of a codestream's header (ISO/IEC 18181-1): not the default, no profile, RGB, D65, the
+    primaries 9 and the transfer 16 of H.273, relative intent."""
+    return Bits().put((0, 1), (0, 1), (0, 2), (1, 2), (2, 2), (9 - 2, 4), (0, 1), (2, 2), (16 - 2, 4), (1, 2)).bytes()
+
+
+def jxl_profile():
+    """The compressed profile of "profiled": what follows the 31 bits of its header, which say what is before it."""
+    data = CODESTREAMS["profiled"]
+    bits = int.from_bytes(data[2:], "little")
+    # Not small, a height below 512, a ratio; the image's metadata; a profile of an RGB image; the default transforms.
+    assert bits & 1 == 0 and bits >> 15 & 0xFFFF == 0b1000010000100000
+    return (bits >> 31).to_bytes(len(data), "little")[:len(data) - 5]
+
+
+def jhgm(codestream, block, colour=b"", profile=b"", version=0):
+    """The contents of a gain map's box (ISO/IEC 18181-2)."""
+    return (bytes([version]) + struct.pack(">H", len(block)) + block + bytes([len(colour)]) + colour
+            + struct.pack(">I", len(profile)) + profile + codestream)
+
+
+def brob(kind, content):
+    """A box compressed by Brotli (RFC 7932), stored in it as it is."""
+    out = Bits().put((0, 1), (0, 1), (0, 2), (len(content) - 1, 16), (1, 1)).bytes()
+    return box(b"brob", kind + out + content + b"\3")
+
+
+def jxl_container(*content):
+    return box(b"JXL ", b"\r\n\x87\n") + box(b"ftyp", b"jxl \0\0\0\0jxl ") + b"".join(content)
+
+
+def jxl_parts(codestream, at):
+    """The codestream in two boxes."""
+    return (box(b"jxlp", struct.pack(">I", 0) + codestream[:at]), box(b"jxlp", struct.pack(">I", 1 << 31 | 1) + codestream[at:]))
 
 
 # The references
@@ -326,9 +533,17 @@ def shown(base, other, meta, headroom):
 
 class Case:
     def __init__(self, name, kind, data, base, samples, meta):
-        self.name, self.kind, self.data, self.meta = name, kind, data, meta
-        self.base = base
-        self.other = expected(base, samples, meta)
+        self.name, self.kind, self.data, self.samples, self.meta = name, kind, data, samples, meta
+        self.exact = not name.endswith(".heic")  # a system's own conversion from YCbCr rounds as it likes
+        self.follow(base)
+
+    def follow(self, base):
+        self.base, self.other = base, expected(base, self.samples, self.meta)
+
+    def turned(self):
+        """Clockwise, by a quarter."""
+        self.base, self.other, self.samples = (np.rot90(v, -1) for v in (self.base, self.other, self.samples))
+        return self
 
 
 def base_picture():
@@ -379,10 +594,8 @@ def cases():
                with_gain_map(srgb, jpeg(map_picture(3), icc("bt2020")), version, iso_segment(there.iso(3, base_space=False))),
                plain, colour_map, there)
     # Turned by its EXIF orientation: the map belongs to the image as stored.
-    turned = Case("turned.jpg", "Adobe", with_gain_map(srgb, grey, exif_segment(orientation_exif(6)), xmp_segment(one.adobe(1))),
-                  plain, grey_map, one)
-    turned.base, turned.other = (np.rot90(v, -1) for v in (turned.base, turned.other))
-    yield turned
+    yield Case("turned.jpg", "Adobe", with_gain_map(srgb, grey, exif_segment(orientation_exif(6)), xmp_segment(one.adobe(1))),
+               plain, grey_map, one).turned()
 
     headroom = 3.755272  # Apple's XMP gives it in linear light
     apple = Meta(0, 0, 1, 0, 0, 0.0, float(np.log2(headroom)), "bt709", apple=True)
@@ -414,6 +627,40 @@ def cases():
                avif_with_gain_map("exact-444-8.avif", "exact-gray-10.avif", dark.iso(1), nclx(1, 13, 0), nclx(9, 16, 1)), pq,
                avif_grey, dark)
 
+    # JPEG XL, whose codestreams have no loss. The map after the image, as an encoder that streams writes it.
+    exact, grey_exact, colour_exact = srgb_decode(base_picture() / 255), map_picture(1) / 255, map_picture(3) / 255
+    image = CODESTREAMS["base"]
+    yield Case("jxl-one-channel.jxl", "ISO 21496-1",
+               jxl_container(box(b"jxlc", image), box(b"jhgm", jhgm(CODESTREAMS["gray"], light.iso(1)))), exact, grey_exact, light)
+    # Before it, the image in two boxes; the gain in the other version's primaries, by its colour encoding...
+    yield Case("jxl-other-primaries.jxl", "ISO 21496-1",
+               jxl_container(box(b"jhgm", jhgm(CODESTREAMS["colour"], far.iso(3, base_space=False), jxl_bt2020_pq())),
+                             *jxl_parts(image, 100)), exact, colour_exact, far)
+    # ...and by its profile, in a compressed box.
+    yield Case("jxl-profile.jxl", "ISO 21496-1",
+               jxl_container(brob(b"jhgm", jhgm(CODESTREAMS["colour"], far.iso(3, base_space=False), profile=jxl_profile())),
+                             box(b"jxlc", image)), exact, colour_exact, far)
+    pq = hdr.pq_to_nits(base_picture() / 255) / hdr.REFERENCE_WHITE_NITS @ conversion("bt2020", "bt709").T
+    yield Case("jxl-hdr-base.jxl", "ISO 21496-1",
+               jxl_container(box(b"jxlc", CODESTREAMS["pq"]), box(b"jhgm", jhgm(CODESTREAMS["gray"], dark.iso(1)))), pq,
+               grey_exact, dark)
+    yield Case("jxl-turned.jxl", "ISO 21496-1",
+               jxl_container(box(b"jxlc", CODESTREAMS["turned"]), box(b"jhgm", jhgm(CODESTREAMS["gray"], light.iso(1)))),
+               exact, grey_exact, light).turned()
+
+    # HEIC, where there is a decoder of HEVC. An iPhone's: the map an auxiliary image, its headroom in its XMP or the maker notes.
+    tinted = srgb_decode(heic_rgb(heic_picture()))
+    yield Case("heic-apple-xmp.heic", "Apple", heic_with_gain_map(apple=apple_xmp(headroom)), tinted, grey_exact, apple)
+    yield Case("heic-apple-maker-notes.heic", "Apple",
+               heic_with_gain_map(apple=apple_xmp(), exif=apple_exif(1.2, 0.45)), tinted, grey_exact, notes)
+    yield Case("heic-turned.heic", "Apple", heic_with_gain_map(apple=apple_xmp(headroom), turned=3), tinted, grey_exact, apple).turned()
+    # The same map as ISO 21496-1 describes it too, whose metadata goes first; and by that alone, as others write it.
+    yield Case("heic-both.heic", "ISO 21496-1", heic_with_gain_map(apple=apple_xmp(headroom), block=light.iso(1)), tinted,
+               grey_exact, light)
+    yield Case("heic-iso.heic", "ISO 21496-1", heic_with_gain_map(block=light.iso(1)), tinted, grey_exact, light)
+    yield Case("heic-both-newer.heic", "Apple",  # an ISO version to come, which leaves Apple's
+               heic_with_gain_map(apple=apple_xmp(headroom), block=light.iso(1, versions=(1, 1))), tinted, grey_exact, apple)
+
 
 def refused():
     """(name, file, why the map is not used): each must show its base. Why None: no gain map at all."""
@@ -437,11 +684,32 @@ def refused():
     yield "avif-newer.avif", avif_with_gain_map(*images, meta.iso(1, versions=(1, 1)), nclx(1, 16, 0)), "unsupported"
     yield "avif-no-brand.avif", avif_with_gain_map(*images, meta.iso(1), nclx(1, 16, 0), brands=b"avifmif1miaf"), None
     yield "avif-base-first.avif", avif_with_gain_map(*images, meta.iso(1), nclx(1, 16, 0), first=1), None
+    image, good = box(b"jxlc", CODESTREAMS["base"]), jhgm(CODESTREAMS["gray"], meta.iso(1))
+    yield "jxl-no-map.jxl", jxl_container(image), None
+    yield "jxl-animated.jxl", jxl_container(box(b"jhgm", good), box(b"jxlc", open(os.path.join(DATA, "anim.jxl"), "rb").read())), None
+    yield "jxl-newer-box.jxl", jxl_container(image, box(b"jhgm", b"\1" + good[1:])), "unsupported"
+    yield "jxl-newer.jxl", jxl_container(image, box(b"jhgm", jhgm(CODESTREAMS["gray"], meta.iso(1, versions=(1, 1))))), "unsupported"
+    yield "jxl-iso-cut.jxl", jxl_container(image, box(b"jhgm", jhgm(CODESTREAMS["gray"], meta.iso(1)[:40]))), "metadata"
+    yield "jxl-box-empty.jxl", jxl_container(image, box(b"jhgm", b"")), "metadata"
+    longer = good.replace(bytes(5) + CODESTREAMS["gray"], b"\0\xff\xff\xff\xff" + CODESTREAMS["gray"])
+    yield "jxl-profile-too-long.jxl", jxl_container(image, box(b"jhgm", longer)), "metadata"
+    yield "jxl-image-cut.jxl", jxl_container(image, box(b"jhgm", good[:-20])), "image"
+    yield "jxl-map-is-no-codestream.jxl", jxl_container(image, box(b"jhgm", jhgm(b"\xff\xd8" + bytes(60), meta.iso(1)))), "image"
+    turned = jhgm(CODESTREAMS["turned"], meta.iso(1))
+    yield "jxl-map-turned.jxl", jxl_container(image, box(b"jhgm", turned)), "unsupported"
+    yield "heic-no-map.heic", heic_with_gain_map(), None
+    yield "heic-no-xmp.heic", heic_with_gain_map(apple=b""), "metadata"
+    yield "heic-no-headroom.heic", heic_with_gain_map(apple=apple_xmp()), "metadata"
+    yield "heic-maker-notes-cut.heic", heic_with_gain_map(apple=apple_xmp(), exif=apple_exif(1.2, 0.45)[:-12]), "metadata"
+    yield "heic-newer.heic", heic_with_gain_map(block=meta.iso(1, versions=(1, 1))), "unsupported"
+    stream = hevc([map_picture(1)])[1]
+    yield "heic-map-damaged.heic", heic_with_gain_map(apple=apple_xmp(3.0)).replace(stream, b"\xff" * len(stream)), "image"
 
 
 DATA_FILES = {"adobe-three-channels.jpg": "gainmap-adobe.jpg", "iso-three-channels.jpg": "gainmap-iso.jpg",
               "apple-maker-notes.jpg": "gainmap-apple.jpg", "avif-other-primaries.avif": "gainmap-iso.avif",
-              "avif-hdr-base.avif": "gainmap-hdr-base.avif"}
+              "avif-hdr-base.avif": "gainmap-hdr-base.avif", "jxl-profile.jxl": "gainmap-iso.jxl",
+              "heic-apple-maker-notes.heic": "gainmap-apple.heic"}
 
 if __name__ == "__main__":
     if sys.argv[1:] != ["--data"]:
